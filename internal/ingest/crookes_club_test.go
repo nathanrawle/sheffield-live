@@ -162,6 +162,7 @@ func TestCrookesClubLoungeMissingArtistDoesNotConsumeNextDate(t *testing.T) {
 
 func TestCrookesClubRequiresRecognizableSections(t *testing.T) {
 	for path, raw := range map[string]string{
+		"/events":            `<h1>Events</h1><p>Coming soon</p><p>Copyright</p>`,
 		"/":                  `<h2>UPCOMING DATES FOR YOUR DIARY</h2><h4>Tickets</h4><h2>What We Offer</h2>`,
 		"/lounge-live-music": `<h4>Upcoming Artistes</h4><p>Visit the calendar</p><p>Copyright</p>`,
 	} {
@@ -415,6 +416,21 @@ func TestCrookesClubOfficialEventTicketsLiveAndReplay(t *testing.T) {
 	if err != nil || got.Totals != live.Totals || got.Calendars[3].Candidates[0].StartAt != c.StartAt {
 		t.Fatalf("replay: %+v err %v", got.Totals, err)
 	}
+	t.Run("filtered listings with a discovery index", func(t *testing.T) {
+		provider := fetcher.results[ticket]
+		provider.Body = []byte(strings.ReplaceAll(crookesClubTicketFixture, "MusicEvent", "SocialEvent"))
+		fetcher.results[ticket] = provider
+		filteredStore := &fakeStore{now: now}
+		filtered, err := RunManual(context.Background(), filteredStore, fetcher, Options{Source: CrookesClubSource, Limit: 20})
+		if err != nil || filtered.Totals.Candidates != 0 || filtered.Totals.Skips != 5 || filtered.Status != importStatusSucceeded {
+			t.Fatalf("filtered run %+v, error %v", filtered.Totals, err)
+		}
+		replay.run.Snapshots[3].Payload = filteredStore.snapshots[3].payload
+		again, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20})
+		if err != nil || again.Totals != filtered.Totals || again.Status != filtered.Status {
+			t.Fatalf("filtered replay %+v, error %v", again.Totals, err)
+		}
+	})
 	replay.run.Snapshots = replay.run.Snapshots[:2]
 	if _, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20}); err == nil {
 		t.Fatal("missing recorded events page should fail")

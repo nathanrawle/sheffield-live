@@ -45,9 +45,10 @@ type ParseSkip struct {
 }
 
 type ParseResult struct {
-	Candidates []EventCandidate `json:"candidates"`
-	Skips      []ParseSkip      `json:"skips"`
-	Errors     []string         `json:"errors"`
+	DiscoveryOnly bool             `json:"discovery_only,omitempty"`
+	Candidates    []EventCandidate `json:"candidates"`
+	Skips         []ParseSkip      `json:"skips"`
+	Errors        []string         `json:"errors"`
 }
 
 type icsProperty struct {

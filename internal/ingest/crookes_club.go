@@ -40,7 +40,7 @@ func ParseCrookesClubSourcePage(pageURL string, raw []byte, limit int) ParseResu
 		if err != nil {
 			return ParseResult{Errors: []string{err.Error()}}
 		}
-		return ParseResult{}
+		return ParseResult{DiscoveryOnly: true}
 	case strings.TrimSuffix(page.EscapedPath(), "/") == "/lounge-live-music":
 		result = parseCrookesClubLoungePage(pageURL, raw)
 	default:

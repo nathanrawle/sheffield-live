@@ -63,12 +63,13 @@ type SnapshotReport struct {
 }
 
 type CalendarReport struct {
-	URL        string           `json:"url"`
-	Snapshot   *SnapshotReport  `json:"snapshot,omitempty"`
-	Candidates []EventCandidate `json:"candidates"`
-	Skips      []ParseSkip      `json:"skips"`
-	Errors     []string         `json:"errors,omitempty"`
-	Warnings   []string         `json:"warnings,omitempty"`
+	DiscoveryOnly bool             `json:"discovery_only,omitempty"`
+	URL           string           `json:"url"`
+	Snapshot      *SnapshotReport  `json:"snapshot,omitempty"`
+	Candidates    []EventCandidate `json:"candidates"`
+	Skips         []ParseSkip      `json:"skips"`
+	Errors        []string         `json:"errors,omitempty"`
+	Warnings      []string         `json:"warnings,omitempty"`
 }
 
 type ReportTotals struct {
@@ -337,6 +338,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 			report.Totals.Snapshots += detailResult.Snapshots
 			calendar.Candidates = mergeDetailDescriptions(linkedParse.Parse.Candidates, detailResult.Descriptions)
 			copyCalendarCandidateImages(ctx, st, opts, &calendar)
+			calendar.DiscoveryOnly = linkedParse.Parse.DiscoveryOnly
 			calendar.Skips = linkedParse.Parse.Skips
 			calendar.Errors = append(calendar.Errors, linkedParse.Parse.Errors...)
 			report.Calendars = append(report.Calendars, calendar)
@@ -578,7 +580,7 @@ func allAvailableListingsFiltered(calendars []CalendarReport, cfg sourceConfig) 
 		if calendar.Snapshot == nil || len(calendar.Errors) > 0 {
 			return false
 		}
-		if isEmptySkiddleResponse(cfg, calendar.Snapshot) {
+		if calendar.DiscoveryOnly || isEmptySkiddleResponse(cfg, calendar.Snapshot) {
 			continue
 		}
 		if len(calendar.Skips) == 0 {
