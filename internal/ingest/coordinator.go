@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -458,9 +459,36 @@ func recalculateReportTotals(report Report) Report {
 	return report
 }
 
+// FilteredSummary explains a successful run with no candidates using only parser-defined reasons.
+func (r Report) FilteredSummary() string {
+	if r.Totals.Candidates != 0 || r.Totals.Errors != 0 || r.Totals.Skips == 0 {
+		return ""
+	}
+	counts := make(map[string]int)
+	for _, calendar := range r.Calendars {
+		for _, skip := range calendar.Skips {
+			if skip.Filtered {
+				counts[skip.Reason]++
+			}
+		}
+	}
+	reasons := make([]string, 0, len(counts))
+	for reason := range counts {
+		reasons = append(reasons, reason)
+	}
+	sort.Strings(reasons)
+	for i, reason := range reasons {
+		reasons[i] = fmt.Sprintf("%d %s", counts[reason], reason)
+	}
+	return strings.Join(reasons, ", ")
+}
+
 func notesForReport(report Report) string {
 	summary := fmt.Sprintf("links=%d candidates=%d skips=%d errors=%d", report.Totals.Links, report.Totals.Candidates, report.Totals.Skips, report.Totals.Errors)
 	details := append([]string{}, report.Errors...)
+	if filtered := report.FilteredSummary(); filtered != "" {
+		details = append(details, "filtered="+filtered)
+	}
 	if report.Totals.UnavailablePages > 0 {
 		summary += fmt.Sprintf(" unavailable_pages=%d", report.Totals.UnavailablePages)
 		details = append(details, skiddleUnavailable)

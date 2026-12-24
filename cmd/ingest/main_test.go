@@ -4967,3 +4967,19 @@ func TestGreystonesSharedTicketLinkDoesNotOverwriteAnEarlierGig(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceLogsExplainFilteredSchedule(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	result := manualRunExecution{Report: ingest.Report{
+		Source: ingest.CrookesClubSource, Status: "succeeded", Totals: ingest.ReportTotals{Skips: 1},
+		Calendars: []ingest.CalendarReport{{Skips: []ingest.ParseSkip{{Reason: "missing deterministic year", Filtered: true}}}},
+	}}
+	var summary ingestLogSummary
+	summary.applyManualRun(result)
+	logger.Info("ingest finished", summary.finishAttrs(time.Second)...)
+	logIngestSourceFinished(logger, result.Report.Source, result)
+	if strings.Count(logs.String(), `filtered="1 missing deterministic year"`) != 2 {
+		t.Fatalf("missing exclusion reasons: %s", logs.String())
+	}
+}

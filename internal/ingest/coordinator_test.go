@@ -1251,3 +1251,23 @@ func TestAllFilteredListingsAreUsableButUnknownSkipsAreNot(t *testing.T) {
 		})
 	}
 }
+
+func TestFilteredRunNotesExplainEmptySourceWithoutListingText(t *testing.T) {
+	report := Report{Calendars: []CalendarReport{
+		{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{
+			{Filtered: true, Summary: "Artist A", Reason: "missing event start time"},
+			{Filtered: true, Summary: "Artist B", Reason: "missing event start time"},
+		}},
+		{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{{Filtered: true, Summary: "Artist C", Reason: "missing deterministic year"}}},
+	}}
+	report = validateListings(report, sourceConfig{})
+	notes := notesForReport(report)
+	if !strings.Contains(notes, "1 missing deterministic year, 2 missing event start time") || strings.Contains(notes, "Artist") {
+		t.Fatalf("expected counts of filtered reasons in %q", notes)
+	}
+	report.Calendars[0].Skips[0] = ParseSkip{Reason: "invalid text from an external page"}
+	report = validateListings(report, sourceConfig{})
+	if notes = notesForReport(report); strings.Contains(notes, "external page") || strings.Contains(notes, "filtered=") {
+		t.Fatalf("unexpected parser text in %q", notes)
+	}
+}

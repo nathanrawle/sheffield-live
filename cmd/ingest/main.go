@@ -859,6 +859,7 @@ type ingestLogSummary struct {
 	Totals                          ingest.ReportTotals
 	SourceCount                     int
 	FailedSourceCount               int
+	FilteredSummary                 string
 	EventReviewClustersCreated      int
 	EventReviewClustersReused       int
 	AutoPromoted                    int
@@ -999,6 +1000,9 @@ func (s ingestLogSummary) finishAttrs(duration time.Duration) []any {
 		"errors", s.Totals.Errors,
 		"unavailable_pages", s.Totals.UnavailablePages,
 	}
+	if s.FilteredSummary != "" {
+		attrs = append(attrs, "filtered", s.FilteredSummary)
+	}
 	if s.SourceCount > 0 {
 		attrs = append(attrs,
 			"sources", s.SourceCount,
@@ -1024,6 +1028,7 @@ func (s *ingestLogSummary) applyManualRun(result manualRunExecution) {
 	s.ImportRunID = result.Report.ImportRunID
 	s.Status = result.Report.Status
 	s.Totals = result.Report.Totals
+	s.FilteredSummary = result.Report.FilteredSummary()
 	if result.EventReviewClusters != nil {
 		s.EventReviewClustersCreated = result.EventReviewClusters.EventReviewClustersCreated
 		s.EventReviewClustersReused = result.EventReviewClusters.EventReviewClustersReused
@@ -1606,6 +1611,9 @@ func logIngestSourceFinished(logger *slog.Logger, source string, result manualRu
 		"skips", result.Report.Totals.Skips,
 		"errors", result.Report.Totals.Errors,
 		"unavailable_pages", result.Report.Totals.UnavailablePages,
+	}
+	if filtered := result.Report.FilteredSummary(); filtered != "" {
+		attrs = append(attrs, "filtered", filtered)
 	}
 	if result.EventReviewClusters != nil {
 		attrs = append(attrs,
