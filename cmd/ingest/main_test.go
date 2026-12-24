@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -4908,4 +4909,21 @@ func mustReplaySnapshotPayload(t *testing.T, result ingest.FetchResult, mutate f
 		t.Fatalf("marshal replay snapshot payload: %v", err)
 	}
 	return string(raw)
+}
+
+func TestSourceBatchReportsPartialTicketCoverage(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	var summary ingestLogSummary
+	err := runSourceBatch([]string{"alder", "delicious-clam"}, io.Discard, logger, &summary, errors.New("batch failed"), func(source string) batchSourceResult {
+		return batchSourceResult{Result: batchManualIngestResult{Report: ingest.Report{
+			Source: source, Status: "succeeded", Totals: ingest.ReportTotals{Candidates: 1, UnavailablePages: 2},
+		}}}
+	})
+	if err != nil || summary.Totals.UnavailablePages != 4 || summary.FailedSourceCount != 0 || summary.Totals.Candidates != 2 {
+		t.Fatalf("batch summary %+v, error %v", summary, err)
+	}
+	if strings.Count(logs.String(), "unavailable_pages=2") != 2 || strings.Count(logs.String(), "level=WARN") != 2 {
+		t.Fatalf("missing source coverage warnings in %q", logs.String())
+	}
 }

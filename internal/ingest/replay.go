@@ -204,16 +204,8 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				URL:      link,
 				Snapshot: snapshotReportFromEnvelope(snapshot.snapshot, snapshot.envelope, snapshot.body),
 			}
-			if snapshot.envelope.Truncated {
-				calendar.Errors = append(calendar.Errors, "detail page response was truncated")
-				report.Calendars = append(report.Calendars, calendar)
-				report.Totals.Snapshots++
-				continue
-			}
-			if !statusIsOK(snapshot.envelope.Metadata.StatusCode) {
-				calendar.Errors = append(calendar.Errors, fmt.Sprintf("detail page returned HTTP %d", snapshot.envelope.Metadata.StatusCode))
-				report.Calendars = append(report.Calendars, calendar)
-				report.Totals.Snapshots++
+			report.Totals.Snapshots++
+			if report.skipLinkedPage(sourceCfg, calendar) {
 				continue
 			}
 			parse, err := parseLinkedPageForSource(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, snapshot.snapshot.CapturedAt)
@@ -224,7 +216,6 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 			calendar.Skips = parse.Skips
 			calendar.Errors = append(calendar.Errors, parse.Errors...)
 			report.Calendars = append(report.Calendars, calendar)
-			report.Totals.Snapshots++
 		}
 	case pageProcessSourcePage:
 		report.Links = appendUniqueStringsWithLimit(report.Links, opts.Limit, pageParse.Links...)

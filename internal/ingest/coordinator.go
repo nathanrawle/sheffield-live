@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -69,11 +71,12 @@ type CalendarReport struct {
 }
 
 type ReportTotals struct {
-	Links      int `json:"links"`
-	Snapshots  int `json:"snapshots"`
-	Candidates int `json:"candidates"`
-	Skips      int `json:"skips"`
-	Errors     int `json:"errors"`
+	Links            int `json:"links"`
+	Snapshots        int `json:"snapshots"`
+	Candidates       int `json:"candidates"`
+	Skips            int `json:"skips"`
+	Errors           int `json:"errors"`
+	UnavailablePages int `json:"unavailable_pages,omitempty"`
 }
 
 func RunManual(ctx context.Context, st Store, fetcher Fetcher, opts Options) (Report, error) {
@@ -251,18 +254,9 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 			calendar.Snapshot = &snapshot
 			report.Totals.Snapshots++
 
-			if detailResult.Truncated {
-				calendar.Errors = append(calendar.Errors, "detail page response was truncated")
-				report.Calendars = append(report.Calendars, calendar)
+			if report.skipLinkedPage(cfg, calendar) {
 				continue
 			}
-
-			if !statusIsOK(detailResult.StatusCode) {
-				calendar.Errors = append(calendar.Errors, fmt.Sprintf("detail page returned HTTP %d", detailResult.StatusCode))
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-
 			parse, err := parseLinkedPageForSource(cfg, firstNonEmpty(detailResult.FinalURL, detailResult.URL), detailResult.Body, detailResult.CapturedAt)
 			if err != nil {
 				calendar.Errors = append(calendar.Errors, err.Error())
@@ -372,6 +366,40 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 	return finishReport(ctx, st, report, status)
 }
 
+const skiddleUnavailable = "Skiddle ticket page unavailable (empty HTTP 202)"
+
+func (report *Report) skipLinkedPage(cfg sourceConfig, calendar CalendarReport) bool {
+	snapshot := calendar.Snapshot
+	switch {
+	case snapshot.Truncated:
+		calendar.Errors = append(calendar.Errors, "detail page response was truncated")
+	case !statusIsOK(snapshot.StatusCode):
+		calendar.Errors = append(calendar.Errors, fmt.Sprintf("detail page returned HTTP %d", snapshot.StatusCode))
+	case isEmptySkiddleResponse(cfg, snapshot):
+		// Keep independent listings. validateListings still fails a run with no usable pages.
+		calendar.Warnings = append(calendar.Warnings, skiddleUnavailable)
+		report.Totals.UnavailablePages++
+	default:
+		return false
+	}
+	report.Calendars = append(report.Calendars, calendar)
+	return true
+}
+
+func isEmptySkiddleResponse(cfg sourceConfig, snapshot *SnapshotReport) bool {
+	if (cfg.Key != AlderSource && cfg.Key != DeliciousClamSource) ||
+		snapshot.StatusCode != http.StatusAccepted || snapshot.BodyBytes != 0 {
+		return false
+	}
+	for _, raw := range []string{snapshot.URL, firstNonEmpty(snapshot.FinalURL, snapshot.URL)} {
+		u, err := url.Parse(raw)
+		if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || sameHostKey(u.Host) != "skiddle.com" {
+			return false
+		}
+	}
+	return true
+}
+
 func copyCalendarCandidateImages(ctx context.Context, st Store, opts Options, calendar *CalendarReport) {
 	if calendar == nil || len(calendar.Candidates) == 0 {
 		return
@@ -433,6 +461,10 @@ func recalculateReportTotals(report Report) Report {
 func notesForReport(report Report) string {
 	summary := fmt.Sprintf("links=%d candidates=%d skips=%d errors=%d", report.Totals.Links, report.Totals.Candidates, report.Totals.Skips, report.Totals.Errors)
 	details := append([]string{}, report.Errors...)
+	if report.Totals.UnavailablePages > 0 {
+		summary += fmt.Sprintf(" unavailable_pages=%d", report.Totals.UnavailablePages)
+		details = append(details, skiddleUnavailable)
+	}
 	details = append(details, calendarErrorNotes(report.Calendars, 3)...)
 	if len(details) == 0 {
 		return summary
@@ -505,16 +537,23 @@ func appendUniqueStringsWithLimit(dst []string, limit int, values ...string) []s
 
 func validateListings(report Report, cfg sourceConfig) Report {
 	report = recalculateReportTotals(report)
-	if report.Totals.Candidates == 0 && !allListingsFiltered(report.Calendars) {
+	if report.Totals.Candidates == 0 && !allAvailableListingsFiltered(report.Calendars, cfg) {
 		report.Errors = append(report.Errors, noUsableListingsMessage(cfg))
 		report.Totals.Errors++
 	}
 	return report
 }
 
-func allListingsFiltered(calendars []CalendarReport) bool {
+func allAvailableListingsFiltered(calendars []CalendarReport, cfg sourceConfig) bool {
+	recognised := false
 	for _, calendar := range calendars {
-		if calendar.Snapshot == nil || len(calendar.Errors) > 0 || len(calendar.Skips) == 0 {
+		if calendar.Snapshot == nil || len(calendar.Errors) > 0 {
+			return false
+		}
+		if isEmptySkiddleResponse(cfg, calendar.Snapshot) {
+			continue
+		}
+		if len(calendar.Skips) == 0 {
 			return false
 		}
 		for _, skip := range calendar.Skips {
@@ -522,8 +561,9 @@ func allListingsFiltered(calendars []CalendarReport) bool {
 				return false
 			}
 		}
+		recognised = true
 	}
-	return len(calendars) > 0
+	return recognised
 }
 
 func noUsableListingsMessage(cfg sourceConfig) string {
