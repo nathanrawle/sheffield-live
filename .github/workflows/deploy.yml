@@ -1,0 +1,101 @@
+name: Deploy
+on:
+  workflow_dispatch:
+    inputs:
+      beta_run:
+        description: Successful beta run ID (stable tags only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      target: ${{ steps.plan.outputs.target }}
+      version: ${{ steps.plan.outputs.version }}
+      stage: ${{ steps.plan.outputs.stage }}
+      digest: ${{ steps.digest.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          BETA_RUN: ${{ inputs.beta_run }}
+          PRODUCTION_QUALIFIED: ${{ vars.PRODUCTION_QUALIFIED }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-plan.sh >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v6
+        if: steps.plan.outputs.target == 'development'
+        with:
+          go-version-file: go.mod
+      - name: Test and package Linux amd64
+        if: steps.plan.outputs.target == 'development'
+        run: |
+          bash scripts/test-deployment.sh
+          go test ./...
+          mkdir -p dist/bin
+          CGO_ENABLED=0 go build -trimpath -o dist/bin/sheaflive-web ./cmd/web
+          CGO_ENABLED=0 go build -trimpath -o dist/bin/sheaflive-ingest ./cmd/ingest
+          tar -czf release.tar.gz config -C dist bin
+          sha256sum release.tar.gz > release.sha256
+      - uses: actions/download-artifact@v8
+        if: steps.plan.outputs.target == 'production'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.beta_run }}
+          name: verified-${{ steps.plan.outputs.version }}-${{ github.sha }}
+      - id: digest
+        run: |
+          sha256sum --check release.sha256
+          echo "value=$(sha256sum release.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: |
+            release.tar.gz
+            release.sha256
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    environment: ${{ needs.prepare.outputs.target }}
+    concurrency: deploy-${{ needs.prepare.outputs.target }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-${{ github.run_attempt }}
+      - name: Activate and check HTTPS
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          echo "$DIGEST  release.tar.gz" | sha256sum -c -
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > known_hosts
+          ssh -i "$key" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$PWD/known_hosts" \
+            "$SSH_USER@$SSH_HOST" "$DIGEST" < release.tar.gz
+          for path in healthz readyz; do
+            test "$(curl --proto '=https' -fsS --max-time 15 "${SITE_URL%/}/$path")" = ok
+          done
+      - uses: actions/upload-artifact@v7
+        if: needs.prepare.outputs.stage == 'beta'
+        with:
+          name: verified-${{ needs.prepare.outputs.version }}-${{ github.sha }}
+          path: |
+            release.tar.gz
+            release.sha256

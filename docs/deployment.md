@@ -9,7 +9,7 @@ This project can run on a single small Ubuntu VPS:
 - SQLite and copied media live under `/var/lib/sheaflive`
 
 The bootstrap script targets a fresh Ubuntu/Debian-style VPS. It is intentionally a plain Bash script so each server change remains inspectable.
-Repeated application updates should use `scripts/deploy-vps.sh`; bootstrap delegates binary/config installation to that script after the machine-level setup is in place.
+Bootstrap uses `scripts/deploy-vps.sh` for the initial installation. Choose either [automated releases](#automated-releases) or manual updates for subsequent deployments.
 
 ## What The Script Does
 
@@ -126,7 +126,7 @@ The `www` host should redirect to the bare domain.
 
 ## Deploy Updates
 
-After bootstrap, use `scripts/deploy-vps.sh` for normal application updates. It builds the web and ingest binaries from a repository ref, installs them into `/opt/sheaflive`, copies `config/`, restarts `sheaflive-web.service`, and checks local health/readiness.
+On hosts without the automated release configuration, use `scripts/deploy-vps.sh` for normal application updates. It builds the web and ingest binaries from a repository ref, installs them into `/opt/sheaflive`, copies `config/`, restarts `sheaflive-web.service`, and checks local health/readiness.
 
 From a copied script:
 
@@ -225,4 +225,81 @@ Back up these paths before any real migration or rebuild:
 ```text
 /var/lib/sheaflive/sheaflive.db
 /var/lib/sheaflive/media
+```
+
+## Automated releases
+
+Use two separately bootstrapped Linux amd64 VPSs with the default service names,
+port and paths. Keep development data and credentials separate from production.
+The workflow only updates web, ingest and versioned configuration. The existing
+timer, Caddy, environment file, media and SQLite database stay on each host.
+Review startup migrations and back up SQLite before deployment. Switching
+binaries back cannot undo database changes.
+
+### One-time setup
+
+1. Generate a separate Ed25519 key pair for each environment. On each server,
+   from a reviewed checkout, run the following with that host's public key.
+   Reserve the account and paths used by the setup script. Check that sudo,
+   util-linux and OpenSSH are installed and SSH public key login is enabled.
+
+   ```bash
+   sudo bash scripts/setup-deployment.sh /path/to/deploy.pub
+   sudo systemctl cat sheaflive-{web,ingest}.service
+   sudo -l -U sheaflive-deploy
+   ```
+
+   The script copies the existing installation to `releases/initial` and adds
+   systemd overrides for the next start. It leaves running services alone.
+   The forced SSH command takes a SHA-256 digest and archive on stdin. Its only
+   sudo grant restarts web. Treat key holders as trusted application operators
+   because their binaries run with access to application secrets and data.
+   To resume manual updates, remove both `release.conf` overrides installed by
+   the script, reload systemd and restart web after checking the original files.
+
+2. Create GitHub Environments named `development` and `production`. Restrict
+   deployments to selected tags only. Allow `v*.*.*-alpha.*` and `v*.*.*-beta.*`
+   on development and approve exact stable tags on production. Require a
+   production reviewer. Protect release tags against untrusted creation,
+   movement and deletion. Each tag supplies executable workflow code.
+3. Set each environment's `SSH_KEY` secret to its private key. Set variables
+   `SSH_USER` to `sheaflive-deploy`, `SSH_HOST` to the hostname, `SSH_PORT`
+   (default 22), `SITE_URL` to the public HTTPS origin and `SSH_KNOWN_HOSTS`
+   to the pinned known_hosts entry. Verify the host key at the server console
+   with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Use `[host]:port`
+   for a nonstandard port. Both health endpoints must be publicly reachable.
+
+### Release and recovery
+
+After merging the workflow to main, tag a reviewed main commit. Dispatch
+**Deploy** against the tag. Alpha and beta tags run tests and build both
+binaries. Only a beta passing local and public checks publishes a verified
+artifact. Record its Actions run ID from the run URL.
+
+```bash
+gh workflow run deploy.yml --ref v1.2.3-beta.1
+# After qualification, create v1.2.3 on the identical commit.
+gh workflow run deploy.yml --ref v1.2.3 -f beta_run=123456789
+```
+
+Enable the repository variable `PRODUCTION_QUALIFIED=true` only after
+qualifying development. Review the beta run, tag and commit before approving
+production. Promotion requires the matching successful run and reuses its
+archive. If artifacts expire, qualify a new beta. For retries start a fresh
+dispatch. Avoid deploying during ingest.
+
+The receiver switches `/opt/sheaflive/releases/current` atomically. A failed
+restart or local probe restores the previous link and attempts a restart.
+A failed external probe leaves the new release active for investigation.
+Inspect the link, service journal and Caddy before retrying. To roll back
+manually, pause deployments, confirm schema compatibility and substitute the
+previous directory from the deployment log below. Retain known good releases
+and periodically remove unused directories after checking disk space.
+
+```bash
+cd /opt/sheaflive/releases
+sudo ln -s initial rollback.next
+sudo mv -Tf rollback.next current
+sudo systemctl restart sheaflive-web.service
+curl -fsS http://127.0.0.1:8080/readyz
 ```
