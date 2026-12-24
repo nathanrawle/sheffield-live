@@ -288,8 +288,20 @@ production. Promotion requires the matching successful run and reuses its
 archive. If artifacts expire, qualify a new beta. For retries start a fresh
 dispatch. Avoid deploying during ingest.
 
-The receiver switches `/opt/sheaflive/releases/current` atomically. A failed
-restart or local probe restores the previous link and attempts a restart.
+The receiver switches `/opt/sheaflive/releases/current` atomically and allows
+five minutes for startup, including SQLite backfills. On failure it restores
+the previous release only when both releases have the same migration checksum.
+It then checks readiness again and reports whether recovery succeeded.
+A changed or missing checksum leaves the candidate selected and fails the job.
+Check the journal and database version before intervening. Prefer a compatible
+release if migrations committed. Never automatically restore an old database
+over live writes. Matching migration files cannot guarantee data compatibility.
+
+The receiver runs on the host. Update it separately from application releases
+by installing the reviewed script as root with mode 755 at
+`/usr/local/bin/sheaflive-receive`. On the shared host, preserve the development
+receiver's separate release path, service name and port 8081.
+
 A failed external probe leaves the new release active for investigation.
 Inspect the link, service journal and Caddy before retrying. To roll back
 manually, pause deployments, confirm schema compatibility and substitute the
@@ -298,7 +310,7 @@ and periodically remove unused directories after checking disk space.
 
 ```bash
 cd /opt/sheaflive/releases
-sudo ln -s initial rollback.next
+sudo ln -s "${COMPATIBLE_RELEASE:?set a verified release directory name}" rollback.next
 sudo mv -Tf rollback.next current
 sudo systemctl restart sheaflive-web.service
 curl -fsS http://127.0.0.1:8080/readyz

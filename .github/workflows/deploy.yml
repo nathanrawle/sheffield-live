@@ -42,7 +42,8 @@ jobs:
           mkdir -p dist/bin
           CGO_ENABLED=0 go build -trimpath -o dist/bin/sheaflive-web ./cmd/web
           CGO_ENABLED=0 go build -trimpath -o dist/bin/sheaflive-ingest ./cmd/ingest
-          tar -czf release.tar.gz config -C dist bin
+          sha256sum internal/store/sqlite/migrations/*.sql | sha256sum | cut -d' ' -f1 > dist/migrations.sha256
+          tar -czf release.tar.gz config -C dist bin migrations.sha256
           sha256sum release.tar.gz > release.sha256
       - uses: actions/download-artifact@v8
         if: steps.plan.outputs.target == 'production'
