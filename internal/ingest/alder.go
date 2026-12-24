@@ -39,10 +39,11 @@ func alder_listing_links(baseURL string, body []byte, limit int) ([]string, erro
 		if !ok {
 			continue
 		}
-		if _, exists := seen[resolved]; exists {
+		key := strings.TrimSuffix(resolved, "/")
+		if _, exists := seen[key]; exists {
 			continue
 		}
-		seen[resolved] = struct{}{}
+		seen[key] = struct{}{}
 		links = append(links, resolved)
 		if len(links) >= limit {
 			break
@@ -69,9 +70,14 @@ func alderEventCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip,
 		return EventCandidate{}, ParseSkip{}, err
 	}
 
-	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(parsed.Hostname()), "www.")) {
+	switch sameHostKey(parsed.Hostname()) {
 	case "eventbrite.com", "eventbrite.co.uk":
-		return alderEventbriteCandidate(pageURL, raw)
+		return alderJSONLDCandidate(parsed, raw)
+	case "skiddle.com":
+		if !alderSkiddlePathPattern.MatchString(parsed.EscapedPath()) {
+			return EventCandidate{}, ParseSkip{}, fmt.Errorf("unsupported Alder Skiddle event URL %q", pageURL)
+		}
+		return alderJSONLDCandidate(parsed, raw)
 	case "fatsoma.com":
 		return alderFatsomaCandidate(pageURL, raw)
 	case "ticketpass.org":
@@ -96,11 +102,18 @@ func alderListingLinkURL(base *url.URL, raw string) (string, bool) {
 	resolved.Fragment = ""
 	resolved.RawFragment = ""
 
-	host := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(resolved.Hostname()), "www."))
+	if (resolved.Scheme != "https" && resolved.Scheme != "http") || resolved.User != nil {
+		return "", false
+	}
+	host := sameHostKey(resolved.Host)
 	path := strings.TrimSuffix(strings.TrimSpace(resolved.EscapedPath()), "/")
 	switch host {
 	case "eventbrite.com", "eventbrite.co.uk":
 		if !alderEventbritePathPattern.MatchString(path) {
+			return "", false
+		}
+	case "skiddle.com":
+		if !alderSkiddlePathPattern.MatchString(path) {
 			return "", false
 		}
 	case "fatsoma.com":
@@ -119,80 +132,64 @@ func alderListingLinkURL(base *url.URL, raw string) (string, bool) {
 }
 
 var (
-	alderEventbritePathPattern = regexp.MustCompile(`^/e/[^/?#]+/?$`)
-	alderFatsomaPathPattern    = regexp.MustCompile(`^/e/[^/?#]+/[^/?#]+/?$`)
-	alderTicketpassPathPattern = regexp.MustCompile(`^/event/[^/?#]+/[^/?#]+/?$`)
+	alderSkiddlePathPattern        = regexp.MustCompile(`(?i)^/whats-on/Sheffield/Alder/[^/]+/\d+/?$`)
+	alderSkiddlePerformancePattern = regexp.MustCompile(`(?i)>\s*[^<>]*?\(Performance starts\s+([^)<>]+)\)\s*<`)
+	alderEventbritePathPattern     = regexp.MustCompile(`^/e/[^/?#]+/?$`)
+	alderFatsomaPathPattern        = regexp.MustCompile(`^/e/[^/?#]+/[^/?#]+/?$`)
+	alderTicketpassPathPattern     = regexp.MustCompile(`^/event/[^/?#]+/[^/?#]+/?$`)
 )
 
-func alderEventbriteCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
-	nodes, found, err := alderParseJSONLDScripts(raw)
+func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip, error) {
+	node, err := alderJSONLDEventForPage(page, raw)
 	if err != nil {
 		return EventCandidate{}, ParseSkip{}, err
 	}
-	if !found {
-		return EventCandidate{}, ParseSkip{}, fmt.Errorf("no schema.org event data found")
-	}
 
-	for _, node := range nodes {
-		candidate, skip, ok, err := alderEventbriteCandidateFromNode(pageURL, node)
-		if err != nil {
-			return EventCandidate{}, ParseSkip{}, err
-		}
-		if !ok {
-			continue
-		}
-		if skip.Reason != "" {
-			return EventCandidate{}, skip, nil
-		}
-		return candidate, ParseSkip{}, nil
-	}
-
-	return EventCandidate{}, ParseSkip{UID: pageURL, Reason: "missing event data"}, nil
-}
-
-func alderEventbriteCandidateFromNode(pageURL string, node map[string]any) (EventCandidate, ParseSkip, bool, error) {
+	pageURL := page.String()
 	title := alderJSONString(node["name"])
 	skip := ParseSkip{UID: pageURL, Summary: title}
 	if title == "" {
 		skip.Reason = "missing event title"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
-	locationName, locationAddress, ok := alderJSONLDLocation(node["location"])
+	place, _ := node["location"].(map[string]any)
+	location, locationRaw, ok := alderVenueEvidence(alderJSONString(place["name"]), alderJSONLDAddress(place["address"]))
 	if !ok {
 		skip.Reason = "unsupported venue"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	startText := alderJSONString(node["startDate"])
 	if startText == "" {
 		skip.Reason = "missing event start time"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
-	endText := alderJSONString(node["endDate"])
+	startAt, err := alderParseDateTime(startText)
+	if err != nil {
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder start time for %q: %w", title, err)
+	}
+	endAt, err := alderOptionalEndAt(title, alderJSONString(node["endDate"]))
+	if err != nil {
+		return EventCandidate{}, ParseSkip{}, err
+	}
 
 	description := alderNormalizedDescription(alderJSONString(node["description"]))
 	performers := alderJSONLDText(node["performer"])
 	organizer := alderJSONLDOrganizerText(node["organizer"])
 	musicText := strings.Join([]string{title, description, performers, organizer}, "\n")
-	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
+	music := yellowArchNodeHasType(node["@type"], "MusicEvent") || alderHasMusicSignal(musicText)
+	if !music || alderHasNonMusicSignal(musicText) || alderJSONLDNonMusicType(node["@type"]) {
 		skip.Reason = "non-music event"
-		return EventCandidate{}, skip, true, nil
+		skip.Filtered = true
+		return EventCandidate{}, skip, nil
 	}
 
-	startAt, err := alderParseDateTime(startText)
-	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, fmt.Errorf("parse Alder start time for %q: %w", title, err)
-	}
-	endAt, err := alderOptionalEndAt(title, endText)
-	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, err
-	}
-
-	location, locationRaw, ok := alderVenueEvidence(locationName, locationAddress)
-	if !ok {
-		skip.Reason = "unsupported venue"
-		return EventCandidate{}, skip, true, nil
+	if sameHostKey(page.Hostname()) == "skiddle.com" {
+		startAt, err = alderSkiddleStart(raw, startAt, endAt)
+		if err != nil {
+			return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder performance time for %q: %w", title, err)
+		}
 	}
 
 	return EventCandidate{
@@ -205,7 +202,33 @@ func alderEventbriteCandidateFromNode(pageURL string, node map[string]any) (Even
 		Status:      "Listed",
 		StartAt:     formatTime(startAt),
 		EndAt:       endAt,
-	}, ParseSkip{}, true, nil
+	}, ParseSkip{}, nil
+}
+
+func alderSkiddleStart(raw []byte, doors time.Time, endAt string) (time.Time, error) {
+	// Skiddle's JSON-LD gives doors even when the ticket page lists a later performance.
+	match := alderSkiddlePerformancePattern.FindSubmatch(raw)
+	if match == nil {
+		return doors, nil
+	}
+	clockText := strings.ToLower(strings.Join(strings.Fields(string(match[1])), ""))
+	clock, err := parseWithLayouts(clockText, time.UTC, "3:04pm", "3pm", "15:04")
+	if err != nil {
+		return time.Time{}, err
+	}
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		return time.Time{}, err
+	}
+	year, month, day := doors.In(loc).Date()
+	start := time.Date(year, month, day, clock.Hour(), clock.Minute(), 0, 0, loc)
+	if start.Before(doors) && endAt != "" {
+		start = start.AddDate(0, 0, 1)
+	}
+	if start.Before(doors) || (endAt != "" && formatTime(start) >= endAt) {
+		return time.Time{}, fmt.Errorf("performance falls outside event hours")
+	}
+	return start, nil
 }
 
 func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
@@ -245,15 +268,6 @@ func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSki
 			return EventCandidate{}, skip, nil
 		}
 
-		description := alderNormalizedDescription(alderJSONString(attrs["description"]))
-		announcement := alderNormalizedText(alderJSONString(attrs["announcement-message"]))
-		category := alderFatsomaCategoryName(included, event)
-		musicText := strings.Join([]string{title, description, announcement, category}, "\n")
-		if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
-			skip.Reason = "non-music event"
-			return EventCandidate{}, skip, nil
-		}
-
 		startAt, err := alderParseDateTime(startText)
 		if err != nil {
 			return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder start time for %q: %w", title, err)
@@ -261,6 +275,16 @@ func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSki
 		endAt, err := alderOptionalEndAt(title, endText)
 		if err != nil {
 			return EventCandidate{}, ParseSkip{}, err
+		}
+
+		description := alderNormalizedDescription(alderJSONString(attrs["description"]))
+		announcement := alderNormalizedText(alderJSONString(attrs["announcement-message"]))
+		category := alderFatsomaCategoryName(included, event)
+		musicText := strings.Join([]string{title, description, announcement, category}, "\n")
+		if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
+			skip.Filtered = true
+			skip.Reason = "non-music event"
+			return EventCandidate{}, skip, nil
 		}
 
 		return EventCandidate{
@@ -323,13 +347,6 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		return EventCandidate{}, skip, nil
 	}
 
-	description := alderNormalizedDescription(alderJSONString(event["description"]))
-	musicText := strings.Join([]string{title, description, alderNormalizedText(locationName)}, "\n")
-	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
-		skip.Reason = "non-music event"
-		return EventCandidate{}, skip, nil
-	}
-
 	startAt, err := alderParseDateTime(startText)
 	if err != nil {
 		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder start time for %q: %w", title, err)
@@ -337,6 +354,14 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 	endAt, err := alderOptionalEndAt(title, endText)
 	if err != nil {
 		return EventCandidate{}, ParseSkip{}, err
+	}
+
+	description := alderNormalizedDescription(alderJSONString(event["description"]))
+	musicText := strings.Join([]string{title, description, alderNormalizedText(locationName)}, "\n")
+	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
+		skip.Filtered = true
+		skip.Reason = "non-music event"
+		return EventCandidate{}, skip, nil
 	}
 
 	return EventCandidate{
@@ -352,42 +377,41 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 	}, ParseSkip{}, nil
 }
 
-func alderParseJSONLDScripts(raw []byte) ([]map[string]any, bool, error) {
-	matches := yellowArchJSONLDPattern.FindAllSubmatch(raw, -1)
-	if len(matches) == 0 {
-		return nil, false, nil
-	}
-
+func alderJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error) {
 	var nodes []map[string]any
-	found := false
-	for _, match := range matches {
-		parsed, ok, err := alderParseJSONLDScript(match[1])
-		if err != nil {
-			return nil, false, err
-		}
-		if !ok {
+	for _, match := range yellowArchJSONLDPattern.FindAllSubmatch(raw, -1) {
+		text := strings.TrimSpace(string(match[1]))
+		if text == "" {
 			continue
 		}
-		found = true
-		nodes = append(nodes, parsed...)
+		var payload any
+		if err := json.Unmarshal([]byte(text), &payload); err != nil {
+			if err := json.Unmarshal([]byte(html.UnescapeString(text)), &payload); err != nil {
+				return nil, fmt.Errorf("decode Alder JSON-LD: %w", err)
+			}
+		}
+		alderCollectJSONLDEventNodes(payload, &nodes)
 	}
-	return nodes, found, nil
-}
-
-func alderParseJSONLDScript(raw []byte) ([]map[string]any, bool, error) {
-	text := strings.TrimSpace(html.UnescapeString(string(raw)))
-	if text == "" {
-		return nil, false, nil
-	}
-
-	var payload any
-	if err := json.Unmarshal([]byte(text), &payload); err != nil {
-		return nil, false, fmt.Errorf("decode Alder JSON-LD: %w", err)
+	if len(nodes) == 0 {
+		return nil, fmt.Errorf("no schema.org event data found")
 	}
 
-	var nodes []map[string]any
-	alderCollectJSONLDEventNodes(payload, &nodes)
-	return nodes, len(nodes) > 0, nil
+	// A ticket page can also describe other events. Only accept an unlinked event on its own.
+	for _, node := range nodes {
+		link := alderJSONString(node["url"])
+		if link == "" {
+			if len(nodes) == 1 {
+				return node, nil
+			}
+			continue
+		}
+		target, err := page.Parse(link)
+		if err == nil && sameHostKey(target.Host) == sameHostKey(page.Host) &&
+			strings.TrimRight(target.Path, "/") == strings.TrimRight(page.Path, "/") {
+			return node, nil
+		}
+	}
+	return nil, fmt.Errorf("no schema.org event matches %q", page.String())
 }
 
 func alderCollectJSONLDEventNodes(value any, nodes *[]map[string]any) {
@@ -407,7 +431,12 @@ func alderCollectJSONLDEventNodes(value any, nodes *[]map[string]any) {
 }
 
 func alderJSONLDNodeHasEventType(value any) bool {
-	return yellowArchNodeHasType(value, "Event") || yellowArchNodeHasType(value, "Festival")
+	return yellowArchNodeHasType(value, "Event") || yellowArchNodeHasType(value, "Festival") ||
+		yellowArchNodeHasType(value, "MusicEvent") || alderJSONLDNonMusicType(value)
+}
+
+func alderJSONLDNonMusicType(value any) bool {
+	return yellowArchNodeHasType(value, "EducationEvent") || yellowArchNodeHasType(value, "SocialEvent")
 }
 
 func alderJSONString(value any) string {
@@ -615,25 +644,6 @@ func alderFatsomaLocation(included map[string]map[string]any, event map[string]a
 		}
 	}
 	return "", ""
-}
-
-func alderJSONLDLocation(value any) (string, string, bool) {
-	switch typed := value.(type) {
-	case string:
-		name := alderJSONString(typed)
-		if name == "" {
-			return "", "", false
-		}
-		return name, "", true
-	case map[string]any:
-		name := alderJSONString(typed["name"])
-		if name == "" {
-			return "", "", false
-		}
-		return name, alderJSONLDAddress(typed["address"]), true
-	default:
-		return "", "", false
-	}
 }
 
 func alderJSONLDAddress(value any) string {

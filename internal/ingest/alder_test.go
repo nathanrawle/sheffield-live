@@ -55,6 +55,110 @@ func TestAlderListingLinksRejectsSocialAndBlockedLinks(t *testing.T) {
 	}
 }
 
+func TestAlderListingLinksOnlyFollowsAlderSkiddleDetails(t *testing.T) {
+	const event = "https://www.skiddle.com/whats-on/Sheffield/Alder/20ft-Squid-w-Lightning-Threads--Alder/43231452"
+	const other = "https://www.skiddle.com/whats-on/Sheffield/Alder/Other/123"
+	got, err := alder_listing_links("https://linktr.ee/alderbar", alderLinktreeFixture(
+		event+"?tracking=1",
+		event+"/",
+		other+"/",
+		other,
+		"https://www.skiddle.com/whats-on/Sheffield/Alder/",
+		"https://www.skiddle.com/whats-on/Sheffield/Other-Venue/Alder/43231452/",
+		"https://www.skiddle.com/whats-on/Sheffield/Alder/Gig/no-id/",
+		"https://www.skiddle.com/e/43231452",
+	), 10)
+	if err != nil || !reflect.DeepEqual(got, []string{event, other + "/"}) {
+		t.Fatalf("links = %#v, err = %v", got, err)
+	}
+}
+
+func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
+	for _, tc := range []struct{ kind, title, description string }{
+		{"EducationEvent", "Print a Tote Bag Using Styrofoam", "Design your own band merchandise."},
+		{"SocialEvent", "Paint my Partner", "Paint your partner's portrait."},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			const page = "https://www.eventbrite.com/e/painting-tickets-123"
+			node := alderEventbriteNode(page, tc.title, tc.description, "Alder", "Percy Street, Unit 111, Neepsend, S3 8BT", "2027-02-09T18:30:00+00:00", "")
+			node["@type"] = tc.kind
+			body := alderEventbriteFixture(t, map[string]any{"@graph": []any{map[string]any{"@type": "WebPage", "name": tc.title}, node}})
+			result := ParseAlderEventDetailPage(page, body)
+			if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 1 {
+				t.Fatalf("expected one non-music skip, got %+v", result)
+			}
+			if skip := result.Skips[0]; !skip.Filtered || skip.Reason != "non-music event" || skip.UID != page || skip.Summary != tc.title {
+				t.Fatalf("unexpected skip %+v", skip)
+			}
+		})
+	}
+}
+
+func TestParseAlderSkiddleTicketPages(t *testing.T) {
+	for _, tc := range []struct{ kind, slug, title, description, start, end, hours, wantStart, wantEnd string }{
+		{
+			"MusicEvent", "20ft-Squid-w-Lightning-Threads--Alder/43231452", "20ft Squid w/ Lightning Threads @ Alder", "Two Sheffield blues outfits.",
+			"2027-01-22T20:00:00+00:00", "2027-01-22T23:00:00+00:00", "8:00pm til 11:00pm (Performance starts 8:30pm)",
+			"2027-01-22T20:30:00Z", "2027-01-22T23:00:00Z",
+		},
+		{
+			"Event", "NYE--Alder-Something-Soulful-w-Kent--Alder-Karaoke/43269557", "NYE @ Alder", "DJ Kenty and karaoke.",
+			"2026-12-31T18:00:00+00:00", "2027-01-01T03:00:00+00:00", "6:00pm til 3:00am (Last entry 12:00am)",
+			"2026-12-31T18:00:00Z", "2027-01-01T03:00:00Z",
+		},
+		{
+			"MusicEvent", "Late-night/123", "Late night", "DJ set",
+			"2027-06-20T22:00:00+01:00", "2027-06-21T02:00:00+01:00", "10:00pm til 2:00am (Performance starts 12:30am)",
+			"2027-06-20T23:30:00Z", "2027-06-21T01:00:00Z",
+		},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			page := "https://www.skiddle.com/whats-on/Sheffield/Alder/" + tc.slug + "/"
+			node := alderEventbriteNode(page, tc.title, tc.description, "Alder", "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT", tc.start, tc.end)
+			node["@type"] = tc.kind
+			related := alderEventbriteNode("https://www.skiddle.com/whats-on/Sheffield/Alder/Other/111/", "Other gig", "Live music", "Alder", "Percy Street, Unit 111, S3 8BT", tc.start, tc.end)
+			body := alderEventbriteFixture(t, map[string]any{"@graph": []any{related, node}})
+			body = append(body, "<div>"+tc.hours+"</div>"...)
+			result := ParseAlderEventDetailPage(page, body)
+			if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 {
+				t.Fatalf("expected one candidate, got %+v", result)
+			}
+			c := result.Candidates[0]
+			if c.UID != page || c.URL != page || c.Summary != tc.title || c.Location != "Alder" || c.StartAt != tc.wantStart || c.EndAt != tc.wantEnd {
+				t.Fatalf("unexpected candidate %+v", c)
+			}
+		})
+	}
+}
+
+func TestParseAlderSkiddleRejectsPerformanceOutsideEventHours(t *testing.T) {
+	const page = "https://www.skiddle.com/whats-on/Sheffield/Alder/Gig/123/"
+	node := alderEventbriteNode(page, "Gig", "Live music", "Alder", "Unit 111, Percy Street, S3 8BT", "2027-01-22T20:00:00Z", "2027-01-22T23:00:00Z")
+	body := append(alderEventbriteFixture(t, node), "<div>8:00pm til 11:00pm (Performance starts 4:30pm)</div>"...)
+	result := ParseAlderEventDetailPage(page, body)
+	if len(result.Errors) == 0 || len(result.Candidates) != 0 || len(result.Skips) != 0 {
+		t.Fatalf("expected a parse failure, got %+v", result)
+	}
+}
+
+func TestParseAlderEventbriteRequiresMatchingEventData(t *testing.T) {
+	const page = "https://www.eventbrite.com/e/painting-tickets-123"
+	badDate := alderEventbriteNode(page, "Painting", "Painting", "Alder", "Unit 111, Percy Street, S3 8BT", "invalid", "")
+	badDate["@type"] = "EducationEvent"
+	for _, body := range [][]byte{
+		[]byte("<h1>Try again later</h1>"),
+		[]byte(`<script type="application/ld+json">{"@type": "EducationEvent",</script>`),
+		alderEventbriteFixture(t, map[string]any{"@type": "WebPage", "name": "Paint a tote bag"}),
+		alderEventbriteFixture(t, badDate),
+		alderEventbriteFixture(t, alderEventbriteNode(page+"4", "Other gig", "Live music", "Alder", "Percy Street, Unit 111, S3 8BT", "2027-02-09T18:30:00+00:00", "")),
+	} {
+		result := ParseAlderEventDetailPage(page, body)
+		if len(result.Errors) == 0 || len(result.Candidates) != 0 || len(result.Skips) != 0 {
+			t.Fatalf("expected a parse failure, got %+v", result)
+		}
+	}
+}
+
 func TestParseAlderEventDetailPageAcceptsEventbriteFestival(t *testing.T) {
 	pageURL := "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch"
 	result := ParseAlderEventDetailPage(pageURL, alderEventbriteFixture(t, map[string]any{
@@ -417,6 +521,9 @@ func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
 			}
 			if got, want := result.Skips[0].Reason, tc.wantReason; got != want {
 				t.Fatalf("skip reason = %q, want %q", got, want)
+			}
+			if got, want := result.Skips[0].Filtered, tc.wantReason == "non-music event"; got != want {
+				t.Fatalf("filtered = %v, want %v", got, want)
 			}
 		})
 	}
