@@ -311,7 +311,7 @@ func parseReplayLinkedPageForSource(cfg sourceConfig, pageURL string, body []byt
 	restore := replaySourceClock(cfg, capturedAt)
 	defer restore()
 
-	return parseLinkedPageForSource(cfg, pageURL, body)
+	return parseLinkedPageForSource(cfg, pageURL, body, capturedAt)
 }
 
 func replaySourceClock(cfg sourceConfig, capturedAt time.Time) func() {

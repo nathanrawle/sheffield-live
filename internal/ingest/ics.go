@@ -56,6 +56,18 @@ type icsProperty struct {
 	value  string
 }
 
+func londonDayStart(capturedAt time.Time) (time.Time, error) {
+	if capturedAt.IsZero() {
+		return time.Time{}, nil
+	}
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		return time.Time{}, err
+	}
+	year, month, day := capturedAt.In(loc).Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, loc), nil
+}
+
 func ParseICS(raw []byte) ParseResult {
 	return parseICSEvents(raw, parseEvent)
 }

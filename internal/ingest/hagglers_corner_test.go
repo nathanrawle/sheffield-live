@@ -535,3 +535,78 @@ func hagglersCornerDetailHTML(title, body string) []byte {
   </body>
 </html>`, title, title, body))
 }
+
+func TestHagglersSugarCalendarLiveAndReplay(t *testing.T) {
+	const category = "https://hagglerscorner.co.uk/category/events-gigs/"
+	const feed = "https://hagglerscorner.co.uk/events/ics/"
+	when := time.Date(2026, 6, 30, 23, 15, 0, 0, time.UTC)
+	index := FetchResult{
+		URL: category, FinalURL: "https://hagglerscorner.co.uk/events/calendar/entertainment-whats-on-calendar/",
+		CapturedAt: when, StatusCode: 200, Body: []byte(`
+			<nav><a href="/food-and-drink/">Food</a><a href="/privacy-policy/">Privacy</a></nav>
+			<div class="sugar-calendar-event-list-block"></div>
+			<script>var sc_feeds_vars = {"ui":"href=\\"https://hagglerscorner.co.uk/events/ics/\\""};</script>`),
+	}
+	events := FetchResult{URL: feed, StatusCode: 200, CapturedAt: when, Body: []byte(`BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:Late gig
+UID:older
+DTSTART;TZID=Europe/London:20260630T234500
+LOCATION:Hagglers Corner
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Night Shift
+UID:urn:uuid:abc
+URL;VALUE=URI:https://hagglerscorner.co.uk/events/night-
+ shift/
+DTSTART;TZID=Europe/London:20260701T213000
+DTEND;TZID=Europe/London:20260702T023000
+LOCATION:Hagglers Corner
+DESCRIPTION:House &amp\; disco with guest DJs
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Monthly quiz
+UID:quiz
+DTSTART;TZID=Europe/London:20260703T193000
+LOCATION:Hagglers Corner
+DESCRIPTION:Music round with a DJ.
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Gig at another venue
+UID:elsewhere
+DTSTART;TZID=Europe/London:20260704T193000
+LOCATION:The Leadmill
+END:VEVENT
+END:VCALENDAR`)}
+	store := &fakeStore{now: when}
+	fetcher := fakeFetcher{results: map[string]FetchResult{category: index, feed: events}}
+	report, err := RunManual(context.Background(), store, fetcher, Options{Source: HagglersCornerSource, Limit: 1})
+	if err != nil || len(report.Links) != 1 || report.Links[0] != feed || report.Totals.Candidates != 1 || report.Totals.Skips != 3 {
+		t.Fatalf("live report %+v, error %v", report, err)
+	}
+	c := report.Calendars[0].Candidates[0]
+	if c.UID != "urn:uuid:abc" || c.URL != "https://hagglerscorner.co.uk/events/night-shift/" ||
+		c.StartAt != "2026-07-01T20:30:00Z" || c.EndAt != "2026-07-02T01:30:00Z" || c.Description != "House & disco with guest DJs" {
+		t.Fatalf("candidate %+v", c)
+	}
+	replay := fakeReplayStore{run: ReplayRun{ID: 1, FinishedAt: &when, Status: importStatusSucceeded, Snapshots: []ReplaySnapshot{
+		{ID: 1, SourceName: "Hagglers Corner events & gigs", SourceURL: category, CapturedAt: when, Payload: store.snapshots[0].payload},
+		{ID: 2, SourceName: "Hagglers Corner event detail page", SourceURL: feed, CapturedAt: when, Payload: store.snapshots[1].payload},
+	}}}
+	result, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 1})
+	if err != nil || !reflect.DeepEqual(result.Calendars, report.Calendars) {
+		t.Fatalf("replay %+v, error %v", result, err)
+	}
+}
+
+func TestHagglersSugarCalendarDoesNotFallBackToNavigation(t *testing.T) {
+	for _, raw := range []string{
+		`<div class="sugar-calendar-event-list-block"></div><a href="/privacy-policy/">Privacy</a>`,
+		`<div class="sugar-calendar-event-list-block"></div><a href="https://elsewhere.test/events/ics/">Subscribe</a>`,
+	} {
+		links, _ := hagglers_corner_detail_links("https://hagglerscorner.co.uk/events/calendar/entertainment-whats-on-calendar/", []byte(raw), 10)
+		if len(links) != 0 {
+			t.Fatalf("unexpected links %v", links)
+		}
+	}
+}

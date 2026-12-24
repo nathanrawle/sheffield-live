@@ -56,15 +56,23 @@ var linkedPageLinkExtractorFamilies = map[string]pageLinkExtractorFunc{
 	"university_performance_venues_detail_links": university_performance_venues_detail_links,
 }
 
-var linkedPageParserFamilies = map[string]func(pageURL string, body []byte) ParseResult{
-	"corporation_detail_page":                   ParseCorporationDetailPage,
-	"alder_event_detail_page":                   ParseAlderEventDetailPage,
-	"delicious_clam_ticket_page":                ParseDeliciousClamTicketPage,
-	"hagglers_corner_detail_page":               ParseHagglersCornerDetailPage,
-	"greystones_month_page":                     ParseTheGreystonesMonthPage,
-	"the_washington_api":                        ParseTheWashingtonAPIDetailPage,
-	"network_sheffield_detail_page":             ParseNetworkSheffieldDetailPage,
-	"university_performance_venues_detail_page": ParseUniversityPerformanceVenuesDetailPage,
+type linkedPageParserFunc func(pageURL string, body []byte, capturedAt time.Time) ParseResult
+
+func undatedLinkedPage(parse func(string, []byte) ParseResult) linkedPageParserFunc {
+	return func(pageURL string, body []byte, _ time.Time) ParseResult {
+		return parse(pageURL, body)
+	}
+}
+
+var linkedPageParserFamilies = map[string]linkedPageParserFunc{
+	"corporation_detail_page":                   undatedLinkedPage(ParseCorporationDetailPage),
+	"alder_event_detail_page":                   undatedLinkedPage(ParseAlderEventDetailPage),
+	"delicious_clam_ticket_page":                undatedLinkedPage(ParseDeliciousClamTicketPage),
+	"hagglers_corner_detail_page":               parseHagglersCornerPageAt,
+	"greystones_month_page":                     undatedLinkedPage(ParseTheGreystonesMonthPage),
+	"the_washington_api":                        undatedLinkedPage(ParseTheWashingtonAPIDetailPage),
+	"network_sheffield_detail_page":             undatedLinkedPage(ParseNetworkSheffieldDetailPage),
+	"university_performance_venues_detail_page": undatedLinkedPage(ParseUniversityPerformanceVenuesDetailPage),
 }
 
 var venueNormalizerFamilies = map[string]venueNormalizerFunc{
@@ -224,12 +232,12 @@ func extractLinkedDetailPageLinks(cfg sourceConfig, pageURL string, body []byte,
 	return extractor(pageURL, body, limit)
 }
 
-func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte) (ParseResult, error) {
+func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, capturedAt time.Time) (ParseResult, error) {
 	parser, ok := linkedPageParserFamilies[strings.TrimSpace(cfg.LinkedPageParserFamily)]
 	if !ok {
 		return ParseResult{}, fmt.Errorf("unsupported linked page source family %q", cfg.LinkedPageParserFamily)
 	}
-	return normalizeParseResultEventTitles(cfg, parser(pageURL, body)), nil
+	return normalizeParseResultEventTitles(cfg, parser(pageURL, body, capturedAt)), nil
 }
 
 func VenueSlugForSourceLocation(source, value string) string {

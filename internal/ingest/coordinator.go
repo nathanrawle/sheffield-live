@@ -263,7 +263,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 				continue
 			}
 
-			parse, err := parseLinkedPageForSource(cfg, firstNonEmpty(detailResult.FinalURL, detailResult.URL), detailResult.Body)
+			parse, err := parseLinkedPageForSource(cfg, firstNonEmpty(detailResult.FinalURL, detailResult.URL), detailResult.Body, detailResult.CapturedAt)
 			if err != nil {
 				calendar.Errors = append(calendar.Errors, err.Error())
 				report.Calendars = append(report.Calendars, calendar)

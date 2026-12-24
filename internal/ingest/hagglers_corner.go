@@ -8,10 +8,12 @@ import (
 	"time"
 )
 
+const hagglersCornerFeed = "https://hagglerscorner.co.uk/events/ics/"
 const hagglersCornerVenueName = "Hagglers Corner"
 const hagglersCornerVenueEvidence = "Hagglers Corner, 586 Queens Road, Sheffield"
 
 var (
+	hagglersCornerEventURLPattern       = regexp.MustCompile(`^https://hagglerscorner[.]co[.]uk/events/[a-z0-9][a-z0-9-]*/?$`)
 	hagglersCornerDetailPathPattern     = regexp.MustCompile(`^/[a-z0-9][a-z0-9-]*/?$`)
 	hagglersCornerArticlePattern        = regexp.MustCompile(`(?is)<article\b[^>]*>(.*?)</article>`)
 	hagglersCornerH1Pattern             = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1>`)
@@ -57,6 +59,13 @@ var hagglersCornerOffsiteVenueSignals = []string{
 }
 
 func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
+	// The new calendar renders in JavaScript. Its other links are site navigation.
+	if strings.Contains(string(body), "sugar-calendar-event-list-block") || strings.HasPrefix(baseURL, "https://hagglerscorner.co.uk/events/calendar/") {
+		if limit > 0 && strings.Contains(string(body), hagglersCornerFeed) {
+			return []string{hagglersCornerFeed}, nil
+		}
+		return nil, nil
+	}
 	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
 		path := strings.TrimSuffix(strings.TrimSpace(u.EscapedPath()), "/")
 		if !hagglersCornerDetailPathPattern.MatchString(path) {
@@ -86,6 +95,46 @@ func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]str
 		stable = append(stable, normalized)
 	}
 	return stable, nil
+}
+
+func parseHagglersCornerPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
+	if pageURL != hagglersCornerFeed {
+		return ParseHagglersCornerDetailPage(pageURL, raw)
+	}
+	today, err := londonDayStart(capturedAt)
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
+	}
+	return parseICSEvents(raw, func(event []icsProperty) (EventCandidate, ParseSkip) {
+		candidate, skip := parseEvent(event)
+		if skip.Reason != "" {
+			skip.Filtered = skip.Reason == "cancelled"
+			return EventCandidate{}, skip
+		}
+		start, err := time.Parse(time.RFC3339, candidate.StartAt)
+		if err != nil {
+			return EventCandidate{}, ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Reason: "invalid start time"}
+		}
+		lines := strings.Split(candidate.Description, "\n")
+		skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Filtered: true}
+		switch {
+		case start.Before(today):
+			skip.Reason = "past event"
+		case !hagglersCornerTextIsHagglersVenue(candidate.Location) || hagglersCornerHasContraryLocationEvidence(lines):
+			skip.Reason = "unsupported venue"
+		case hagglersCornerHasNonMusicSignal(candidate.Summary, lines):
+			skip.Reason = "non-music event"
+		case !hagglersCornerHasMusicSignal(candidate.Summary, lines):
+			skip.Reason = "missing music signal"
+		case !hagglersCornerEventURLPattern.MatchString(candidate.URL):
+			skip.Reason = "missing or unsupported event URL"
+			skip.Filtered = false
+		default:
+			candidate.Location = hagglersCornerVenueName
+			return candidate, ParseSkip{}
+		}
+		return EventCandidate{}, skip
+	})
 }
 
 func ParseHagglersCornerDetailPage(pageURL string, raw []byte) ParseResult {

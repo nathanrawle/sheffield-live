@@ -39,14 +39,9 @@ func ParseHallamshireHotelICS(raw []byte) ParseResult {
 }
 
 func parseHallamshireHotelICSAt(raw []byte, capturedAt time.Time) ParseResult {
-	var today time.Time
-	if !capturedAt.IsZero() {
-		loc, err := time.LoadLocation("Europe/London")
-		if err != nil {
-			return ParseResult{Errors: []string{err.Error()}}
-		}
-		year, month, day := capturedAt.In(loc).Date()
-		today = time.Date(year, month, day, 0, 0, 0, 0, loc)
+	today, err := londonDayStart(capturedAt)
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
 	}
 	return parseICSEvents(raw, func(event []icsProperty) (EventCandidate, ParseSkip) {
 		return parseHallamshireHotelEvent(event, today)
