@@ -37,9 +37,7 @@ type reviewStagePreparedCandidate struct {
 	Candidate EventCandidate
 }
 
-type reviewStageUIDSafety struct {
-	unsafe map[string]struct{}
-}
+type reviewStageIdentitySafety map[string]bool
 
 func ReviewClustersFromReport(report Report) []ReviewStageClusterInput {
 	catalog, err := DefaultCatalog()
@@ -60,12 +58,12 @@ func ReviewClustersFromReportWithCatalog(catalog *Catalog, report Report) []Revi
 	clusters := make(map[string]*ReviewStageClusterInput)
 	var order []string
 	preparedCandidates := reviewStagePreparedCandidates(catalog, report)
-	uidSafety := newReviewStageUIDSafety(preparedCandidates)
+	identitySafety := newReviewStageIdentitySafety(preparedCandidates)
 
 	for _, prepared := range preparedCandidates {
 		calendar := prepared.Calendar
 		candidate := prepared.Candidate
-		key, ok := reviewStageKey(catalog, report.Source, candidate, uidSafety)
+		key, ok := reviewStageKey(catalog, report.Source, candidate, identitySafety)
 		if !ok {
 			continue
 		}
@@ -81,7 +79,7 @@ func ReviewClustersFromReportWithCatalog(catalog *Catalog, report Report) []Revi
 			order = append(order, key)
 		}
 
-		cluster.Candidates = append(cluster.Candidates, reviewStageCandidateInput(catalog, report, calendar, candidate, uidSafety))
+		cluster.Candidates = append(cluster.Candidates, reviewStageCandidateInput(catalog, report, calendar, candidate, identitySafety))
 	}
 
 	result := make([]ReviewStageClusterInput, 0, len(order))
@@ -111,39 +109,40 @@ func reviewStagePreparedCandidates(catalog *Catalog, report Report) []reviewStag
 	return out
 }
 
-func newReviewStageUIDSafety(candidates []reviewStagePreparedCandidate) reviewStageUIDSafety {
-	startsByUID := make(map[string]map[string]struct{})
+func newReviewStageIdentitySafety(candidates []reviewStagePreparedCandidate) reviewStageIdentitySafety {
+	firstStart := make(map[string]string)
+	unsafe := make(reviewStageIdentitySafety)
 	for _, prepared := range candidates {
-		uid := strings.TrimSpace(prepared.Candidate.UID)
-		if uid == "" {
-			continue
-		}
-		startAt, ok := reviewStageNormalizedStartAt(prepared.Candidate.StartAt)
+		candidate := prepared.Candidate
+		start, ok := reviewStageNormalizedStartAt(candidate.StartAt)
 		if !ok {
 			continue
 		}
-		if startsByUID[uid] == nil {
-			startsByUID[uid] = make(map[string]struct{})
+		// Venues sometimes reuse a ticket button or a series UID on different dates.
+		for _, raw := range []string{candidate.UID, candidate.URL} {
+			key := reviewStageIdentityKey(raw)
+			if key == "" {
+				continue
+			}
+			if prev, seen := firstStart[key]; !seen {
+				firstStart[key] = start
+			} else if prev != start {
+				unsafe[key] = true
+			}
 		}
-		startsByUID[uid][startAt] = struct{}{}
 	}
-
-	unsafe := make(map[string]struct{})
-	for uid, starts := range startsByUID {
-		if len(starts) > 1 {
-			unsafe[uid] = struct{}{}
-		}
-	}
-	return reviewStageUIDSafety{unsafe: unsafe}
+	return unsafe
 }
 
-func (s reviewStageUIDSafety) isUnsafe(uid string) bool {
-	uid = strings.TrimSpace(uid)
-	if uid == "" || len(s.unsafe) == 0 {
-		return false
+func reviewStageIdentityKey(raw string) string {
+	if normalized, ok := normalizeSourceIdentityURL(raw); ok {
+		return normalized
 	}
-	_, ok := s.unsafe[uid]
-	return ok
+	return strings.TrimSpace(raw)
+}
+
+func (s reviewStageIdentitySafety) isUnsafe(raw string) bool {
+	return len(s) > 0 && s[reviewStageIdentityKey(raw)]
 }
 
 func reviewStageNormalizedStartAt(value string) (string, bool) {
@@ -327,9 +326,9 @@ func writeReviewStageHashPart(sum interface{ Write([]byte) (int, error) }, value
 	_, _ = fmt.Fprintf(sum, "%d:%s\x00", len(value), value)
 }
 
-func reviewStageKey(catalog *Catalog, source string, candidate EventCandidate, uidSafety reviewStageUIDSafety) (string, bool) {
+func reviewStageKey(catalog *Catalog, source string, candidate EventCandidate, identitySafety reviewStageIdentitySafety) (string, bool) {
 	if uid := strings.TrimSpace(candidate.UID); uid != "" {
-		if uidSafety.isUnsafe(uid) {
+		if identitySafety.isUnsafe(uid) {
 			if startAt, ok := reviewStageNormalizedStartAt(candidate.StartAt); ok {
 				return strings.Join([]string{
 					"unsafe_uid_occurrence",
@@ -357,10 +356,15 @@ func reviewStageKey(catalog *Catalog, source string, candidate EventCandidate, u
 	}, "\x00"), true
 }
 
-func reviewStageCandidateInput(catalog *Catalog, report Report, calendar CalendarReport, candidate EventCandidate, uidSafety reviewStageUIDSafety) review.CandidateInput {
+func reviewStageCandidateInput(catalog *Catalog, report Report, calendar CalendarReport, candidate EventCandidate, identitySafety reviewStageIdentitySafety) review.CandidateInput {
+	provenance := reviewStageProvenance(report, calendar, candidate)
+	if identitySafety.isUnsafe(candidate.URL) {
+		candidate.URL = ""
+		candidate.SourceURLSourceIdentityDisabled = true
+	}
 	sourceURL := reviewStageOfficialSourceURL(report, calendar, candidate)
 	calendarURL := reviewStageCalendarURL(calendar, candidate)
-	externalIDDisabled, sourceURLDisabled, calendarURLDisabled := reviewStageCandidateIdentityDisabledFlags(candidate, sourceURL, calendarURL, uidSafety)
+	externalIDDisabled, sourceURLDisabled, calendarURLDisabled := reviewStageCandidateIdentityDisabledFlags(candidate, sourceURL, calendarURL, identitySafety)
 	return review.CandidateInput{
 		ExternalID:                        strings.TrimSpace(candidate.UID),
 		ExternalIDSourceIdentityDisabled:  externalIDDisabled,
@@ -389,13 +393,13 @@ func reviewStageCandidateInput(catalog *Catalog, report Report, calendar Calenda
 		SourceURLSourceIdentityDisabled:   sourceURLDisabled,
 		CalendarURL:                       calendarURL,
 		CalendarURLSourceIdentityDisabled: calendarURLDisabled,
-		Provenance:                        reviewStageProvenance(report, calendar, candidate),
+		Provenance:                        provenance,
 	}
 }
 
-func reviewStageCandidateIdentityDisabledFlags(candidate EventCandidate, sourceURL, calendarURL string, uidSafety reviewStageUIDSafety) (bool, bool, bool) {
+func reviewStageCandidateIdentityDisabledFlags(candidate EventCandidate, sourceURL, calendarURL string, identitySafety reviewStageIdentitySafety) (bool, bool, bool) {
 	sourceURLDisabled := candidate.SourceURLSourceIdentityDisabled
-	if !uidSafety.isUnsafe(candidate.UID) {
+	if !identitySafety.isUnsafe(candidate.UID) {
 		return false, sourceURLDisabled, false
 	}
 

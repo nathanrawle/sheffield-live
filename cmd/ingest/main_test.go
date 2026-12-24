@@ -4927,3 +4927,43 @@ func TestSourceBatchReportsPartialTicketCoverage(t *testing.T) {
 		t.Fatalf("missing source coverage warnings in %q", logs.String())
 	}
 }
+
+func TestGreystonesSharedTicketLinkDoesNotOverwriteAnEarlierGig(t *testing.T) {
+	ctx := context.Background()
+	catalog := testSourceCatalog(t)
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "test.db"), catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const ticket = "https://wegottickets.com/f/29964"
+	const month = "https://www.mygreystones.co.uk/march/"
+	gigs := []ingest.EventCandidate{
+		{Summary: "THE HOOTEN HALLERS", Location: "The Greystones", StartAt: "2027-03-22T20:00:00Z", URL: ticket},
+		{Summary: "ANDY IRVINE", Location: "The Greystones", StartAt: "2027-03-24T20:00:00Z", URL: ticket},
+	}
+	var slugs []string
+	for pass := 0; pass < 2; pass++ {
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		report := ingest.Report{ImportRunID: runID, Source: ingest.TheGreystonesSource, SourceURL: "https://www.mygreystones.co.uk/events/", Status: "succeeded",
+			Calendars: []ingest.CalendarReport{{URL: month, Candidates: gigs}}}
+		stage, err := createEventReviewClustersFromReport(ctx, st, catalog, report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pass == 0 {
+			if len(stage.AutoPromoted) != 2 || stage.AutoPromoted[0].EventSlug == stage.AutoPromoted[1].EventSlug {
+				t.Fatalf("two different shows must publish independently, got %+v", stage.AutoPromoted)
+			}
+			for _, event := range stage.AutoPromoted {
+				slugs = append(slugs, event.EventSlug)
+			}
+		}
+		for i, slug := range slugs {
+			got, ok := st.EventBySlug(slug)
+			if !ok || got.Name != gigs[i].Summary || !strings.HasPrefix(got.SourceURL, month) {
+				t.Fatalf("run %d: expected %s linked to the venue month, got %q and %q", pass+1, gigs[i].Summary, got.Name, got.SourceURL)
+			}
+		}
+	}
+}
