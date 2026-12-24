@@ -159,6 +159,37 @@ func TestParseAlderEventbriteRequiresMatchingEventData(t *testing.T) {
 	}
 }
 
+func TestAlderBrokenAdjacentMetadataRequiresAnExplicitTicketMatch(t *testing.T) {
+	const page = "https://www.eventbrite.com/e/night-at-alder-tickets-123"
+	const broken = `<script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[</script>`
+	for _, tc := range []struct {
+		name, url string
+		want      bool
+	}{
+		{"matching event", page + "?ref=listing", true},
+		{"different event", page + "4", false},
+		{"unlinked event", "", false},
+		{"untrusted scheme", "file://www.eventbrite.com/e/night-at-alder-tickets-123", false},
+		{"user info", "https://other.test@www.eventbrite.com/e/night-at-alder-tickets-123", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node := alderEventbriteNode(tc.url, "Live at Alder", "Live music festival", "Alder", "Unit 111, Percy Street, S3 8BT", "2027-02-09T18:30:00Z", "")
+			fixture := string(alderEventbriteFixture(t, node))
+			for _, position := range []string{"<head>", "</head>"} {
+				raw := strings.Replace(fixture, position, broken+position, 1)
+				got := ParseAlderEventDetailPage(page, []byte(raw))
+				if tc.want {
+					if len(got.Candidates) != 1 || len(got.Errors) != 0 || got.Candidates[0].URL != page {
+						t.Fatalf("lost matching event: %+v", got)
+					}
+				} else if len(got.Candidates) != 0 || len(got.Errors) == 0 {
+					t.Fatalf("unreliable event accepted: %+v", got)
+				}
+			}
+		})
+	}
+}
+
 func TestParseAlderEventDetailPageAcceptsEventbriteFestival(t *testing.T) {
 	pageURL := "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch"
 	result := ParseAlderEventDetailPage(pageURL, alderEventbriteFixture(t, map[string]any{

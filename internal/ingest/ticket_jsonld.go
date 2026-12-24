@@ -105,6 +105,7 @@ func skiddlePerformanceStart(raw []byte, doors time.Time, endAt string) (time.Ti
 
 func ticketJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error) {
 	var nodes []map[string]any
+	var decodeErr error
 	for _, match := range yellowArchJSONLDPattern.FindAllSubmatch(raw, -1) {
 		text := strings.TrimSpace(string(match[1]))
 		if text == "" {
@@ -113,26 +114,29 @@ func ticketJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error)
 		var payload any
 		if err := json.Unmarshal([]byte(text), &payload); err != nil {
 			if err := json.Unmarshal([]byte(html.UnescapeString(text)), &payload); err != nil {
-				return nil, fmt.Errorf("decode ticket JSON-LD: %w", err)
+				// Ticket providers publish navigation and event data in separate blocks.
+				decodeErr = fmt.Errorf("decode ticket JSON-LD: %w", err)
+				continue
 			}
 		}
 		ticketCollectJSONLDEventNodes(payload, &nodes)
 	}
 	if len(nodes) == 0 {
-		return nil, nil
+		return nil, decodeErr
 	}
 
 	// A ticket page can also describe other events. Only accept an unlinked event on its own.
 	for _, node := range nodes {
 		link := ticketJSONString(node["url"])
 		if link == "" {
-			if len(nodes) == 1 {
+			if len(nodes) == 1 && decodeErr == nil {
 				return node, nil
 			}
 			continue
 		}
 		target, err := page.Parse(link)
-		if err == nil && sameHostKey(target.Host) == sameHostKey(page.Host) &&
+		if err == nil && target.User == nil && (target.Scheme == "https" || target.Scheme == "http") &&
+			sameHostKey(target.Host) == sameHostKey(page.Host) &&
 			strings.TrimRight(target.Path, "/") == strings.TrimRight(page.Path, "/") {
 			return node, nil
 		}
