@@ -1,11 +1,11 @@
 # Logging QA Script
 
-Run this from the repository root.
+Start inside the Sheffield Live checkout you want to test.
 
 ## Setup
 
 ```bash
-cd /Users/nathan/code/sheffield-live/feat/logging
+cd "$(git rev-parse --show-toplevel)"
 
 WEB_DB=/tmp/sheffield-live-logging-web.db
 INGEST_DB=/tmp/sheffield-live-logging-ingest.db
