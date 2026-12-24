@@ -48,51 +48,9 @@ func parseHallamshireHotelICSAt(raw []byte, capturedAt time.Time) ParseResult {
 		year, month, day := capturedAt.In(loc).Date()
 		today = time.Date(year, month, day, 0, 0, 0, 0, loc)
 	}
-	lines := unfoldICSLines(string(raw))
-	var result ParseResult
-	var event []icsProperty
-	inEvent := false
-
-	for _, line := range lines {
-		prop, ok := parseICSProperty(line)
-		if !ok {
-			continue
-		}
-		switch prop.name {
-		case "BEGIN":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if inEvent {
-					result.Errors = append(result.Errors, "nested VEVENT")
-				}
-				inEvent = true
-				event = event[:0]
-			}
-		case "END":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if !inEvent {
-					result.Errors = append(result.Errors, "END:VEVENT without BEGIN:VEVENT")
-					continue
-				}
-				candidate, skip := parseHallamshireHotelEvent(event, today)
-				if skip.Reason != "" {
-					result.Skips = append(result.Skips, skip)
-				} else {
-					result.Candidates = append(result.Candidates, candidate)
-				}
-				inEvent = false
-				event = nil
-			}
-		default:
-			if inEvent {
-				event = append(event, prop)
-			}
-		}
-	}
-
-	if inEvent {
-		result.Errors = append(result.Errors, "unterminated VEVENT")
-	}
-	return result
+	return parseICSEvents(raw, func(event []icsProperty) (EventCandidate, ParseSkip) {
+		return parseHallamshireHotelEvent(event, today)
+	})
 }
 
 func parseHallamshireHotelEvent(properties []icsProperty, today time.Time) (EventCandidate, ParseSkip) {

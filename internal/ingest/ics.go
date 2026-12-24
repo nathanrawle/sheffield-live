@@ -57,6 +57,10 @@ type icsProperty struct {
 }
 
 func ParseICS(raw []byte) ParseResult {
+	return parseICSEvents(raw, parseEvent)
+}
+
+func parseICSEvents(raw []byte, parse func([]icsProperty) (EventCandidate, ParseSkip)) ParseResult {
 	lines := unfoldICSLines(string(raw))
 	var result ParseResult
 	var event []icsProperty
@@ -82,7 +86,7 @@ func ParseICS(raw []byte) ParseResult {
 					result.Errors = append(result.Errors, "END:VEVENT without BEGIN:VEVENT")
 					continue
 				}
-				candidate, skip := parseEvent(event)
+				candidate, skip := parse(event)
 				if skip.Reason != "" {
 					result.Skips = append(result.Skips, skip)
 				} else {

@@ -44,51 +44,7 @@ func ExtractLeadmillICSLinks(baseURL string, body []byte, limit int) ([]string, 
 }
 
 func ParseLeadmillICS(raw []byte) ParseResult {
-	lines := unfoldICSLines(string(raw))
-	var result ParseResult
-	var event []icsProperty
-	inEvent := false
-
-	for _, line := range lines {
-		prop, ok := parseICSProperty(line)
-		if !ok {
-			continue
-		}
-		switch prop.name {
-		case "BEGIN":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if inEvent {
-					result.Errors = append(result.Errors, "nested VEVENT")
-				}
-				inEvent = true
-				event = event[:0]
-			}
-		case "END":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if !inEvent {
-					result.Errors = append(result.Errors, "END:VEVENT without BEGIN:VEVENT")
-					continue
-				}
-				candidate, skip := parseLeadmillEvent(event)
-				if skip.Reason != "" {
-					result.Skips = append(result.Skips, skip)
-				} else {
-					result.Candidates = append(result.Candidates, candidate)
-				}
-				inEvent = false
-				event = nil
-			}
-		default:
-			if inEvent {
-				event = append(event, prop)
-			}
-		}
-	}
-
-	if inEvent {
-		result.Errors = append(result.Errors, "unterminated VEVENT")
-	}
-	return result
+	return parseICSEvents(raw, parseLeadmillEvent)
 }
 
 func parseLeadmillEvent(properties []icsProperty) (EventCandidate, ParseSkip) {
