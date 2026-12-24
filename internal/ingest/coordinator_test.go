@@ -1227,3 +1227,29 @@ func (s *fakeStore) FinishImportRun(_ context.Context, _ int64, status, notes st
 	s.finishedNotes = notes
 	return s.now.Add(time.Minute), nil
 }
+
+func TestAllFilteredListingsAreUsableButUnknownSkipsAreNot(t *testing.T) {
+	filtered := CalendarReport{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{{Summary: "Workshop", Reason: "non-music event", Filtered: true}}}
+	missingTitle := ParseSkip{Reason: "missing event title"}
+	for _, tt := range []struct {
+		name      string
+		calendars []CalendarReport
+		success   bool
+	}{
+		{"all filtered", []CalendarReport{filtered, filtered}, true},
+		{"no calendar", nil, false},
+		{"empty page", []CalendarReport{{Snapshot: &SnapshotReport{}}}, false},
+		{"malformed page", []CalendarReport{filtered, {Snapshot: &SnapshotReport{}, Skips: []ParseSkip{missingTitle}}}, false},
+		{"mixed skips", []CalendarReport{{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{filtered.Skips[0], missingTitle}}}, false},
+		{"no snapshot", []CalendarReport{{Skips: filtered.Skips}}, false},
+		{"fetch failure", []CalendarReport{filtered, {Errors: []string{"HTTP 503"}}}, false},
+		{"recognised and empty", []CalendarReport{filtered, {Snapshot: &SnapshotReport{}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report, err := replayFinalizeReport(Report{Calendars: tt.calendars}, sourceConfig{})
+			if (err == nil) != tt.success || (report.Status == importStatusSucceeded) != tt.success {
+				t.Fatalf("status %q, err %v, errors %v", report.Status, err, report.Errors)
+			}
+		})
+	}
+}

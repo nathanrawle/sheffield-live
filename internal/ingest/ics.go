@@ -37,9 +37,11 @@ type RoomCandidate struct {
 }
 
 type ParseSkip struct {
-	UID     string `json:"uid,omitempty"`
-	Summary string `json:"summary,omitempty"`
-	Reason  string `json:"reason"`
+	// Filtered means we recognised the listing and deliberately excluded it.
+	Filtered bool   `json:"filtered,omitempty"`
+	UID      string `json:"uid,omitempty"`
+	Summary  string `json:"summary,omitempty"`
+	Reason   string `json:"reason"`
 }
 
 type ParseResult struct {

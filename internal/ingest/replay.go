@@ -386,11 +386,7 @@ func snapshotReportFromEnvelope(snapshot ReplaySnapshot, envelope SnapshotEnvelo
 }
 
 func replayFinalizeReport(report Report, cfg sourceConfig) (Report, error) {
-	report = recalculateReportTotals(report)
-	if noUsableCalendar(report.Calendars) {
-		report.Errors = append(report.Errors, noUsableListingsMessage(cfg))
-		report.Totals.Errors++
-	}
+	report = validateListings(report, cfg)
 	if report.Totals.Errors > 0 {
 		report.Status = importStatusFailed
 		return report, ErrRunFailed

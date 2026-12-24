@@ -364,19 +364,9 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		return Report{}, fmt.Errorf("unsupported source mode %q", cfg.PageMode)
 	}
 
-	for _, calendar := range report.Calendars {
-		report.Totals.Candidates += len(calendar.Candidates)
-		report.Totals.Skips += len(calendar.Skips)
-		report.Totals.Errors += len(calendar.Errors)
-	}
-	report.Totals.Errors += len(report.Errors)
-
+	report = validateListings(report, cfg)
 	status := importStatusSucceeded
-	if report.Totals.Errors > 0 || noUsableCalendar(report.Calendars) {
-		if noUsableCalendar(report.Calendars) {
-			report.Errors = append(report.Errors, noUsableListingsMessage(cfg))
-			report.Totals.Errors++
-		}
+	if report.Totals.Errors > 0 {
 		status = importStatusFailed
 	}
 	return finishReport(ctx, st, report, status)
@@ -513,16 +503,27 @@ func appendUniqueStringsWithLimit(dst []string, limit int, values ...string) []s
 	return dst
 }
 
-func noUsableCalendar(calendars []CalendarReport) bool {
-	if len(calendars) == 0 {
-		return true
+func validateListings(report Report, cfg sourceConfig) Report {
+	report = recalculateReportTotals(report)
+	if report.Totals.Candidates == 0 && !allListingsFiltered(report.Calendars) {
+		report.Errors = append(report.Errors, noUsableListingsMessage(cfg))
+		report.Totals.Errors++
 	}
+	return report
+}
+
+func allListingsFiltered(calendars []CalendarReport) bool {
 	for _, calendar := range calendars {
-		if calendar.Snapshot != nil && len(calendar.Errors) == 0 && len(calendar.Candidates) > 0 {
+		if calendar.Snapshot == nil || len(calendar.Errors) > 0 || len(calendar.Skips) == 0 {
 			return false
 		}
+		for _, skip := range calendar.Skips {
+			if !skip.Filtered {
+				return false
+			}
+		}
 	}
-	return true
+	return len(calendars) > 0
 }
 
 func noUsableListingsMessage(cfg sourceConfig) string {
