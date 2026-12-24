@@ -117,7 +117,7 @@ func alderListingLinkURL(base *url.URL, raw string) (string, bool) {
 			return "", false
 		}
 	case "fatsoma.com":
-		if !alderFatsomaPathPattern.MatchString(path) {
+		if !fatsomaEventPathPattern.MatchString(path) {
 			return "", false
 		}
 	case "ticketpass.org":
@@ -135,8 +135,8 @@ var (
 	alderSkiddlePathPattern        = regexp.MustCompile(`(?i)^/whats-on/Sheffield/Alder/[^/]+/\d+/?$`)
 	alderSkiddlePerformancePattern = regexp.MustCompile(`(?i)>\s*[^<>]*?\(Performance starts\s+([^)<>]+)\)\s*<`)
 	alderEventbritePathPattern     = regexp.MustCompile(`^/e/[^/?#]+/?$`)
-	alderFatsomaPathPattern        = regexp.MustCompile(`^/e/[^/?#]+/[^/?#]+/?$`)
-	alderTicketpassPathPattern     = regexp.MustCompile(`^/event/[^/?#]+/[^/?#]+/?$`)
+
+	alderTicketpassPathPattern = regexp.MustCompile(`^/event/[^/?#]+/[^/?#]+/?$`)
 )
 
 func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip, error) {

@@ -61,6 +61,77 @@ func TestExtractDeliciousClamTicketLinksRequiresOfficialEventsPage(t *testing.T)
 	}
 }
 
+func TestExtractDeliciousClamTicketLinksFromDatedParagraphs(t *testing.T) {
+	freezeDeliciousClamClock(t)
+	body := readFixture(t, "delicious_clam_events_paragraphs.html")
+	want := []string{
+		"https://www.skiddle.com/e/43365777",
+		"https://www.fatsoma.com/e/3your1m8/femur",
+		"https://www.skiddle.com/e/43365770",
+	}
+	for _, limit := range []int{10, 2} {
+		got, err := ExtractDeliciousClamTicketLinks("https://www.deliciousclam.co.uk/events", body, limit)
+		if err != nil || !reflect.DeepEqual(got, want[:min(len(want), limit)]) {
+			t.Fatalf("limit %d: links = %v, err = %v", limit, got, err)
+		}
+	}
+}
+
+func TestParseDeliciousClamTicketPageIgnoresNavigationAndCookieText(t *testing.T) {
+	freezeDeliciousClamClock(t)
+	for _, tc := range []struct{ fixture, url, title, start string }{
+		{
+			"delicious_clam_detail_skiddle.html",
+			"https://www.skiddle.com/whats-on/Sheffield/Delicious-Clam/DC-Presents-Nurse--Self-Immolation-Music--Strixen/43365777/",
+			"DC Presents: Nurse / Self-Immolation Music / Strixen",
+			"2027-01-27T20:00:00Z",
+		},
+		{
+			"delicious_clam_detail_fatsoma.html",
+			"https://www.fatsoma.com/e/3your1m8/femur-29-01",
+			"Femur 29/01",
+			"2027-01-29T19:30:00Z",
+		},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			result := ParseDeliciousClamTicketPage(tc.url, readFixture(t, tc.fixture))
+			if len(result.Candidates) != 1 || len(result.Errors)+len(result.Skips) != 0 {
+				t.Fatalf("expected one candidate, got %+v", result)
+			}
+			got := result.Candidates[0]
+			if got.UID != tc.url || got.URL != tc.url || got.Summary != tc.title || got.StartAt != tc.start ||
+				got.Location != deliciousClamVenueName || !strings.Contains(got.LocationRaw, "Delicious Clam") {
+				t.Fatalf("unexpected candidate %+v", got)
+			}
+		})
+	}
+}
+
+func TestParseDeliciousClamTicketPageRejectsUnusableResponse(t *testing.T) {
+	for _, raw := range []string{"", "<header><h4>browse gigs in</h4>Comedy</header>"} {
+		result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/43365770", []byte(raw))
+		if len(result.Errors) != 1 || len(result.Candidates)+len(result.Skips) != 0 {
+			t.Fatalf("expected a detail page error, got %+v", result)
+		}
+	}
+}
+
+func TestDeliciousClamFatsomaRequiresEventURLAndVenueProof(t *testing.T) {
+	freezeDeliciousClamClock(t)
+	body := readFixture(t, "delicious_clam_detail_fatsoma.html")
+	for _, pageURL := range []string{"https://www.fatsoma.com/p/jarred-up", "https://example.org/e/3your1m8/femur"} {
+		result := ParseDeliciousClamTicketPage(pageURL, body)
+		if len(result.Candidates) != 0 || len(result.Errors) != 1 {
+			t.Fatalf("expected unsupported redirect error, got %+v", result)
+		}
+	}
+	body = []byte(strings.ReplaceAll(string(body), "12 Exchange St, Sheffield City Centre, Sheffield S2 5TS, UK", "Sheffield"))
+	result := ParseDeliciousClamTicketPage("https://www.fatsoma.com/e/3your1m8/femur-29-01", body)
+	if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "unsupported venue" || result.Skips[0].Filtered {
+		t.Fatalf("expected missing venue evidence, got %+v", result)
+	}
+}
+
 func TestParseDeliciousClamTicketPage(t *testing.T) {
 	freezeDeliciousClamClock(t)
 
@@ -156,6 +227,9 @@ func TestParseDeliciousClamTicketPageRejectsMultiDayItems(t *testing.T) {
 	if got, want := result.Skips[0].Reason, "multi-day event"; got != want {
 		t.Fatalf("skip reason = %q, want %q", got, want)
 	}
+	if !result.Skips[0].Filtered {
+		t.Fatal("expected multi-day event to be intentionally filtered")
+	}
 }
 
 func TestParseDeliciousClamTicketPageRejectsNonMusicItems(t *testing.T) {
@@ -172,6 +246,9 @@ func TestParseDeliciousClamTicketPageRejectsNonMusicItems(t *testing.T) {
 	if got, want := result.Skips[0].Reason, "non-music event"; got != want {
 		t.Fatalf("skip reason = %q, want %q", got, want)
 	}
+	if !result.Skips[0].Filtered {
+		t.Fatal("expected non-music event to be intentionally filtered")
+	}
 }
 
 func TestParseDeliciousClamTicketPageRejectsPastItems(t *testing.T) {
@@ -185,7 +262,16 @@ func TestParseDeliciousClamTicketPageRejectsPastItems(t *testing.T) {
 	if got, want := len(result.Skips), 1; got != want {
 		t.Fatalf("skips = %#v, want 1", result.Skips)
 	}
-	if got, want := result.Skips[0].Reason, "past event"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
+	if skip := result.Skips[0]; skip.Reason != "past event" || skip.Filtered {
+		t.Fatalf("expected a stale ticket link, got %+v", skip)
+	}
+}
+
+func TestDeliciousClamNonMusicSignalsMatchWords(t *testing.T) {
+	if deliciousClamHasNonMusicSignal([]string{"Talking Heads tribute", "Enable marketing cookies"}) {
+		t.Fatal("unrelated word fragments should not exclude a gig")
+	}
+	if !deliciousClamHasNonMusicSignal([]string{"Poetry and talks"}) {
+		t.Fatal("expected a non-music event")
 	}
 }
