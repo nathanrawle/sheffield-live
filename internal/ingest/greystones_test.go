@@ -184,3 +184,66 @@ func TestParseTheGreystonesMonthPageSkipsSubtitleHeadingBeforeMetadata(t *testin
 		t.Fatalf("start = %q, want %q", got, want)
 	}
 }
+
+func TestGreystonesDeduplicatesMonthAliasesBeforeApplyingLimit(t *testing.T) {
+	got, err := ExtractTheGreystonesMonthLinks("https://www.mygreystones.co.uk/events/", []byte(`
+		<a href="/december/">December</a>
+		<a href="/december?utm_source=footer">More</a>
+		<a href="/january/">January</a>`), 2)
+	want := []string{"https://www.mygreystones.co.uk/december/", "https://www.mygreystones.co.uk/january/"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %v, err = %v", got, err)
+	}
+}
+
+func TestGreystonesKeepsTicketHeadingWithArtistAndSkipsAmbiguousTimes(t *testing.T) {
+	page := []byte(`
+		<title>December 2026</title>
+		<h1>KID’S CHRISTMAS EVE PARTIES</h1>
+		<h3>Thursday 24th December / 12 &amp; 3pm / £7</h3>
+		<p>Party One and Party Two</p>
+		<img src="/artist.jpg">
+		<h1>Artist</h1>
+		<h1><a href="https://wegottickets.com/f/32456"><img src="/tickets.png" alt=""></a></h1>
+		<h4>Tuesday 29th December / 8.30pm / £12</h4><p>Doors at 8</p>
+		<h1>Second act</h1><h4>Wednesday 30th December / 7pm / £12</h4>`)
+	got := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/december/", page)
+	if len(got.Errors) != 0 || len(got.Candidates) != 2 || len(got.Skips) != 1 ||
+		got.Skips[0].Reason != "multiple explicit start times" {
+		t.Fatalf("parse = %+v", got)
+	}
+	c := got.Candidates[0]
+	if c.Summary != "Artist" || c.StartAt != "2026-12-29T20:30:00Z" ||
+		c.URL != "https://wegottickets.com/f/32456" || c.Description != "Doors at 8" ||
+		c.ImageSourceURL != "https://www.mygreystones.co.uk/artist.jpg" {
+		t.Fatalf("candidate = %+v", c)
+	}
+	if got.Candidates[1].ImageSourceURL != "" {
+		t.Fatalf("ticket button used as poster: %s", got.Candidates[1].ImageSourceURL)
+	}
+}
+
+func TestGreystonesBadTimeIsStillAnError(t *testing.T) {
+	got := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/december/", []byte(`
+		<title>December 2026</title><h1>Artist</h1><h4>Tuesday 29th December / TBC &amp; late / £12</h4>`))
+	if len(got.Errors) != 1 || len(got.Candidates) != 0 {
+		t.Fatalf("parse = %+v", got)
+	}
+}
+
+func TestGreystonesTicketURLBelongsToItsOwnListing(t *testing.T) {
+	got := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/may/", []byte(`
+		<title>May 2027</title>
+		<h1>Kat Eaton<a href="https://youtu.be/video"><img src="video.jpeg"></a></h1>
+		<h1><a href="https://www.musicglue.com/kat-eaton/events/show"><img src="tickets.png"></a></h1>
+		<h4>Thursday 20th May / 8pm / £20</h4>
+		<h1>Open mic night</h1>
+		<h4>Monday 24th May / 7:30pm / Free</h4>
+		<p><a href="mailto:example@example.org">Contact</a></p>
+		<a href="https://wegottickets.com/f/12345"><img src="next.jpg"></a>
+		<h1>Next gig</h1><h4>Friday 28th May / 8pm / £15</h4>`))
+	if len(got.Candidates) != 3 || got.Candidates[0].URL != "https://www.musicglue.com/kat-eaton/events/show" ||
+		got.Candidates[1].URL != "" || !got.Candidates[1].SourceURLSourceIdentityDisabled {
+		t.Fatalf("misattributed ticket link: %+v", got)
+	}
+}
