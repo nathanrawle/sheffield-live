@@ -30,9 +30,11 @@ var (
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
 )
 
-var deliciousClamNow = time.Now
-
 func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]string, error) {
+	return extractDeliciousClamTicketLinksAt(pageURL, body, limit, time.Now())
+}
+
+func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -53,7 +55,6 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 	matches := deliciousClamListingPattern.FindAllSubmatch(scanBody, -1)
 	seen := make(map[string]struct{}, len(matches))
 	links := make([]string, 0, min(limit, len(matches)))
-	now := deliciousClamNow()
 	for _, match := range matches {
 		prefix, anchor := match[1], match[2]
 		attrs := parseHTMLAttributes(string(anchor))
@@ -61,7 +62,7 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 		if !ok {
 			continue
 		}
-		if !deliciousClamListingDateIsCurrentOrFuture(anchor, prefix, attrs, now) {
+		if !deliciousClamListingDateIsCurrentOrFuture(anchor, prefix, attrs, capturedAt) {
 			continue
 		}
 		if _, exists := seen[resolved]; exists {
@@ -77,7 +78,11 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 }
 
 func ParseDeliciousClamTicketPage(pageURL string, raw []byte) ParseResult {
-	candidate, skip, err := deliciousClamTicketPageCandidate(pageURL, raw)
+	return parseDeliciousClamTicketPageAt(pageURL, raw, time.Now())
+}
+
+func parseDeliciousClamTicketPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
+	candidate, skip, err := deliciousClamTicketPageCandidate(pageURL, raw, capturedAt)
 	if err != nil {
 		return ParseResult{Errors: []string{err.Error()}}
 	}
@@ -141,7 +146,7 @@ func deliciousClamResolvedTicketURL(base *url.URL, raw string) (string, bool) {
 	return resolved.String(), true
 }
 
-func deliciousClamTicketPageCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
+func deliciousClamTicketPageCandidate(pageURL string, raw []byte, capturedAt time.Time) (EventCandidate, ParseSkip, error) {
 	if _, ok := deliciousClamResolvedTicketURL(nil, pageURL); !ok {
 		return EventCandidate{}, ParseSkip{}, fmt.Errorf("unsupported Delicious Clam ticket page URL")
 	}
@@ -179,7 +184,7 @@ func deliciousClamTicketPageCandidate(pageURL string, raw []byte) (EventCandidat
 		skip.Filtered = true
 		return EventCandidate{}, skip, nil
 	}
-	if !deliciousClamDateIsCurrentOrFuture(startAt, deliciousClamNow()) {
+	if !deliciousClamDateIsCurrentOrFuture(startAt, capturedAt) {
 		skip.Reason = "past event"
 		return EventCandidate{}, skip, nil
 	}

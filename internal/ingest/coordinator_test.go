@@ -934,8 +934,6 @@ func TestRunManualCorporationParsesLinkedDetailPages(t *testing.T) {
 }
 
 func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
 	ctx := context.Background()
 	store := &fakeStore{now: time.Date(2026, 6, 28, 12, 0, 0, 0, time.UTC)}
 	calls := []string{}
@@ -951,9 +949,9 @@ func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *
 				Body:        readFixture(t, "delicious_clam_events.html"),
 				CapturedAt:  time.Date(2026, 6, 28, 12, 1, 0, 0, time.UTC),
 			},
-			"https://www.skiddle.com/e/42362090": {
-				URL:         "https://www.skiddle.com/e/42362090",
-				FinalURL:    "https://www.skiddle.com/e/42362090",
+			"https://www.skiddle.com/e/42261454": {
+				URL:         "https://www.skiddle.com/e/42261454",
+				FinalURL:    "https://www.skiddle.com/e/42261454",
 				Status:      "200 OK",
 				StatusCode:  200,
 				ContentType: "text/html",
@@ -970,7 +968,7 @@ func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *
 
 	wantCalls := []string{
 		"https://www.deliciousclam.co.uk/events",
-		"https://www.skiddle.com/e/42362090",
+		"https://www.skiddle.com/e/42261454",
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("fetch calls = %#v, want %#v", calls, wantCalls)

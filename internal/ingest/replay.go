@@ -125,7 +125,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 		return replayFinalizeReport(report, sourceCfg)
 	}
 
-	pageParse, err := parseReplaySourcePage(sourceCfg, pageBaseURL, page.body, opts.Limit, page.snapshot.CapturedAt)
+	pageParse, err := parseSourcePage(sourceCfg, pageBaseURL, page.body, opts.Limit, page.snapshot.CapturedAt)
 	if err != nil {
 		report.Errors = append(report.Errors, err.Error())
 		return replayFinalizeReport(report, sourceCfg)
@@ -216,7 +216,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				report.Totals.Snapshots++
 				continue
 			}
-			parse, err := parseReplayLinkedPageForSource(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, snapshot.snapshot.CapturedAt)
+			parse, err := parseLinkedPageForSource(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, snapshot.snapshot.CapturedAt)
 			if err != nil {
 				return Report{}, fmt.Errorf("import run %d parse linked page %q: %w", importRunID, link, err)
 			}
@@ -269,7 +269,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				report.Totals.Snapshots++
 				continue
 			}
-			linkedParse, err := parseSourcePage(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, opts.Limit)
+			linkedParse, err := parseSourcePage(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, opts.Limit, snapshot.snapshot.CapturedAt)
 			if err != nil {
 				return Report{}, fmt.Errorf("import run %d parse source page %q: %w", importRunID, link, err)
 			}
@@ -298,47 +298,6 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 	}
 
 	return replayFinalizeReport(report, sourceCfg)
-}
-
-func parseReplaySourcePage(cfg sourceConfig, pageURL string, body []byte, limit int, capturedAt time.Time) (sourcePageParseResult, error) {
-	restore := replaySourceClock(cfg, capturedAt)
-	defer restore()
-
-	return parseSourcePage(cfg, pageURL, body, limit)
-}
-
-func parseReplayLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, capturedAt time.Time) (ParseResult, error) {
-	restore := replaySourceClock(cfg, capturedAt)
-	defer restore()
-
-	return parseLinkedPageForSource(cfg, pageURL, body, capturedAt)
-}
-
-func replaySourceClock(cfg sourceConfig, capturedAt time.Time) func() {
-	if capturedAt.IsZero() {
-		return func() {}
-	}
-
-	switch cfg.Key {
-	case TheWashingtonSource:
-		old := theWashingtonNow
-		theWashingtonNow = func() time.Time {
-			return capturedAt
-		}
-		return func() {
-			theWashingtonNow = old
-		}
-	case DeliciousClamSource:
-		old := deliciousClamNow
-		deliciousClamNow = func() time.Time {
-			return capturedAt
-		}
-		return func() {
-			deliciousClamNow = old
-		}
-	default:
-		return func() {}
-	}
 }
 
 type decodedReplaySnapshot struct {

@@ -142,7 +142,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 	}
 
 	pageURL := firstNonEmpty(pageResult.FinalURL, pageResult.URL)
-	pageParse, err := parseSourcePage(cfg, pageURL, pageResult.Body, opts.Limit)
+	pageParse, err := parseSourcePage(cfg, pageURL, pageResult.Body, opts.Limit, pageResult.CapturedAt)
 	if err != nil {
 		report.Errors = append(report.Errors, err.Error())
 		return finishReport(ctx, st, report, importStatusFailed)
@@ -332,7 +332,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 				continue
 			}
 
-			linkedParse, err := parseSourcePage(cfg, firstNonEmpty(pageResult.FinalURL, pageResult.URL), pageResult.Body, opts.Limit)
+			linkedParse, err := parseSourcePage(cfg, firstNonEmpty(pageResult.FinalURL, pageResult.URL), pageResult.Body, opts.Limit, pageResult.CapturedAt)
 			if err != nil {
 				calendar.Errors = append(calendar.Errors, err.Error())
 				report.Calendars = append(report.Calendars, calendar)

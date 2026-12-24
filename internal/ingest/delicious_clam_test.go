@@ -7,26 +7,12 @@ import (
 	"time"
 )
 
-func freezeDeliciousClamClock(t *testing.T) {
-	t.Helper()
-	setDeliciousClamClock(t, time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
-}
-
-func setDeliciousClamClock(t *testing.T, now time.Time) {
-	t.Helper()
-	old := deliciousClamNow
-	deliciousClamNow = func() time.Time {
-		return now
-	}
-	t.Cleanup(func() {
-		deliciousClamNow = old
-	})
+func deliciousClamFixtureTime() time.Time {
+	return time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC)
 }
 
 func TestExtractDeliciousClamTicketLinks(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	got, err := ExtractDeliciousClamTicketLinks("https://www.deliciousclam.co.uk/events", readFixture(t, "delicious_clam_events.html"), 10)
+	got, err := extractDeliciousClamTicketLinksAt("https://www.deliciousclam.co.uk/events", readFixture(t, "delicious_clam_events.html"), 10, deliciousClamFixtureTime())
 	if err != nil {
 		t.Fatalf("extract links: %v", err)
 	}
@@ -50,9 +36,7 @@ func TestExtractDeliciousClamTicketLinks(t *testing.T) {
 }
 
 func TestExtractDeliciousClamTicketLinksRequiresOfficialEventsPage(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	got, err := ExtractDeliciousClamTicketLinks("https://www.skiddle.com/e/42362090", readFixture(t, "delicious_clam_events.html"), 10)
+	got, err := extractDeliciousClamTicketLinksAt("https://www.skiddle.com/e/42362090", readFixture(t, "delicious_clam_events.html"), 10, deliciousClamFixtureTime())
 	if err != nil {
 		t.Fatalf("extract links: %v", err)
 	}
@@ -62,7 +46,6 @@ func TestExtractDeliciousClamTicketLinksRequiresOfficialEventsPage(t *testing.T)
 }
 
 func TestExtractDeliciousClamTicketLinksFromDatedParagraphs(t *testing.T) {
-	freezeDeliciousClamClock(t)
 	body := readFixture(t, "delicious_clam_events_paragraphs.html")
 	want := []string{
 		"https://www.skiddle.com/e/43365777",
@@ -70,7 +53,7 @@ func TestExtractDeliciousClamTicketLinksFromDatedParagraphs(t *testing.T) {
 		"https://www.skiddle.com/e/43365770",
 	}
 	for _, limit := range []int{10, 2} {
-		got, err := ExtractDeliciousClamTicketLinks("https://www.deliciousclam.co.uk/events", body, limit)
+		got, err := extractDeliciousClamTicketLinksAt("https://www.deliciousclam.co.uk/events", body, limit, deliciousClamFixtureTime())
 		if err != nil || !reflect.DeepEqual(got, want[:min(len(want), limit)]) {
 			t.Fatalf("limit %d: links = %v, err = %v", limit, got, err)
 		}
@@ -78,7 +61,6 @@ func TestExtractDeliciousClamTicketLinksFromDatedParagraphs(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageIgnoresNavigationAndCookieText(t *testing.T) {
-	freezeDeliciousClamClock(t)
 	for _, tc := range []struct{ fixture, url, title, start string }{
 		{
 			"delicious_clam_detail_skiddle.html",
@@ -94,7 +76,7 @@ func TestParseDeliciousClamTicketPageIgnoresNavigationAndCookieText(t *testing.T
 		},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			result := ParseDeliciousClamTicketPage(tc.url, readFixture(t, tc.fixture))
+			result := parseDeliciousClamTicketPageAt(tc.url, readFixture(t, tc.fixture), deliciousClamFixtureTime())
 			if len(result.Candidates) != 1 || len(result.Errors)+len(result.Skips) != 0 {
 				t.Fatalf("expected one candidate, got %+v", result)
 			}
@@ -109,7 +91,7 @@ func TestParseDeliciousClamTicketPageIgnoresNavigationAndCookieText(t *testing.T
 
 func TestParseDeliciousClamTicketPageRejectsUnusableResponse(t *testing.T) {
 	for _, raw := range []string{"", "<header><h4>browse gigs in</h4>Comedy</header>"} {
-		result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/43365770", []byte(raw))
+		result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/43365770", []byte(raw), deliciousClamFixtureTime())
 		if len(result.Errors) != 1 || len(result.Candidates)+len(result.Skips) != 0 {
 			t.Fatalf("expected a detail page error, got %+v", result)
 		}
@@ -117,25 +99,22 @@ func TestParseDeliciousClamTicketPageRejectsUnusableResponse(t *testing.T) {
 }
 
 func TestDeliciousClamFatsomaRequiresEventURLAndVenueProof(t *testing.T) {
-	freezeDeliciousClamClock(t)
 	body := readFixture(t, "delicious_clam_detail_fatsoma.html")
 	for _, pageURL := range []string{"https://www.fatsoma.com/p/jarred-up", "https://example.org/e/3your1m8/femur"} {
-		result := ParseDeliciousClamTicketPage(pageURL, body)
+		result := parseDeliciousClamTicketPageAt(pageURL, body, deliciousClamFixtureTime())
 		if len(result.Candidates) != 0 || len(result.Errors) != 1 {
 			t.Fatalf("expected unsupported redirect error, got %+v", result)
 		}
 	}
 	body = []byte(strings.ReplaceAll(string(body), "12 Exchange St, Sheffield City Centre, Sheffield S2 5TS, UK", "Sheffield"))
-	result := ParseDeliciousClamTicketPage("https://www.fatsoma.com/e/3your1m8/femur-29-01", body)
+	result := parseDeliciousClamTicketPageAt("https://www.fatsoma.com/e/3your1m8/femur-29-01", body, deliciousClamFixtureTime())
 	if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "unsupported venue" || result.Skips[0].Filtered {
 		t.Fatalf("expected missing venue evidence, got %+v", result)
 	}
 }
 
 func TestParseDeliciousClamTicketPage(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_good.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_good.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Errors), 0; got != want {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -166,9 +145,7 @@ func TestParseDeliciousClamTicketPage(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageRejectsMissingVenueEvidence(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_missing_venue.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_missing_venue.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -182,9 +159,7 @@ func TestParseDeliciousClamTicketPageRejectsMissingVenueEvidence(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageRejectsTitleOnlyVenueEvidence(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_title_only_venue.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_title_only_venue.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -198,9 +173,7 @@ func TestParseDeliciousClamTicketPageRejectsTitleOnlyVenueEvidence(t *testing.T)
 }
 
 func TestParseDeliciousClamTicketPageRejectsDateOnlyItems(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/42138536", readFixture(t, "delicious_clam_detail_date_only.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42138536", readFixture(t, "delicious_clam_detail_date_only.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -214,9 +187,7 @@ func TestParseDeliciousClamTicketPageRejectsDateOnlyItems(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageRejectsMultiDayItems(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/99999999", readFixture(t, "delicious_clam_detail_multiday.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/99999999", readFixture(t, "delicious_clam_detail_multiday.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -233,9 +204,7 @@ func TestParseDeliciousClamTicketPageRejectsMultiDayItems(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageRejectsNonMusicItems(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/88888888", readFixture(t, "delicious_clam_detail_non_music.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/88888888", readFixture(t, "delicious_clam_detail_non_music.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -252,9 +221,7 @@ func TestParseDeliciousClamTicketPageRejectsNonMusicItems(t *testing.T) {
 }
 
 func TestParseDeliciousClamTicketPageRejectsPastItems(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
-	result := ParseDeliciousClamTicketPage("https://www.skiddle.com/e/40000000", readFixture(t, "delicious_clam_detail_past.html"))
+	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/40000000", readFixture(t, "delicious_clam_detail_past.html"), deliciousClamFixtureTime())
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
