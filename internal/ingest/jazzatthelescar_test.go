@@ -97,6 +97,50 @@ func TestParseJazzAtTheLescarPageFailsWithoutMetadata(t *testing.T) {
 	}
 }
 
+func TestParseJazzAtTheLescarPageRejectsCommentedOutProgramme(t *testing.T) {
+	result := ParseJazzAtTheLescarPage([]byte(`
+		<div id="menuDoors">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
+		<!--
+		<div class="art">KO Quartet</div>
+		<div class="ttl">15th April / The Lescar / £10</div>
+		<div class="dsc">Off the bill.</div>
+		-->
+		<div class="upd">Page last updated: 14th December 2026</div>
+	`))
+
+	if len(result.Candidates) != 0 || len(result.Skips) != 0 || len(result.Errors) != 1 {
+		t.Fatalf("expected a missing listings error, got %#v", result)
+	}
+}
+
+func TestParseJazzAtTheLescarPageIsolatesIncompleteListing(t *testing.T) {
+	result := ParseJazzAtTheLescarSourcePage("http://www.jazzatthelescar.com/index.html", []byte(`
+		<!-- Doors 6pm, music 7pm. Page last updated: 1st January 2025 -->
+		<div id="menuDoors">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
+		<div class="art">Unfinished listing</div>
+		<div class="ttl">9th December / The Lescar / £10</div>
+		<img src="img/other.jpg">
+		<div class="dsc">
+
+		<div class="art">Xhosa Cole/Mark Sanders</div>
+		<div class="ttl">16th December / The Lescar / <span class=alt>SOLD OUT</span></div>
+		<img src="img/xhosa_mark.jpg" class="fwpic">
+		<div class="dsc">Our final gig of the year is <b>sold out</b>.</div>
+		<div class="upd">Page last updated: 14th December 2026</div>
+	`), 10)
+
+	if len(result.Candidates) != 1 || len(result.Errors) != 0 || len(result.Skips) != 1 ||
+		result.Skips[0].Reason != "incomplete listing block" {
+		t.Fatalf("expected one listing and one skipped block, got %#v", result)
+	}
+	got := result.Candidates[0]
+	if got.Summary != "Xhosa Cole/Mark Sanders" || got.StartAt != "2026-12-16T20:30:00Z" ||
+		got.Location != "The Lescar" || got.Description != "Our final gig of the year is **sold out**." ||
+		got.ImageSourceURL != "http://www.jazzatthelescar.com/img/xhosa_mark.jpg" {
+		t.Fatalf("unexpected listing %#v", got)
+	}
+}
+
 func TestParseJazzAtTheLescarPageSkipsMultipleDates(t *testing.T) {
 	result := ParseJazzAtTheLescarPage([]byte(`
 		<div class="menu">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
