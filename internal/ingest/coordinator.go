@@ -197,7 +197,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 				continue
 			}
 
-			parse := parseICSForSource(cfg, icsResult.Body)
+			parse := parseICSForSource(cfg, icsResult.Body, icsResult.CapturedAt)
 			parse.Candidates = mergeRoomEvidence(parse.Candidates, roomEvidence)
 			if len(parse.Candidates) > 0 {
 				usableICSParsed = true

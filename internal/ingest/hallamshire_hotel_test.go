@@ -7,6 +7,95 @@ import (
 	"time"
 )
 
+func TestHallamshireHotelEventsFeedLiveAndReplay(t *testing.T) {
+	ctx := context.Background()
+	const homepage = "https://hallamshirehotel.pub/"
+	const calendar = "https://calendar.google.com/calendar/ical/c_3287fb8714db241c546b5284832757b529842fdb5bd908548a8766c4f8897b22%40group.calendar.google.com/public/basic.ics"
+	// Midnight London time falls between fetching the homepage and the calendar.
+	start := time.Date(2026, 6, 10, 22, 59, 0, 0, time.UTC)
+	captured := start.Add(2 * time.Minute)
+	store := &fakeStore{now: start}
+	var calls []string
+	fetcher := fakeFetcher{calls: &calls, results: map[string]FetchResult{
+		homepage: {URL: homepage, StatusCode: 200, CapturedAt: start, Body: readFixture(t, "hallamshire-events.html")},
+		calendar: {URL: calendar, StatusCode: 200, CapturedAt: captured, Body: readFixture(t, "hallamshire-events.ics")},
+	}}
+	report, err := RunManual(ctx, store, fetcher, Options{Source: HallamshireHotelSource})
+	if err != nil {
+		t.Fatalf("run manual: %v, errors %v, calls %v", err, report.Errors, calls)
+	}
+	if !reflect.DeepEqual(calls, []string{homepage, calendar}) {
+		t.Fatalf("unexpected fetches: %v", calls)
+	}
+	if report.Totals.Candidates != 1 || report.Totals.Skips != 1 {
+		t.Fatalf("unexpected totals: %+v", report.Totals)
+	}
+	if skip := report.Calendars[0].Skips[0]; !skip.Filtered || skip.UID != "past@google.com" {
+		t.Fatalf("unexpected skip: %+v", skip)
+	}
+	event := report.Calendars[0].Candidates[0]
+	if event.UID != "ics:series@google.com:2026-06-11T18:00:00Z" || event.StartAt != "2026-06-11T18:30:00Z" ||
+		event.Summary != "Summer Band" || event.Description != "A live show.\nWith support." ||
+		event.ImageSourceURL != "https://leadmill.co.uk/uploads/band.jpg?w=200&h=200" || event.URL != "" {
+		t.Fatalf("unexpected event: %+v", event)
+	}
+	run := ReplayRun{
+		ID: report.ImportRunID, StartedAt: start, FinishedAt: &captured, Status: report.Status,
+		Snapshots: []ReplaySnapshot{
+			{ID: 1, SourceName: "Hallamshire Hotel listings", SourceURL: homepage, CapturedAt: start, Payload: store.snapshots[0].payload},
+			{ID: 2, SourceName: "Hallamshire Hotel Google Calendar ICS", SourceURL: calendar, CapturedAt: captured, Payload: store.snapshots[1].payload},
+		},
+	}
+	replay, err := ReplayImportRun(ctx, fakeReplayStore{run: run}, run.ID, ReplayOptions{Limit: DefaultLimit})
+	if err != nil || !reflect.DeepEqual(report.Calendars, replay.Calendars) {
+		t.Fatalf("replay: %v, calendars %+v", err, replay.Calendars)
+	}
+}
+
+func TestHallamshireHotelEventsFeedRequiresPublicGroupCalendar(t *testing.T) {
+	for _, id := range []string{"", "private@example.com", "../private@group.calendar.google.com", "c_one@group.calendar.google.com?private"} {
+		body := []byte(`<div data-events-feed data-calendar-id="` + id + `"></div>`)
+		got, err := hallamshire_hotel_cfg_filestring("https://hallamshirehotel.pub/", body, 1)
+		if err == nil || len(got) > 0 {
+			t.Errorf("expected to reject calendar ID %q, got %v, %v", id, got, err)
+		}
+	}
+}
+
+func TestHallamshireHotelStructuredDescriptionSuppliesMissingSummary(t *testing.T) {
+	raw := []byte("BEGIN:VEVENT\nUID:notitle@google.com\nDTSTART:20270111T193000Z\n" +
+		"DESCRIPTION:TITLE: The Band<br>DESCRIPTION:&nbsp;<br>HERO_IMAGE:<br>" +
+		"TICKET_LINK: <a href=\"https://www.fatsoma.com/e/band\">Buy</a><br>PRICE: £8\nEND:VEVENT\n")
+	result := ParseHallamshireHotelICS(raw)
+	if len(result.Candidates) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	got := result.Candidates[0]
+	if got.Summary != "The Band" || got.Description != "" || got.URL != "https://www.fatsoma.com/e/band" || !got.SourceURLSourceIdentityDisabled {
+		t.Fatalf("unexpected event: %+v", got)
+	}
+}
+
+func TestHallamshireHotelStructuredDescriptionFiltersNonListings(t *testing.T) {
+	for _, title := range []string{"TEST", "241 Wednesdays", "FREE ENTRY QUIZ: The Simpsons", "FREE ENTRY THE OFFICE (US) QUIZ"} {
+		raw := "BEGIN:VEVENT\nUID:other@google.com\nDTSTART:20270111T193000Z\nSUMMARY:Other\n" +
+			"DESCRIPTION:TITLE: " + title + "<br>DESCRIPTION:<br>HERO_IMAGE:<br>TICKET_LINK:\nEND:VEVENT\n"
+		result := ParseHallamshireHotelICS([]byte(raw))
+		if len(result.Candidates) != 0 || len(result.Skips) != 1 || !result.Skips[0].Filtered {
+			t.Errorf("%q: unexpected result %+v", title, result)
+		}
+	}
+}
+
+func TestHallamshireHotelMissingTimeIsNotAnIntentionalFilter(t *testing.T) {
+	raw := []byte("BEGIN:VEVENT\nUID:broken@google.com\nSUMMARY:Other\n" +
+		"DESCRIPTION:TITLE: Band<br>DESCRIPTION:<br>HERO_IMAGE:<br>TICKET_LINK:\nEND:VEVENT\n")
+	result := ParseHallamshireHotelICS(raw)
+	if len(result.Skips) != 1 || result.Skips[0].Filtered || result.Skips[0].Reason != "missing DTSTART" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
 func TestHallamshireHotelCfgFilestringExtractsPublicCalendarURL(t *testing.T) {
 	body := readFixture(t, "hallamshire.html")
 

@@ -173,7 +173,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				report.Totals.Snapshots++
 				continue
 			}
-			parse := parseICSForSource(sourceCfg, snapshot.body)
+			parse := parseICSForSource(sourceCfg, snapshot.body, snapshot.snapshot.CapturedAt)
 			parse.Candidates = mergeRoomEvidence(parse.Candidates, roomEvidence)
 			calendar.Candidates = attachExistingCandidateImages(ctx, st, mergeDetailDescriptions(parse.Candidates, detailResult.Descriptions))
 			calendar.Skips = parse.Skips

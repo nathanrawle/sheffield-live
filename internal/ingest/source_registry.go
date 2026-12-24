@@ -3,6 +3,7 @@ package ingest
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 type sourcePageParseResult struct {
@@ -17,7 +18,7 @@ type sourceRoomEvidence struct {
 
 type sourcePageParserFunc func(pageURL string, body []byte, limit int) ParseResult
 type pageLinkExtractorFunc func(pageURL string, body []byte, limit int) ([]string, error)
-type icsParserFunc func(body []byte) ParseResult
+type icsParserFunc func(body []byte, capturedAt time.Time) ParseResult
 type venueNormalizerFunc func(value string) string
 
 var sourcePageParserFamilies = map[string]sourcePageParserFunc{
@@ -39,9 +40,9 @@ var icsLinkExtractorFamilies = map[string]pageLinkExtractorFunc{
 }
 
 var icsParserFamilies = map[string]icsParserFunc{
-	"generic":           ParseICS,
-	"hallamshire_hotel": ParseHallamshireHotelICS,
-	"leadmill":          ParseLeadmillICS,
+	"generic":           func(body []byte, _ time.Time) ParseResult { return ParseICS(body) },
+	"hallamshire_hotel": parseHallamshireHotelICSAt,
+	"leadmill":          func(body []byte, _ time.Time) ParseResult { return ParseLeadmillICS(body) },
 }
 
 var linkedPageLinkExtractorFamilies = map[string]pageLinkExtractorFunc{
@@ -168,12 +169,12 @@ func extractLinkedICSLinks(cfg sourceConfig, pageURL string, body []byte, limit 
 	return extractor(pageURL, body, limit)
 }
 
-func parseICSForSource(cfg sourceConfig, body []byte) ParseResult {
+func parseICSForSource(cfg sourceConfig, body []byte, capturedAt time.Time) ParseResult {
 	parser, ok := icsParserFamilies[strings.TrimSpace(cfg.ICSParserFamily)]
 	if !ok {
 		return ParseResult{Errors: []string{fmt.Sprintf("unsupported ICS parser family %q", cfg.ICSParserFamily)}}
 	}
-	return normalizeParseResultEventTitles(cfg, parser(body))
+	return normalizeParseResultEventTitles(cfg, parser(body, capturedAt))
 }
 
 func roomEvidenceForSourcePage(cfg sourceConfig, pageURL string, body []byte) map[string]sourceRoomEvidence {
