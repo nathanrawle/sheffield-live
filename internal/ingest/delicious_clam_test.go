@@ -242,3 +242,60 @@ func TestDeliciousClamNonMusicSignalsMatchWords(t *testing.T) {
 		t.Fatal("expected a non-music event")
 	}
 }
+
+func TestDeliciousClamBothTicketProvidersUseOneVenue(t *testing.T) {
+	report := Report{Status: importStatusSucceeded, Source: DeliciousClamSource}
+	for _, row := range []struct{ url, fixture string }{
+		{"https://www.skiddle.com/e/43365777", "delicious_clam_detail_skiddle.html"},
+		{"https://www.fatsoma.com/e/3your1m8/femur-29-01", "delicious_clam_detail_fatsoma.html"},
+	} {
+		got := parseDeliciousClamTicketPageAt(row.url, readFixture(t, row.fixture), deliciousClamFixtureTime())
+		report.Calendars = append(report.Calendars, CalendarReport{URL: row.url, Candidates: got.Candidates})
+	}
+	clusters := ReviewClustersFromReport(report)
+	if len(clusters) != 2 {
+		t.Fatalf("expected two concerts, got %d", len(clusters))
+	}
+	for _, cluster := range clusters {
+		if cluster.Candidates[0].VenueSlug != deliciousClamVenueSlug || cluster.AuthoritativeSourceEventKey == "" {
+			t.Fatalf("unexpected venue %q or missing authority %q", cluster.Candidates[0].VenueSlug, cluster.AuthoritativeSourceEventKey)
+		}
+	}
+}
+
+func TestDeliciousClamLinkedTicketStructuredData(t *testing.T) {
+	const page = "https://www.skiddle.com/whats-on/Sheffield/Delicious-Clam/Nurse/43365777/"
+	const data = `<script type="application/ld+json">{
+      "@type":"MusicEvent","name":"Nurse","url":"` + page + `","eventStatus":"https://schema.org/EventScheduled",
+      "startDate":"2027-01-27T19:30:00+00:00","endDate":"2027-01-27T23:00:00Z",
+      "location":{"@type":"Place","name":"Delicious Clam","address":{"streetAddress":"12 Exchange Street","postalCode":"S2 5TS","addressLocality":"Sheffield"}}
+    }</script><div>7:30pm til 11:00pm (Performance starts 8:00pm)</div>`
+	got := parseDeliciousClamTicketPageAt(page, []byte(data), deliciousClamFixtureTime())
+	if len(got.Candidates) != 1 || got.Candidates[0].StartAt != "2027-01-27T20:00:00Z" || got.Candidates[0].EndAt != "2027-01-27T23:00:00Z" || VenueLocationEvidenceHead(got.Candidates[0].LocationRaw) != deliciousClamVenueName {
+		t.Fatalf("unexpected structured gig %+v", got)
+	}
+	for _, tc := range []struct{ original, replacement, reason string }{
+		{"EventScheduled", "EventCancelled", "cancelled"},
+		{"Delicious Clam", "Other venue", "unsupported venue"},
+		{"2027-01-27T23:00:00Z", "2027-01-29T23:00:00Z", "multi-day event"},
+		{"MusicEvent", "EducationEvent", "non-music event"},
+	} {
+		raw := strings.Replace(data, tc.original, tc.replacement, 1) + string(readFixture(t, "delicious_clam_detail_skiddle.html"))
+		got := parseDeliciousClamTicketPageAt(page, []byte(raw), deliciousClamFixtureTime())
+		if len(got.Candidates) != 0 || len(got.Skips) != 1 || got.Skips[0].Reason != tc.reason {
+			t.Fatalf("%s should block fallback to visible copy: %+v", tc.replacement, got)
+		}
+	}
+}
+
+func TestDeliciousClamSummerTicketTimeWithoutOffsetIsLocal(t *testing.T) {
+	const ticket = "https://www.fatsoma.com/e/abc/gig"
+	raw := []byte(`<script type="application/ld+json">{
+      "@type":"Event","name":"Test gig","startDate":"2027-06-15T19:30",
+      "location":{"name":"Delicious Clam","address":"12 Exchange Street, Sheffield"}
+    }</script>`)
+	result := parseDeliciousClamTicketPageAt(ticket, raw, deliciousClamFixtureTime())
+	if len(result.Candidates) != 1 || result.Candidates[0].StartAt != "2027-06-15T18:30:00Z" {
+		t.Fatalf("expected BST time, got %+v", result)
+	}
+}
