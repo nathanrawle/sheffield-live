@@ -13,6 +13,7 @@ const crookesClubConcertRoomName = "Concert Room"
 const crookesClubLoungeRoomName = "Lounge"
 
 var (
+	crookesClubTicketPath        = regexp.MustCompile(`^/f/[0-9]+/?$`)
 	crookesClubHeadingPattern    = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>`)
 	crookesClubHiddenTextPattern = regexp.MustCompile(`(?is)<div\b[^>]*\saria-hidden\s*=\s*["']true["'][^>]*>[^<]*</div>`)
 	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s*)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
@@ -23,10 +24,26 @@ var (
 )
 
 func ParseCrookesClubSourcePage(pageURL string, raw []byte, limit int) ParseResult {
-	result := ParseResult{}
-	if crookesClubIsLoungePage(pageURL) {
+	page, err := url.Parse(strings.TrimSpace(pageURL))
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
+	}
+	var result ParseResult
+	switch {
+	case crookesClubTicketPage(page):
+		return parseCrookesClubTicket(page, raw)
+	case sameHostKey(page.Host) != "crookesclub.co.uk":
+		return ParseResult{Errors: []string{"unsupported Crookes Club page"}}
+	case strings.TrimSuffix(page.EscapedPath(), "/") == "/events":
+		// The index gives dates only. Each linked provider page supplies the actual start.
+		_, err := crookesClubEventsSection(raw)
+		if err != nil {
+			return ParseResult{Errors: []string{err.Error()}}
+		}
+		return ParseResult{}
+	case strings.TrimSuffix(page.EscapedPath(), "/") == "/lounge-live-music":
 		result = parseCrookesClubLoungePage(pageURL, raw)
-	} else {
+	default:
 		result = parseCrookesClubHomepagePage(pageURL, raw)
 	}
 	if len(result.Candidates) == 0 && len(result.Skips) == 0 && len(result.Errors) == 0 {
@@ -44,45 +61,94 @@ func ExtractCrookesClubSecondaryPages(pageURL string, raw []byte, limit int) ([]
 	if err != nil {
 		return nil, err
 	}
-	loungeURL := base.ResolveReference(&url.URL{Path: "/lounge-live-music"}).String()
-	links := []string{loungeURL}
-	if limit == 1 {
-		return links, nil
+	if sameHostKey(base.Host) != "crookesclub.co.uk" || base.User != nil || base.Scheme != "https" {
+		return nil, nil
 	}
-
-	discovered, err := ExtractSameHostLinks(pageURL, raw, limit, func(u *url.URL) bool {
-		path := strings.TrimSuffix(strings.TrimSpace(u.EscapedPath()), "/")
-		return path == "/lounge-live-music"
-	})
-	if err != nil {
-		return nil, err
-	}
-	links = append(links, discovered...)
-
-	seen := make(map[string]struct{}, len(links))
-	out := make([]string, 0, len(links))
-	for _, link := range links {
-		if len(out) >= limit {
-			break
+	switch strings.TrimSuffix(base.EscapedPath(), "/") {
+	case "":
+		links := []string{base.ResolveReference(&url.URL{Path: "/lounge-live-music"}).String()}
+		// Reserve room for a ticket after the two venue pages.
+		if limit < 3 {
+			return links, nil
 		}
-		parsed, err := url.Parse(link)
+		events, err := ExtractSameHostLinks(pageURL, raw, 1, func(u *url.URL) bool {
+			return u.Scheme == "https" && u.User == nil && strings.TrimSuffix(u.EscapedPath(), "/") == "/events"
+		})
 		if err != nil {
 			return nil, err
 		}
-		parsed.Fragment = ""
-		parsed.RawFragment = ""
-		parsed.Path = strings.TrimSuffix(parsed.Path, "/")
-		if parsed.Path == "" {
-			parsed.Path = "/"
+		if len(events) > 0 {
+			links = append(links, base.ResolveReference(&url.URL{Path: "/events"}).String())
 		}
-		normalized := parsed.String()
-		if _, ok := seen[normalized]; ok {
-			continue
+		return links, nil
+	case "/events":
+		section, err := crookesClubEventsSection(raw)
+		if err != nil {
+			return nil, err
 		}
-		seen[normalized] = struct{}{}
-		out = append(out, normalized)
+		var links []string
+		for _, match := range htmlAnchorTagPattern.FindAll(section, -1) {
+			attrs := parseHTMLAttributes(string(match))
+			ticket, err := url.Parse(attrs["href"])
+			if err != nil || !crookesClubTicketPage(ticket) {
+				continue
+			}
+			link := "https://wegottickets.com" + strings.TrimSuffix(ticket.Path, "/")
+			links = appendUniqueStringsWithLimit(links, limit, link)
+			if len(links) == limit {
+				break
+			}
+		}
+		return links, nil
 	}
-	return out, nil
+	return nil, nil
+}
+
+func crookesClubEventsSection(raw []byte) ([]byte, error) {
+	section, err := crookesClubSection(raw, "Events", "Copyright")
+	if err != nil {
+		return nil, err
+	}
+	if !crookesClubHeadingPattern.Match(section) || !crookesClubDatePattern.Match(section) {
+		return nil, fmt.Errorf("no dated Crookes Club events found")
+	}
+	return section, nil
+}
+
+func crookesClubTicketPage(page *url.URL) bool {
+	return page.Scheme == "https" && page.User == nil && sameHostKey(page.Host) == "wegottickets.com" && crookesClubTicketPath.MatchString(page.EscapedPath())
+}
+
+func parseCrookesClubTicket(page *url.URL, raw []byte) ParseResult {
+	node, err := ticketJSONLDEventForPage(page, raw)
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
+	}
+	if node == nil {
+		return ParseResult{Errors: []string{"no Crookes Club ticket event data found"}}
+	}
+	candidate, skip, err := ticketJSONLDCandidate(page, raw, node, crookesClubTicketVenue)
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
+	}
+	if skip.Reason != "" {
+		return ParseResult{Skips: []ParseSkip{skip}}
+	}
+	if !yellowArchNodeHasType(node["@type"], "MusicEvent") {
+		return ParseResult{Skips: []ParseSkip{{UID: candidate.UID, Summary: candidate.Summary, Reason: "missing music signal", Filtered: true}}}
+	}
+	return ParseResult{Candidates: []EventCandidate{candidate}}
+}
+
+func crookesClubTicketVenue(name, address string) (string, string, bool) {
+	if !strings.EqualFold(name, "Sheffield Crookes Social Club") && !strings.EqualFold(name, "Crookes Social Club") {
+		return "", "", false
+	}
+	if !strings.Contains(strings.ToUpper(address), "S10 1TD") {
+		return "", "", false
+	}
+	// Provisional venues also take their slug from the first part of the address.
+	return crookesClubVenueName, crookesClubVenueName + ", " + address, true
 }
 
 func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
@@ -339,15 +405,6 @@ func crookesClubCleanLines(raw []byte) []string {
 
 func crookesClubCleanText(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
-}
-
-func crookesClubIsLoungePage(pageURL string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(pageURL))
-	if err != nil {
-		return false
-	}
-	path := strings.TrimSuffix(strings.TrimSpace(parsed.EscapedPath()), "/")
-	return path == "/lounge-live-music"
 }
 
 func crookesClubIsLoungeDateLine(line string) bool {

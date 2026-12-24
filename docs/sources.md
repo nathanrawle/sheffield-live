@@ -37,7 +37,7 @@ After that, parsing depends on the source mode:
 - The Washington extracts the official embedded FullCalendar Google Calendar configuration from the official events page and calendar frame, then fetches the corresponding Google Calendar API JSON. The live official calendar currently omits per-event `location` fields, so this source is explicitly configured to default missing venue evidence to `the-washington` at review stage for the known official Washington calendar ID only. Location-less events from any other Google Calendar ID are skipped, and explicit non-Washington venue evidence is still rejected.
 - Network Sheffield extracts same-host official detail pages from the official events listing and parses detail-page structured data. It accepts Network, Network Sheffield, and Network 1/2/3 venue evidence, emits room evidence for Network rooms, skips adjacent/offsite venues, and uses the official Network detail URL as the authoritative source identity.
 - Alder follows venue-managed links to Eventbrite, Fatsoma, Skiddle and Ticketpass. A listing needs music evidence, an accepted Alder label and a Percy Street or S3 8BT address. Explicit social and educational events are filtered out.
-- Crookes Club reads concert-room cards and lounge listings. It requires a year and start time, including an explicit page-wide default for the lounge where available. A recognised card with only a date or a yearless schedule is recorded as a skip.
+- Crookes Club reads concert-room cards and lounge listings. It requires a year and start time, including an explicit page-wide default for the lounge where available. It skips date-only cards and yearless schedules. When the homepage links to `/events`, the adapter also follows WeGotTickets `/f/` pages linked inside the dated section. It requires a matching `MusicEvent`, an explicit start, a Crookes Social Club label and the venue postcode. It leaves the room blank when ticket details only identify the club.
 - Delicious Clam follows dated Skiddle and Fatsoma links from the official events page. It rejects past listings and requires venue evidence from the ticket details. Both Clam and Alder use structured ticket data and prefer explicit Skiddle performance times to doors.
 - Hagglers Corner follows the advertised same-site Sugar Calendar feed at `/events/ics/` and supports older WordPress detail posts. The feed needs a Hagglers venue, an official event URL and positive music evidence. Only explicit occurrences from the London day of capture onwards are considered. The adapter does not expand recurrence rules.
 - University of Sheffield Performance Venues extracts official `/our-events/.../` detail pages and maps known venue labels for Octagon Centre, Firth Hall, and Drama Studio. It requires a strict music signal and known venue label. The source is authoritative through `owned_venue_slugs`, but only when all candidates in a review cluster resolve to the same configured University venue slug; cross-venue clusters remain staged without an authoritative source tuple.
@@ -66,7 +66,7 @@ Custom adapter families:
 - The Washington uses custom official Google Calendar config discovery and API parser families
 - Network Sheffield uses custom same-host detail-link and detail-page parser families with Network room mapping
 - Alder uses venue-managed links and a ticket parser shared with Delicious Clam
-- Crookes Club uses a custom source-page parser plus secondary-page extraction for homepage and lounge coverage
+- Crookes Club uses a custom source-page parser for the homepage, lounge schedule, events index and delegated WeGotTickets pages
 - Delicious Clam uses official-page discovery and a ticket parser shared with Alder
 - Hagglers Corner uses same-host calendar discovery with a legacy WordPress parser
 - University of Sheffield Performance Venues uses custom same-host detail-link and detail-page parser families with source-local venue-label mapping
@@ -232,7 +232,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
   - add the homepage ticketed/concert-room feed first, then add lounge coverage later, or
   - add a custom link extractor that fetches both pages and emits room evidence (`concert-room` vs `lounge`).
 - Authority note: if both pages are ingested, preserve room evidence. Lounge listings may have sparse metadata and recurring-style dates, so avoid over-normalizing.
-- Implementation status: implemented as `config/sources/12-crookes-club.yaml` with `mode: source_page`, `source_page_parser: crookes_club`, and `source_page_link_extractor: crookes_club_secondary_pages`. It parses both homepage and lounge live-music evidence and emits room evidence for `concert-room` and `lounge`.
+- [Crookes Club configuration](../config/sources/12-crookes-club.yaml) uses the homepage, lounge schedule and dated ticket links. It supplies room evidence only for the venue’s concert-room and lounge schedules.
 
 #### Delicious Clam
 

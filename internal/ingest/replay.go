@@ -219,6 +219,10 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 		}
 	case pageProcessSourcePage:
 		report.Links = appendUniqueStringsWithLimit(report.Links, opts.Limit, pageParse.Links...)
+		// Earlier Crookes runs captured only the lounge, even when the menu linked to /events.
+		if sourceCfg.Key == CrookesClubSource && len(report.Links) > 1 && strings.HasPrefix(run.Notes, "links=1 ") {
+			report.Links = report.Links[:1]
+		}
 		report.Calendars = append(report.Calendars, CalendarReport{
 			URL:        pageBaseURL,
 			Snapshot:   snapshotReportFromEnvelope(page.snapshot, page.envelope, page.body),

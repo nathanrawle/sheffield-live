@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -360,5 +361,80 @@ func TestReviewStageCrookesClubAuthoritativeSourceAndRoomEvidence(t *testing.T) 
 	}
 	if got, want := payload["source_authority"], "authoritative"; got != want {
 		t.Fatalf("payload source authority = %#v, want %#v", got, want)
+	}
+}
+
+const crookesClubTicketFixture = `<script type="application/ld+json">{
+ "@type":"MusicEvent","name":"The Dizzy Club","url":"https://wegottickets.com/f/19865",
+ "startDate":"2026-12-30T20:00:00+00:00",
+ "location":{"@type":"Place","name":"Sheffield Crookes Social Club","address":"Mulehouse Rd Sheffield S10 1TD"}
+}</script><p>Door time: 7:00pm, start time: 8:00pm</p>`
+
+func TestCrookesClubOfficialEventTicketsLiveAndReplay(t *testing.T) {
+	const home = "https://crookesclub.co.uk/"
+	const lounge = home + "lounge-live-music"
+	const events = home + "events"
+	const ticket = "https://wegottickets.com/f/19865"
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	root := append(readFixture(t, "crookes_club_home_cards.html"), []byte(`<a href="/events">Events</a>`)...)
+	pages := map[string][]byte{
+		home:   root,
+		lounge: []byte(`<h3>Upcoming Artistes</h3><p>Saturday 12th September</p><p>Artist</p><p>Copyright</p>`),
+		events: []byte(`<a href="https://wegottickets.com/f/1">Header</a>
+   <h1>Events</h1><h4>The Dizzy Club</h4><p>Wednesday 30th December 2026</p>
+   <a href="https://wegottickets.com/f/19865?click_id=tracking">Tickets</a>
+   <a href="https://wegottickets.com/f/19865/">Duplicate</a>
+   <a href="https://wegottickets.com.evil.test/f/3">Not a provider</a>
+   <a href="https://wegottickets.com/f/3/more">Not a ticket</a>
+   <a href="https://elsewhere.test@wegottickets.com/f/4">User info</a>
+   <p>Copyright</p><a href="https://wegottickets.com/f/2">Footer</a>`),
+		ticket: []byte(crookesClubTicketFixture),
+	}
+	store := &fakeStore{now: now}
+	fetcher := fakeFetcher{results: map[string]FetchResult{}}
+	for key, body := range pages {
+		fetcher.results[key] = FetchResult{URL: key, StatusCode: 200, Body: body, CapturedAt: now}
+	}
+	live, err := RunManual(context.Background(), store, fetcher, Options{Source: CrookesClubSource, Limit: 20})
+	if err != nil || live.Totals.Candidates != 1 || live.Totals.Snapshots != 4 || len(live.Links) != 3 || live.Links[2] != ticket {
+		t.Fatalf("live: %+v links %v calendars %+v err %v", live.Totals, live.Links, live.Calendars, err)
+	}
+	clusters := ReviewClustersFromReport(live)
+	if len(clusters) != 1 || clusters[0].Candidates[0].VenueSlug != "crookes-club" || clusters[0].AuthoritativeSourceName == "" {
+		t.Fatalf("ticket did not stage under the club's owned venue: %+v", clusters)
+	}
+	c := live.Calendars[3].Candidates[0]
+	if c.StartAt != "2026-12-30T20:00:00Z" || c.Location != crookesClubVenueName || c.LocationRaw != "Crookes Club, Mulehouse Rd Sheffield S10 1TD" || c.URL != ticket || c.RoomText != "" {
+		t.Fatalf("ticket: %+v", c)
+	}
+	replay := fakeReplayStore{run: ReplayRun{ID: 1, FinishedAt: &now, Status: importStatusSucceeded, Notes: "links=3 candidates=1 skips=4 errors=0"}}
+	for i, u := range []string{home, lounge, events, ticket} {
+		replay.run.Snapshots = append(replay.run.Snapshots, ReplaySnapshot{ID: int64(i + 1), SourceName: "Crookes Club listings", SourceURL: u, CapturedAt: now, Payload: store.snapshots[i].payload})
+	}
+	got, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20})
+	if err != nil || got.Totals != live.Totals || got.Calendars[3].Candidates[0].StartAt != c.StartAt {
+		t.Fatalf("replay: %+v err %v", got.Totals, err)
+	}
+	replay.run.Snapshots = replay.run.Snapshots[:2]
+	if _, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20}); err == nil {
+		t.Fatal("missing recorded events page should fail")
+	}
+	replay.run.Notes = "links=1 candidates=0 skips=4 errors=0"
+	legacy, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20})
+	if err != nil || legacy.Totals.Snapshots != 2 || legacy.Totals.Candidates != 0 {
+		t.Fatalf("original two-page run: %+v err %v", legacy.Totals, err)
+	}
+}
+
+func TestCrookesClubTicketNeedsMusicAndVenueEvidence(t *testing.T) {
+	for _, change := range [][2]string{
+		{"MusicEvent", "TheaterEvent"}, {"MusicEvent", "Event"}, {"Sheffield Crookes Social Club", "Other Venue"},
+		{"S10 1TD", "S2 5TS"}, {"2026-12-30T20:00:00+00:00", "2026-12-30"}, {"/f/19865", "/f/999999"},
+	} {
+		body := strings.ReplaceAll(crookesClubTicketFixture, change[0], change[1])
+		got := ParseCrookesClubSourcePage("https://wegottickets.com/f/19865", []byte(body), 20)
+		if len(got.Candidates) > 0 || len(got.Errors)+len(got.Skips) == 0 {
+			t.Errorf("change %q: %+v", change, got)
+		}
 	}
 }
