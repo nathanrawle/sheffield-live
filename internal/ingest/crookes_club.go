@@ -14,10 +14,10 @@ const crookesClubLoungeRoomName = "Lounge"
 
 var (
 	crookesClubHeadingPattern    = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>`)
-	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
+	crookesClubHiddenTextPattern = regexp.MustCompile(`(?is)<div\b[^>]*\saria-hidden\s*=\s*["']true["'][^>]*>[^<]*</div>`)
+	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s*)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
 	crookesClubTimePattern       = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*[ap]m|\d{2}:\d{2})\b`)
 	crookesClubYearPattern       = regexp.MustCompile(`\b(20\d{2})\b`)
-	crookesClubDateLinePattern   = regexp.MustCompile(`(?i)^(?:mon|tues|wednes|thurs|fri|sat|sun)(?:day)?\s+\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+(?:\s+20\d{2})?(?:\s+\d{1,2}(?::\d{2})?\s*[ap]m)?\s*$|^(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+(?:\s+20\d{2})?)(?:\s+\d{1,2}(?::\d{2})?\s*[ap]m)?\s*$`)
 	crookesClubHomepageSkipWords = []string{"england vs", "panama", "comedy", "quiz", "bingo", "snooker", "pool", "bowls", "football"}
 	crookesClubLoungeTimeSupport = regexp.MustCompile(`(?i)live music starts at\s*8:45\s*pm`)
 )
@@ -28,6 +28,9 @@ func ParseCrookesClubSourcePage(pageURL string, raw []byte, limit int) ParseResu
 		result = parseCrookesClubLoungePage(pageURL, raw)
 	} else {
 		result = parseCrookesClubHomepagePage(pageURL, raw)
+	}
+	if len(result.Candidates) == 0 && len(result.Skips) == 0 && len(result.Errors) == 0 {
+		result.Errors = append(result.Errors, "no recognizable Crookes Club listings found")
 	}
 	return limitParseResult(result, limit)
 }
@@ -96,7 +99,9 @@ func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
 	var result ParseResult
 	seen := make(map[string]struct{}, len(matches))
 	for i, match := range matches {
-		title := crookesClubCleanText(string(section[match[2]:match[3]]))
+		// Historical UIDs include HTML entities. Display titles are decoded after parsing.
+		heading := string(section[match[2]:match[3]])
+		title := crookesClubCleanText(labeledFieldTagPattern.ReplaceAllString(heading, ""))
 		if title == "" {
 			continue
 		}
@@ -105,7 +110,8 @@ func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
 			bodyEnd = matches[i+1][0]
 		}
 		body := section[match[1]:bodyEnd]
-		lines := crookesClubCleanLines(body)
+		// The layout includes hidden copies of headings, sometimes from a different card.
+		lines := crookesClubCleanLines(crookesClubHiddenTextPattern.ReplaceAll(body, nil))
 		if len(lines) == 0 {
 			continue
 		}
@@ -152,7 +158,7 @@ func parseCrookesClubLoungePage(pageURL string, raw []byte) ParseResult {
 		}
 
 		artistLine, nextIndex := crookesClubNextNonEmptyLine(lines, i+1)
-		if artistLine == "" {
+		if artistLine == "" || crookesClubDateOnly(artistLine) {
 			result.Skips = append(result.Skips, ParseSkip{Reason: "missing artist"})
 			continue
 		}
@@ -184,6 +190,7 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 	combined := strings.ToLower(title + "\n" + strings.Join(lines, "\n"))
 	for _, word := range crookesClubHomepageSkipWords {
 		if strings.Contains(combined, word) {
+			skip.Filtered = true
 			if word == "comedy" {
 				skip.Reason = "comedy"
 			} else {
@@ -205,6 +212,7 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 	}
 	if yearText == "" {
 		skip.Reason = "missing deterministic year"
+		skip.Filtered = crookesClubDateOnly(dateLine)
 		return EventCandidate{}, skip, true, nil
 	}
 
@@ -214,6 +222,7 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 	}
 	if timeText == "" {
 		skip.Reason = "missing event start time"
+		skip.Filtered = crookesClubDateOnlyCard(lines, dateIndex)
 		return EventCandidate{}, skip, true, nil
 	}
 
@@ -237,6 +246,7 @@ func crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime strin
 	yearText := crookesClubFindYear([]string{dateLine})
 	if yearText == "" {
 		skip.Reason = "missing deterministic year"
+		skip.Filtered = crookesClubDateOnly(dateLine)
 		return EventCandidate{}, skip, true, nil
 	}
 
@@ -292,15 +302,17 @@ func crookesClubSection(raw []byte, startMarker, endMarker string) ([]byte, erro
 }
 
 func crookesClubHeadingBoundary(raw []byte, marker string, after bool) (int, error) {
-	pattern := regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>\s*` + regexp.QuoteMeta(marker) + `\s*</h[1-6]>`)
-	loc := pattern.FindIndex(raw)
-	if loc == nil {
-		return 0, fmt.Errorf("missing Crookes Club section marker %q", marker)
+	for _, loc := range crookesClubHeadingPattern.FindAllSubmatchIndex(raw, -1) {
+		text := crookesClubCleanText(labeledFieldText(raw[loc[2]:loc[3]]))
+		if !strings.EqualFold(text, marker) {
+			continue
+		}
+		if after {
+			return loc[1], nil
+		}
+		return loc[0], nil
 	}
-	if after {
-		return loc[1], nil
-	}
-	return loc[0], nil
+	return 0, fmt.Errorf("missing Crookes Club section marker %q", marker)
 }
 
 func crookesClubTextBoundary(raw []byte, marker string) int {
@@ -340,6 +352,31 @@ func crookesClubIsLoungePage(pageURL string) bool {
 
 func crookesClubIsLoungeDateLine(line string) bool {
 	return crookesClubDatePattern.MatchString(strings.TrimSpace(line))
+}
+
+// An unfamiliar line could contain a start time in a new format.
+func crookesClubDateOnlyCard(lines []string, dateIndex int) bool {
+	for i, line := range lines {
+		if i == dateIndex || strings.EqualFold(line, "Tickets") || strings.HasPrefix(strings.ToLower(line), "tickets from") {
+			continue
+		}
+		return false
+	}
+	return crookesClubDateOnly(lines[dateIndex])
+}
+
+func crookesClubDateOnly(line string) bool {
+	match := crookesClubDatePattern.FindStringSubmatch(line)
+	if match == nil || match[0] != line {
+		return false
+	}
+	date := strings.TrimSpace(strings.Join(match[1:], " "))
+	for _, layout := range []string{"2 Jan", "2 January", "2 Jan 2006", "2 January 2006"} {
+		if _, err := time.Parse(layout, date); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func crookesClubFindDateLine(lines []string) (string, int) {

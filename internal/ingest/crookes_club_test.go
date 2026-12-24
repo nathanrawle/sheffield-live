@@ -74,6 +74,103 @@ func TestParseCrookesClubSourcePageParsesHomepageMusicEventAndSkipsNonMusic(t *t
 	}
 }
 
+func TestCrookesClubHomepageCardsWithoutStartTimes(t *testing.T) {
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/", readFixture(t, "crookes_club_home_cards.html"), 20)
+	if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 3 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	for i, want := range []ParseSkip{
+		{Summary: "The Comedy Village", Reason: "comedy", Filtered: true},
+		{Summary: "King King", Reason: "missing event start time", Filtered: true},
+		{Summary: "Acoustic Angels", Reason: "missing event start time", Filtered: true},
+	} {
+		if got := result.Skips[i]; got != want {
+			t.Errorf("skip %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
+func TestCrookesClubHomepageUsesVisibleHeadingForIdentity(t *testing.T) {
+	raw := []byte(`<h2><span>Upcoming Dates&nbsp;For Your Diary</span></h2>
+		<h4><span>Band &amp; Friends</span></h4>
+		<div role="presentation" data-ux="ContentCardHeading" aria-hidden="true">The Comedy Village</div>
+		<p>Thursday31st December 2026</p><p>8pm</p>
+		<h4>Band &amp; Friends</h4>
+		<p>Thursday 31st December 2026</p><p>8pm</p>
+		<h2><span>What We Offer</span></h2>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/", raw, 20)
+	if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if got, want := result.Candidates[0].UID, "crookes-club|concert-room|band &amp; friends|2026-12-31T20:00:00Z"; got != want {
+		t.Errorf("UID = %q, want %q", got, want)
+	}
+}
+
+func TestCrookesClubLoungeScheduleWithoutYears(t *testing.T) {
+	raw := []byte(`<h4>All free entry. Live music starts at 8:45pm.</h4>
+		<h4>Upcoming Artistes</h4>
+		<p><ul><li>Saturday 12th September</li></ul></p><p><span>SI. Cottingham</span></p>
+		<p><ul><li>Saturday 19th September&nbsp;</li></ul></p><p><span>RJ Alan&nbsp;</span></p>
+		<p>Copyright © 2018 Crookes Club</p>
+		<h3>King King</h3><p>Friday 11th December 2026</p>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", raw, 20)
+	if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 2 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	for i, artist := range []string{"SI. Cottingham", "RJ Alan"} {
+		if got := result.Skips[i]; got.Summary != artist || got.Reason != "missing deterministic year" || !got.Filtered {
+			t.Errorf("unexpected skip for %q: %+v", artist, got)
+		}
+	}
+}
+
+func TestCrookesClubUnrecognizedRowsAreNotFiltered(t *testing.T) {
+	raw := []byte(`<h2>UPCOMING DATES FOR YOUR DIARY</h2>
+		<h4>New format</h4><p>Visit the calendar</p>
+		<h4>Unknown month</h4><p>12 Tickets</p>
+		<h4>Invalid date</h4><p>31st February 2026</p>
+		<h4>Unrecognized time</h4><p>3rd October 2026 19h30</p>
+		<h4>Unrecognized time line</h4><p>3rd October 2026</p><p>Doors 19h30</p>
+		<h2>What We Offer</h2>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/", raw, 20)
+	if len(result.Skips) != 5 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	for _, skip := range result.Skips {
+		if skip.Filtered {
+			t.Errorf("unexpected intentional exclusion: %+v", skip)
+		}
+	}
+}
+
+func TestCrookesClubLoungeMissingArtistDoesNotConsumeNextDate(t *testing.T) {
+	raw := []byte(`<h4>Live music starts at 8:45pm.</h4>
+		<h4>Upcoming Artistes</h4>
+		<p>Saturday 12th September 2026</p>
+		<p>Saturday 19th September 2026</p><p>RJ Alan</p>
+		<p>Copyright</p>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", raw, 20)
+	if len(result.Errors) != 0 || len(result.Skips) != 1 || len(result.Candidates) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if result.Skips[0].Filtered || result.Skips[0].Reason != "missing artist" || result.Candidates[0].Summary != "RJ Alan" {
+		t.Errorf("unexpected result: %+v", result)
+	}
+}
+
+func TestCrookesClubRequiresRecognizableSections(t *testing.T) {
+	for path, raw := range map[string]string{
+		"/":                  `<h2>UPCOMING DATES FOR YOUR DIARY</h2><h4>Tickets</h4><h2>What We Offer</h2>`,
+		"/lounge-live-music": `<h4>Upcoming Artistes</h4><p>Visit the calendar</p><p>Copyright</p>`,
+	} {
+		result := ParseCrookesClubSourcePage("https://crookesclub.co.uk"+path, []byte(raw), 20)
+		if len(result.Errors) == 0 {
+			t.Errorf("missing structural error for %s: %+v", path, result)
+		}
+	}
+}
+
 func TestParseCrookesClubSourcePageParsesLoungeArtistesWithDefaultTime(t *testing.T) {
 	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", readFixture(t, "crookes_club_lounge.html"), 20)
 
