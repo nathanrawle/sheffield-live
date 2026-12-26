@@ -131,6 +131,25 @@ func TestParseAlderSkiddleTicketPages(t *testing.T) {
 	}
 }
 
+func TestAlderTicketArtworkUsesOnlyTheMatchedEvent(t *testing.T) {
+	const page = "https://www.skiddle.com/whats-on/Sheffield/Alder/NYE/43269557/"
+	const poster = "https://d31fr2pwly4c4s.cloudfront.net/d/1/b/2487741_nye-alder_400.jpg"
+	event := alderEventbriteNode(page, "NYE @ Alder", "DJ set", "Alder", "Percy Street, Unit 111, S3 8BT", "2026-12-31T18:00:00Z", "2027-01-01T03:00:00Z")
+	event["@type"] = "Event"
+	related := map[string]any{"@type": "MusicEvent", "url": "/other/", "image": "https://example.test/other.jpg"}
+	for _, want := range []string{"", poster} {
+		if want != "" {
+			event["image"] = want
+		}
+		body := alderEventbriteFixture(t, map[string]any{"@graph": []any{related, event}})
+		body = append(body, `<meta property="og:image" content="https://example.test/logo.jpg">`...)
+		got := ParseAlderEventDetailPage(page, body)
+		if len(got.Candidates) != 1 || got.Candidates[0].ImageSourceURL != want {
+			t.Fatalf("want ticket image %q, got %+v", want, got)
+		}
+	}
+}
+
 func TestParseAlderSkiddleRejectsPerformanceOutsideEventHours(t *testing.T) {
 	const page = "https://www.skiddle.com/whats-on/Sheffield/Alder/Gig/123/"
 	node := alderEventbriteNode(page, "Gig", "Live music", "Alder", "Unit 111, Percy Street, S3 8BT", "2027-01-22T20:00:00Z", "2027-01-22T23:00:00Z")

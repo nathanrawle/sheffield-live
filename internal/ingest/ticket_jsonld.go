@@ -64,7 +64,7 @@ func ticketJSONLDCandidate(page *url.URL, raw []byte, node map[string]any, venue
 		}
 	}
 
-	return EventCandidate{
+	candidate := EventCandidate{
 		UID:         pageURL,
 		Summary:     title,
 		Description: description,
@@ -74,7 +74,13 @@ func ticketJSONLDCandidate(page *url.URL, raw []byte, node map[string]any, venue
 		Status:      "Listed",
 		StartAt:     formatTime(startAt),
 		EndAt:       endAt,
-	}, ParseSkip{}, nil
+	}
+	// Page-wide artwork can belong to the ticket provider or a related event.
+	if poster := jsonLDImageURL(node["image"]); poster != "" {
+		candidate.ImageSourceURL = resolveImageSourceURL(pageURL, poster)
+		candidate.ImageAlt = title
+	}
+	return candidate, ParseSkip{}, nil
 }
 
 func skiddlePerformanceStart(raw []byte, doors time.Time, endAt string) (time.Time, error) {
