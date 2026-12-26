@@ -26,22 +26,43 @@ activate() {
 healthy() {
 	local path
 	for path in healthz readyz; do
-		[[ $(curl -fsS --max-time 2 "http://127.0.0.1:8080/$path") == ok ]] || return 1
+		[[ $(curl -fs --max-time 2 "http://127.0.0.1:8080/$path") == ok ]] || return 1
 	done
 }
 
-activate "$release"
-if sudo -n /usr/bin/systemctl restart sheaflive-web.service; then
-	for attempt in {1..15}; do
+restart_and_wait() {
+	local attempt deadline
+	sudo -n /usr/bin/systemctl restart sheaflive-web.service || return 1
+	deadline=$((SECONDS + 300))
+	for attempt in {1..150}; do
+		(( SECONDS < deadline )) || break
 		if healthy; then
-			echo "Activated $release (previously $previous)"
-			exit 0
+			return 0
 		fi
-		sleep 1
+		sleep 2
 	done
+	return 1
+}
+
+echo "Switching from $previous to $release"
+activate "$release"
+if restart_and_wait; then
+	echo "Activated $release (previously $previous)"
+	exit 0
+fi
+
+# A startup migration can commit before the first successful readiness check.
+if ! grep -qxE '[0-9a-f]{64}' "$release/migrations.sha256" ||
+	! cmp -s "$release/migrations.sha256" "$previous/migrations.sha256"; then
+	echo "Startup failed. Migration history differs or is unknown. Leaving $release selected for recovery." >&2
+	exit 1
 fi
 
 echo "Activation failed, restoring $previous" >&2
 activate "$previous"
-sudo -n /usr/bin/systemctl restart sheaflive-web.service
+if restart_and_wait; then
+	echo "Restored $previous and verified readiness" >&2
+else
+	echo "Rollback failed. Check the web service journal immediately." >&2
+fi
 exit 1

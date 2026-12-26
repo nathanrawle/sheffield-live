@@ -52,17 +52,53 @@ mkdir -p releases/initial bin config/sources
 ln -s initial releases/current
 touch bin/sheaflive-{web,ingest} config/genres.yaml
 chmod +x bin/*
-tar -czf archive config bin
-printf '#!/bin/bash\necho restart >> restarts\n' > sudo
-printf '#!/bin/bash\necho "${HEALTH:-ok}"\n' > curl
+cat > sudo <<'EOF'
+#!/bin/bash
+readlink current >> restarts
+EOF
+cat > curl <<'EOF'
+#!/bin/bash
+if [[ -f delay ]]; then
+	remaining=$(cat delay)
+	if (( remaining > 0 )); then
+		echo $((remaining - 1)) > delay
+		exit 1
+	fi
+fi
+[[ ${HEALTH:-ok} == ok || $(readlink current) == "${GOOD:-}" ]] || exit 1
+echo ok
+EOF
 printf '#!/bin/bash\nexit 0\n' > sleep
 chmod +x sudo curl sleep
-export SSH_ORIGINAL_COMMAND=$(sha256sum archive | cut -d' ' -f1)
+package() {
+	tar -czf archive config bin "$@"
+	SSH_ORIGINAL_COMMAND=$(sha256sum archive | cut -d' ' -f1)
+	export SSH_ORIGINAL_COMMAND
+}
+package
 reject bash receive < /dev/null
 [[ $(readlink releases/current) == initial ]]
+echo 20 > releases/delay
+sha256sum bin/sheaflive-web | cut -d' ' -f1 > migrations.sha256
+package migrations.sha256
 bash receive < archive
 active=$(readlink releases/current)
 [[ $active != initial && $(cat releases/current/sha256) == "$SSH_ORIGINAL_COMMAND" ]]
-export HEALTH=failed
-reject bash receive < archive
+export HEALTH=failed GOOD="$active"
+if bash receive < archive 2>log; then exit 1; fi
+grep -q 'verified readiness' log
 [[ $(readlink releases/current) == "$active" && $(wc -l < releases/restarts) -eq 3 ]]
+unset GOOD
+if bash receive < archive 2>log; then exit 1; fi
+grep -q 'Rollback failed' log
+for kind in changed missing; do
+	if [[ $kind == changed ]]; then
+		echo changed | sha256sum | cut -d' ' -f1 > migrations.sha256
+		package migrations.sha256
+	else
+		package
+	fi
+	before=$(readlink releases/current)
+	reject bash receive < archive
+	[[ $(readlink releases/current) != "$before" ]]
+done
