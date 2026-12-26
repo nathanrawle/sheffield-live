@@ -11,23 +11,42 @@ import (
 
 const sidneyTicketSource = "Sidney & Matilda ticket artwork"
 
-var sidneyShortTicketPath = regexp.MustCompile(`^/[a-zA-Z0-9]+/?$`)
+var (
+	sidneyShortTicketPath = regexp.MustCompile(`^/[a-zA-Z0-9]+/?$`)
+	sidneySkiddlePath     = regexp.MustCompile(`(?i)^/whats-on/Sheffield/S[iy]dney-And-Matilda/[^/]+/\d+/?$`)
+)
 
 func validateSidneyTicketURL(raw string) error {
+	if sidneyTicketPage(raw) == nil {
+		return errors.New("expected a Fatsoma or Sidney & Matilda Skiddle event link")
+	}
+	return nil
+}
+
+func sidneyTicketPage(raw string) *url.URL {
 	u, err := url.Parse(raw)
-	if err == nil && u.Scheme == "https" && u.User == nil && u.RawPath == "" {
-		switch u.Host {
-		case "fatso.ma":
-			if sidneyShortTicketPath.MatchString(u.Path) {
-				return nil
-			}
-		case "www.fatsoma.com", "fatsoma.com":
-			if fatsomaEventPathPattern.MatchString(u.Path) {
-				return nil
-			}
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return nil
+	}
+	// Fatsoma uses lowercase escapes for accented names. Keep encoded path separators out.
+	if !strings.EqualFold(u.EscapedPath(), (&url.URL{Path: u.Path}).EscapedPath()) {
+		return nil
+	}
+	switch u.Host {
+	case "fatso.ma":
+		if sidneyShortTicketPath.MatchString(u.Path) {
+			return u
+		}
+	case "www.fatsoma.com", "fatsoma.com":
+		if fatsomaEventPathPattern.MatchString(u.Path) {
+			return u
+		}
+	case "www.skiddle.com":
+		if sidneySkiddlePath.MatchString(u.Path) {
+			return u
 		}
 	}
-	return errors.New("expected a Fatsoma event link")
+	return nil
 }
 
 // Only the event's own ticket button can supply a missing poster.
@@ -41,7 +60,7 @@ func sidneyTicketLink(detail eventDetailDescription, raw []byte) string {
 	}
 	for _, a := range anchorPattern.FindAllSubmatch(sidneyDetailContent(raw), -1) {
 		href := html.UnescapeString(strings.Trim(string(a[1]), `"'`))
-		if strings.EqualFold(anchorLabel(a[2]), "Buy tickets") && validateSidneyTicketURL(href) == nil {
+		if strings.EqualFold(anchorLabel(a[2]), "Buy tickets") && sidneyTicketPage(href) != nil {
 			return href
 		}
 	}
@@ -49,11 +68,8 @@ func sidneyTicketLink(detail eventDetailDescription, raw []byte) string {
 }
 
 func sidneyTicketPoster(final string, raw []byte, detail eventDetailDescription) string {
-	if validateSidneyTicketURL(final) != nil {
-		return ""
-	}
-	page, _ := url.Parse(final)
-	if page.Host == "fatso.ma" {
+	page := sidneyTicketPage(final)
+	if page == nil || page.Host == "fatso.ma" {
 		return ""
 	}
 	node, err := ticketJSONLDEventForPage(page, raw)
@@ -67,19 +83,25 @@ func sidneyTicketPoster(final string, raw []byte, detail eventDetailDescription)
 	if title == "" || (!strings.EqualFold(title, name) && !strings.EqualFold(title, headliner)) {
 		return ""
 	}
-	place, _ := node["location"].(map[string]any)
-	if !strings.EqualFold(ticketJSONString(place["name"]), "Sidney & Matilda") {
-		return ""
-	}
 	at, err := parseTicketDateTime(ticketJSONString(node["startDate"]))
 	if err != nil || formatTime(at) != detail.StartAt {
 		return ""
 	}
 	poster := jsonLDImageURL(node["image"])
-	if !strings.HasPrefix(poster, "https://cdn2.fatsoma.com/media/") {
-		return ""
+	place, _ := node["location"].(map[string]any)
+	venue := ticketJSONString(place["name"])
+	if page.Host == "www.skiddle.com" {
+		// Skiddle lists Rivelin Works under both Sidney and Sydney.
+		address, _ := place["address"].(map[string]any)
+		if (strings.EqualFold(venue, "Sidney And Matilda") || strings.EqualFold(venue, "Sydney And Matilda")) &&
+			strings.EqualFold(ticketJSONString(address["postalCode"]), "S1 4RH") &&
+			strings.HasPrefix(poster, "https://d31fr2pwly4c4s.cloudfront.net/") {
+			return poster
+		}
+	} else if strings.EqualFold(venue, "Sidney & Matilda") && strings.HasPrefix(poster, "https://cdn2.fatsoma.com/media/") {
+		return poster
 	}
-	return poster
+	return ""
 }
 
 func addSidneyTicketPosters(ctx context.Context, st Store, fetcher Fetcher, runID int64, candidates []EventCandidate, result *liveDetailDescriptionResult) {
@@ -90,13 +112,35 @@ func addSidneyTicketPosters(ctx context.Context, st Store, fetcher Fetcher, runI
 		}
 	}
 	seen := make(map[string]struct{})
+	applySidneyPosters(result, func(detail eventDetailDescription) string {
+		if !missing[detailSummaryStartKey(detail.Summary, detail.StartAt)] {
+			return ""
+		}
+		return fetchSidneyPoster(ctx, st, fetcher, runID, detail, seen)
+	})
+}
+
+func applySidneyPosters(result *liveDetailDescriptionResult, lookup func(eventDetailDescription) string) {
+	// Duplicate venue pages share a ticket only when the show and start also agree.
+	type match struct{ show, poster string }
+	matches := make(map[string]match)
 	for i, detail := range result.Descriptions {
-		if detail.SidneyTicketURL == "" || !missing[detailSummaryStartKey(detail.Summary, detail.StartAt)] {
+		link := detail.SidneyTicketURL
+		if link == "" {
 			continue
 		}
-		if poster := fetchSidneyPoster(ctx, st, fetcher, runID, detail, seen); poster != "" {
-			result.Descriptions[i].ImageSourceURL = poster
+		show := detailSummaryStartKey(detail.Summary, detail.StartAt)
+		m, found := matches[link]
+		if !found {
+			m = match{show: show, poster: lookup(detail)}
+			if m.poster == "" {
+				continue
+			}
+			matches[link] = m
 			result.Snapshots++
+		}
+		if m.show == show {
+			result.Descriptions[i].ImageSourceURL = m.poster
 		}
 	}
 }

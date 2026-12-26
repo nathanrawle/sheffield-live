@@ -24,9 +24,13 @@ Single owned-venue sources can opt in to `default_missing_location_to_owned_venu
 Every ingest run fetches the source page and stores a raw source-page snapshot.
 When parser output includes an event image URL, ingest copies the remote image into local media storage, records the copied asset metadata, estimates a best-effort focus point for cropped card display, and carries the copied public URL into review candidates. Image-copy failures are reported as warnings and do not block the ingest.
 
+Alder, Crookes Club and Delicious Clam take artwork from the matched ticket event’s JSON-LD `image` field. This avoids picking up a provider logo or a related event’s poster. The University of Sheffield parser reads the event page’s own image metadata for each advertised performance.
+
 After that, parsing depends on the source mode:
 
 - Sidney & Matilda extracts ICS export links and event detail links from the source page, fetches each ICS feed and detail page, stores raw snapshots, and parses candidates, skips, and parse errors from ICS. ICS determines event identity and times. Detail pages can fill blank descriptions from clean schema.org `Event` JSON-LD or bounded `.eventitem-column-content .sqs-html-content` content only. Ingest and public pages skip the venue’s default vector logo.
+  - When the calendar and event page lack artwork, ingest can follow the event’s Fatsoma or Skiddle ticket button. The title or headliner, venue and start must match. Skiddle must also give the venue postcode. A failed lookup leaves the show intact.
+  - Duplicate listings for the same show can share a ticket snapshot. Offline replay uses saved pages and copied posters. Runs that predate ticket capture need a fresh ingest to pick up that artwork.
 - Cafe No. 9 parses music listings directly from the WeGotTickets organiser page snapshots, follows pagination, filters out offsite and non-music rows, and enriches descriptions from each event detail page's `Event information` section.
 - Jazz at The Lescar ignores commented templates, bounds each gig by its own listing block and uses the page’s music time and footer year.
 - The Greystones follows each month page once, groups separate ticket headings with the artist and date, and skips rows that give multiple start times. Parsing stops at the page footer to keep pub information out of the last event. Contact links and neighbouring posters cannot supply a ticket URL.
