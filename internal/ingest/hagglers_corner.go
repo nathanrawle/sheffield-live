@@ -137,6 +137,22 @@ func parseHagglersCornerPageAt(pageURL string, raw []byte, capturedAt time.Time)
 	})
 }
 
+func hagglersCornerArtwork(pageURL string, raw []byte) eventDetailDescription {
+	if !hagglersCornerEventURLPattern.MatchString(pageURL) {
+		return eventDetailDescription{}
+	}
+	imageURL := firstDocumentImageURL(pageURL, raw)
+	if !strings.HasPrefix(imageURL, "https://hagglerscorner.co.uk/wp-content/uploads/") {
+		return eventDetailDescription{}
+	}
+	// Sugar Calendar uses the venue's pigeon artwork when no poster was supplied.
+	lower := strings.ToLower(imageURL)
+	if strings.Contains(lower, "pigeon-transparent") || strings.Contains(lower, "pigeon-icon") {
+		return eventDetailDescription{}
+	}
+	return eventDetailDescription{URL: pageURL, ImageSourceURL: imageURL, ImageAlt: firstHTMLHeadingText(raw)}
+}
+
 func ParseHagglersCornerDetailPage(pageURL string, raw []byte) ParseResult {
 	candidate, skip, err := hagglersCornerDetailCandidate(pageURL, raw)
 	if err != nil {

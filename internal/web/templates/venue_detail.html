@@ -3,17 +3,22 @@
     <p class="eyebrow">Venue</p>
     <h1>{{.Venue.Name}}</h1>
     {{with originLabel .Venue.Origin}}<p class="origin-badge">{{.}}</p>{{end}}
-    <p class="lede">{{.Venue.Description}}</p>
+    {{with .Venue.Description}}<p class="lede">{{.}}</p>{{end}}
   </header>
 
+  {{$address := displayAddress .Venue.Name .Venue.Address}}
+  {{if or $address .Venue.Neighbourhood .Venue.Website}}
   <section class="detail-grid single">
     <div class="detail-card">
+      {{with $address}}
       <h2>Address</h2>
-      <p class="address-text">{{displayAddress .Venue.Name .Venue.Address}}</p>
-      <p>{{.Venue.Neighbourhood}}</p>
-      <p><a href="{{.Venue.Website}}">Website</a></p>
+      <p class="address-text">{{.}}</p>
+      {{end}}
+      {{with .Venue.Neighbourhood}}<p>{{.}}</p>{{end}}
+      {{with .Venue.Website}}<p><a class="venue-website" href="{{.}}">Website</a></p>{{end}}
     </div>
   </section>
+  {{end}}
 
   {{with .Venue.CoverageNote}}
   <section class="section-block">
@@ -46,28 +51,7 @@
             </span>
           </span>
           {{end}}
-          <a class="{{$event.Classes}}" href="/events/{{$event.Slug}}">
-            {{if $event.Image.URL}}
-            <span class="event-card-media"><img class="event-card-image" src="{{$event.Image.URL}}" alt="{{$event.Image.Alt}}" style="{{$event.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-            {{else}}
-            <span class="event-card-media event-card-placeholder" aria-hidden="true"></span>
-            {{end}}
-            <span class="event-card-main">
-              <span class="event-card-topline">
-                <time class="event-time" datetime="{{$event.DateTimeAttr}}">{{$event.TimeLabel}}</time>
-                {{with $event.StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
-              </span>
-              <span class="event-title">{{$event.Title}}</span>
-              {{if $event.Location.HasSummary}}
-              <span class="{{$event.Location.Classes}}">
-                {{if $event.Location.HasPrimary}}<span class="event-location-primary">{{with $event.Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and $event.Location.Venue $event.Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with $event.Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-                {{with $event.Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
-              </span>
-              {{end}}
-              {{with $event.Genre}}<span class="event-genre">{{.}}</span>{{end}}
-              {{with $event.OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
-            </span>
-          </a>
+          {{template "event_card.html" $event}}
         </div>
         {{end}}
       {{end}}

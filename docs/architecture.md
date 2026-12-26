@@ -45,6 +45,7 @@ The source catalog path is fixed to the repository `config/sources` directory in
 - `/`
 - `/events`
 - `/events/{slug}`
+- `/events/{slug}/calendar.ics` downloads just the selected public show, with UTC times and an optional end
 - `/venues`
 - `/venues/{slug}`
 - `/admin/login`
@@ -91,9 +92,13 @@ Copied image assets are tracked separately by source URL and storage path, inclu
 
 The admin UI exposes a landing page, event-review queue/history/detail pages, import history, provisional venue queue/detail pages, provisional room queue/detail pages, genre configuration, and per-run snapshot metadata when the backing store implements those read paths. Event-review detail pages link related event context through `/admin/events/{slug}` so withheld or duplicate records remain inspectable by admins. Retired `/admin/legacy-review*` routes return 404 after admin auth.
 
+Public pages use verified venue contacts in `internal/web/public_venues.go` when a contact is missing or a provisional address exactly matches a known faulty import. This preserves the original evidence and any subsequent edits. Public listings prefer an event page and label fallbacks to a venue website or programme. Calendar feeds and Google Calendar event links stay available to ingest and review.
+
 Public venue/event pages and admin provisional venue pages display normalized multiline addresses, including dropping an address first line that duplicates the venue name. Public event cards and detail pages show room names when an event has linked rooms. The provisional venue and room queues list only provisional rows. Detail pages remain read-only when write support is unavailable, and show save/validate controls only when the backing store exposes the relevant provisional write capability. The event-review history lists the terminal clusters, and the per-run view renders import run summary fields and decoded snapshot envelope metadata only; raw snapshot payload JSON and response bodies are not rendered.
 
-When the backing store also exposes secondary-source event info, the public event detail page can render alternate `genre` and `description` values grouped by secondary source without altering the canonical event record. Public event cards render an available image on the right, and event detail renders landscape images as a top hero or tall images beside the description on wide screens.
+When the backing store exposes secondary sources, the event page groups alternate genres and descriptions by source. A source without a public web page appears as a credit. This leaves the canonical event record unchanged.
+
+The board and venue timeline use the same event card. It reserves space for artwork only when an image is available. The event page repeats the card’s status and places the listing link, time and location before the description. Wide screens show portrait artwork beside these details. Narrow screens stack them above the image.
 
 ## Data Lifecycle
 

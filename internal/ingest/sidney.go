@@ -3,6 +3,7 @@ package ingest
 import (
 	"html"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -15,6 +16,23 @@ var (
 	tagPattern                = regexp.MustCompile(`(?is)<[^>]+>`)
 	spacePattern              = regexp.MustCompile(`\s+`)
 )
+
+// IsSidneyVenueLogo also recognises logo files copied before ingest filtered them.
+func IsSidneyVenueLogo(imageURL string) bool {
+	parsed, err := url.Parse(imageURL)
+	if err != nil {
+		return false
+	}
+	filename := strings.ReplaceAll(strings.ToLower(path.Base(parsed.Path)), "+", " ")
+	return strings.HasPrefix(filename, "s&m vector logo")
+}
+
+func sidneyEventImage(imageURL string) string {
+	if IsSidneyVenueLogo(imageURL) {
+		return ""
+	}
+	return imageURL
+}
 
 func ExtractSidneyAndMatildaICSLinks(baseURL string, body []byte, limit int) ([]string, error) {
 	if limit <= 0 {

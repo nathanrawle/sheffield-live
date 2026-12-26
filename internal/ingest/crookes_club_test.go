@@ -371,6 +371,32 @@ const crookesClubTicketFixture = `<script type="application/ld+json">{
  "location":{"@type":"Place","name":"Sheffield Crookes Social Club","address":"Mulehouse Rd Sheffield S10 1TD"}
 }</script><p>Door time: 7:00pm, start time: 8:00pm</p>`
 
+func TestCrookesClubTicketDescription(t *testing.T) {
+	const ticket = "https://wegottickets.com/f/19865"
+	const flattened = "with The Retrobates - Welcome!Line up:Craig - guitarHotrod - vocalsJohnny - Bass"
+	body := strings.Replace(crookesClubTicketFixture, `"@type":"MusicEvent"`, `"@type":"MusicEvent","description":"`+flattened+`"`, 1)
+	for _, tc := range []struct{ name, detail, want string }{
+		{"event information", `<p class='subtitle'>with The Retrobates</p>
+			<h2 class="stripe-heading">Event information</h2>
+			<main>Welcome!<br>
+<br>
+Line up:<br>
+Craig - guitar<br>
+Hotrod - vocals<br>
+Johnny - Bass</main><p>Venue details</p>`,
+			"with The Retrobates\n\nWelcome!\n\nLine up:\nCraig - guitar\nHotrod - vocals\nJohnny - Bass"},
+		{"unrelated content", `<main>Venue details</main>`, flattened},
+		{"empty information", `<h2>Event information</h2><main><br></main>`, flattened},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseCrookesClubSourcePage(ticket, []byte(body+tc.detail), 20)
+			if len(got.Candidates) != 1 || got.Candidates[0].Description != tc.want {
+				t.Fatalf("parse = %+v, want description %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCrookesClubOfficialEventTicketsLiveAndReplay(t *testing.T) {
 	const home = "https://crookesclub.co.uk/"
 	const lounge = home + "lounge-live-music"

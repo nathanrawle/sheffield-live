@@ -223,6 +223,19 @@ func TestGreystonesKeepsTicketHeadingWithArtistAndSkipsAmbiguousTimes(t *testing
 	}
 }
 
+func TestGreystonesLastListingExcludesVenueFooter(t *testing.T) {
+	page := []byte(`<title>December 2026</title>
+		<article><h1>Acoustic Angels</h1>
+		<h3>Tuesday 29th December / 8.30pm / £17.50</h3>
+		<p>Festive party</p><p>Limited seating.</p></article>
+		<footer id="main-footer"><p>Opening times:</p><p>Bus Routes: 6 and 82</p>
+		<p>Dogs and children are welcome.</p></footer>`)
+	got := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/december/", page)
+	if len(got.Candidates) != 1 || got.Candidates[0].Description != "Festive party\n\nLimited seating." {
+		t.Fatalf("parse = %+v", got)
+	}
+}
+
 func TestGreystonesBadTimeIsStillAnError(t *testing.T) {
 	got := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/december/", []byte(`
 		<title>December 2026</title><h1>Artist</h1><h4>Tuesday 29th December / TBC &amp; late / £12</h4>`))

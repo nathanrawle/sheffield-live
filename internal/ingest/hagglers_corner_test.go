@@ -579,23 +579,64 @@ LOCATION:The Leadmill
 END:VEVENT
 END:VCALENDAR`)}
 	store := &fakeStore{now: when}
-	fetcher := fakeFetcher{results: map[string]FetchResult{category: index, feed: events}}
+	const detailURL = "https://hagglerscorner.co.uk/events/night-shift/"
+	const poster = "https://hagglerscorner.co.uk/wp-content/uploads/2026/07/night-shift.webp"
+	detail := FetchResult{URL: detailURL, StatusCode: 200, CapturedAt: when,
+		Body: []byte(`<meta property="og:image" content="` + poster + `"><h1>Night Shift</h1>`)}
+	fetcher := fakeFetcher{results: map[string]FetchResult{category: index, feed: events, detailURL: detail}}
 	report, err := RunManual(context.Background(), store, fetcher, Options{Source: HagglersCornerSource, Limit: 1})
 	if err != nil || len(report.Links) != 1 || report.Links[0] != feed || report.Totals.Candidates != 1 || report.Totals.Skips != 3 {
 		t.Fatalf("live report %+v, error %v", report, err)
 	}
 	c := report.Calendars[0].Candidates[0]
-	if c.UID != "urn:uuid:abc" || c.URL != "https://hagglerscorner.co.uk/events/night-shift/" ||
+	if c.UID != "urn:uuid:abc" || c.URL != detailURL || c.ImageSourceURL != poster ||
 		c.StartAt != "2026-07-01T20:30:00Z" || c.EndAt != "2026-07-02T01:30:00Z" || c.Description != "House & disco with guest DJs" {
 		t.Fatalf("candidate %+v", c)
 	}
 	replay := fakeReplayStore{run: ReplayRun{ID: 1, FinishedAt: &when, Status: importStatusSucceeded, Snapshots: []ReplaySnapshot{
 		{ID: 1, SourceName: "Hagglers Corner events & gigs", SourceURL: category, CapturedAt: when, Payload: store.snapshots[0].payload},
 		{ID: 2, SourceName: "Hagglers Corner event detail page", SourceURL: feed, CapturedAt: when, Payload: store.snapshots[1].payload},
+		{ID: 3, SourceName: "Hagglers Corner events & gigs event details", SourceURL: detailURL, CapturedAt: when, Payload: store.snapshots[2].payload},
 	}}}
 	result, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 1})
 	if err != nil || !reflect.DeepEqual(result.Calendars, report.Calendars) {
 		t.Fatalf("replay %+v, error %v", result, err)
+	}
+
+	delete(fetcher.results, detailURL)
+	report, err = RunManual(context.Background(), &fakeStore{now: when}, fetcher, Options{Source: HagglersCornerSource, Limit: 1})
+	c.ImageSourceURL = ""
+	if err != nil || report.Status != importStatusSucceeded || !reflect.DeepEqual(report.Calendars[0].Candidates, []EventCandidate{c}) {
+		t.Fatalf("without artwork %+v, error %v", report, err)
+	}
+	replay.run.Snapshots = replay.run.Snapshots[:2]
+	result, err = ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 1})
+	if err != nil || !reflect.DeepEqual(result.Calendars, report.Calendars) {
+		t.Fatalf("replay without artwork %+v, error %v", result, err)
+	}
+
+	detail.FinalURL = "https://hagglerscorner.co.uk/events/another-show/"
+	fetcher.results[detailURL] = detail
+	redirected := &fakeStore{now: when}
+	report, err = RunManual(context.Background(), redirected, fetcher, Options{Source: HagglersCornerSource, Limit: 1})
+	if err != nil || report.Status != importStatusSucceeded || !reflect.DeepEqual(report.Calendars, result.Calendars) {
+		t.Fatalf("redirected artwork should leave the listing unchanged: %+v, error %v", report, err)
+	}
+	if len(redirected.snapshots) != 2 {
+		t.Fatal("unexpected snapshot of another show's artwork")
+	}
+}
+
+func TestHagglersCornerArtworkSkipsVenueDefaults(t *testing.T) {
+	for _, src := range []string{
+		"/wp-content/uploads/2022/08/pigeon-transparent.png",
+		"/wp-content/uploads/2025/10/cropped-Hagglers-Pigeon-Icon.webp",
+		"https://elsewhere.test/poster.jpg",
+	} {
+		detail := hagglersCornerArtwork("https://hagglerscorner.co.uk/events/holy-crow/", []byte(`<meta property="og:image" content="`+src+`">`))
+		if detail.ImageSourceURL != "" {
+			t.Errorf("accepted %q", detail.ImageSourceURL)
+		}
 	}
 }
 

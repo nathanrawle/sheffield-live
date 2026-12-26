@@ -259,13 +259,17 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 			if report.skipLinkedPage(cfg, calendar) {
 				continue
 			}
-			parse, err := parseLinkedPageForSource(cfg, firstNonEmpty(detailResult.FinalURL, detailResult.URL), detailResult.Body, detailResult.CapturedAt)
+			detailURL := firstNonEmpty(detailResult.FinalURL, detailResult.URL)
+			parse, err := parseLinkedPageForSource(cfg, detailURL, detailResult.Body, detailResult.CapturedAt)
 			if err != nil {
 				calendar.Errors = append(calendar.Errors, err.Error())
 				report.Calendars = append(report.Calendars, calendar)
 				continue
 			}
-			calendar.Candidates = parse.Candidates
+			links := detailLinksForSource(cfg, detailURL, detailResult.Body, parse.Candidates, opts.Limit)
+			enrichment := liveDetailDescriptionsForCandidates(ctx, st, fetcher, runID, cfg, links)
+			report.Totals.Snapshots += enrichment.Snapshots
+			calendar.Candidates = mergeDetailDescriptions(parse.Candidates, enrichment.Descriptions)
 			copyCalendarCandidateImages(ctx, st, opts, &calendar)
 			calendar.Skips = parse.Skips
 			calendar.Errors = append(calendar.Errors, parse.Errors...)

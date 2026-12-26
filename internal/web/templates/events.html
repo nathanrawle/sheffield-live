@@ -1,83 +1,34 @@
-<section class="page-head">
+{{$filters := .EventBoard.Filters}}
+<section class="page-head event-board-head">
   <p class="eyebrow">Events</p>
   <h1>Upcoming shows</h1>
-  <p class="lede">A date-first board of Sheffield gigs, linked back to the original listings.</p>
+  <p class="lede">{{.EventBoard.DateRange}}{{with $filters.Venue}} · {{index $.VenueNames .}}{{end}}{{with $filters.Area}} · {{.}}{{end}}</p>
+  <nav class="event-windows" aria-label="Show dates">
+    <a href="{{$filters.URL "today"}}"{{if or (eq $filters.Window "today") (eq $filters.Window "tonight")}} aria-current="true"{{end}}>{{if eq $filters.Window "tonight"}}Tonight{{else}}Today{{end}}</a>
+    <a href="{{$filters.URL "weekend"}}"{{if eq $filters.Window "weekend"}} aria-current="true"{{end}}>This weekend</a>
+    <a href="{{$filters.URL "week"}}"{{if eq $filters.Window "week"}} aria-current="true"{{end}}>Next 7 days</a>
+    <a href="{{$filters.URL "all"}}"{{if eq $filters.Window "all"}} aria-current="true"{{end}}>All dates</a>
+    {{if $filters.Window}}<a class="clear-filters" href="/events">Clear filters</a>{{end}}
+  </nav>
 </section>
 
 <section class="section-block event-board">
-  {{if .EventFiltersApplied}}
-    {{range .EventGroups}}
-    <section class="event-board-section date-group">
-      <div class="event-day-heading">
-        <h2>{{dateSectionTitle .Date $.Now}}</h2>
-        <p>{{dateDayMonth .Date}} - {{showCount (len .Events)}}</p>
-      </div>
-      <div class="event-list">
-        {{range .Events}}
-        <a class="{{.Classes}}" href="/events/{{.Slug}}">
-          {{if .Image.URL}}
-          <span class="event-card-media"><img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}" style="{{.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-          {{else}}
-          <span class="event-card-media event-card-placeholder" aria-hidden="true"></span>
-          {{end}}
-          <span class="event-card-main">
-            <span class="event-card-topline">
-              <time class="event-time" datetime="{{.DateTimeAttr}}">{{.TimeLabel}}</time>
-              {{with .StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
-            </span>
-            <span class="event-title">{{.Title}}</span>
-            {{if .Location.HasSummary}}
-            <span class="{{.Location.Classes}}">
-              {{if .Location.HasPrimary}}<span class="event-location-primary">{{with .Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and .Location.Venue .Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with .Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-              {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
-            </span>
-            {{end}}
-            {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
-            {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
-          </span>
-        </a>
-        {{end}}
-      </div>
-    </section>
-    {{else}}
-    <p class="empty-state">No shows match these filters.</p>
-    {{end}}
+  {{range .EventBoard.Sections}}
+  <section id="{{.ID}}" class="event-board-section date-group">
+    <div class="event-day-heading">
+      <h2>{{.Title}}</h2>
+      <p>{{dateDayMonth .Date}} - {{showCount (len .Events)}}</p>
+    </div>
+    <div class="event-list">
+      {{range .Events}}
+      {{template "event_card.html" .}}
+      {{end}}
+    </div>
+  </section>
   {{else}}
-    {{range .EventSections}}
-    <section id="{{.ID}}" class="event-board-section date-group">
-      <div class="event-day-heading">
-        <h2>{{.Title}}</h2>
-        <p>{{dateDayMonth .Date}} - {{showCount (len .Events)}}</p>
-      </div>
-      <div class="event-list">
-        {{range .Events}}
-        <a class="{{.Classes}}" href="/events/{{.Slug}}">
-          {{if .Image.URL}}
-          <span class="event-card-media"><img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}" style="{{.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-          {{else}}
-          <span class="event-card-media event-card-placeholder" aria-hidden="true"></span>
-          {{end}}
-          <span class="event-card-main">
-            <span class="event-card-topline">
-              <time class="event-time" datetime="{{.DateTimeAttr}}">{{.TimeLabel}}</time>
-              {{with .StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
-            </span>
-            <span class="event-title">{{.Title}}</span>
-            {{if .Location.HasSummary}}
-            <span class="{{.Location.Classes}}">
-              {{if .Location.HasPrimary}}<span class="event-location-primary">{{with .Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and .Location.Venue .Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with .Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-              {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
-            </span>
-            {{end}}
-            {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
-            {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
-          </span>
-        </a>
-        {{end}}
-      </div>
-    </section>
-    {{else}}
-    <p class="empty-state">No upcoming shows listed.</p>
-    {{end}}
+  <p class="empty-state">{{if $filters.Window}}No shows match these filters.{{else}}No upcoming shows listed.{{end}}</p>
+  {{end}}
+  {{with .EventBoard.LaterURL}}
+  <a class="primary-button later-dates" href="{{.}}">Show later dates</a>
   {{end}}
 </section>

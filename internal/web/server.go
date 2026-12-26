@@ -143,14 +143,9 @@ type PageData struct {
 	Content                                          template.HTML
 	Now                                              time.Time
 	Events                                           []domain.Event
-	EventGroups                                      []EventGroup
-	EventSections                                    []EventSection
-	EventFilters                                     EventFilters
-	EventFiltersApplied                              bool
+	EventBoard                                       EventBoard
 	EventDetail                                      EventDetailView
 	VenueNames                                       map[string]string
-	VenueAreas                                       map[string]string
-	Areas                                            []string
 	Event                                            domain.Event
 	EventSecondarySources                            []store.EventSecondarySourceInfo
 	EventGenres                                      []genre.Match
@@ -195,27 +190,9 @@ type PageData struct {
 	Flash                                            string
 }
 
-type EventGroup struct {
-	Date   time.Time
-	Events []EventCardView
-}
-
-type EventSection struct {
-	ID     string
-	Title  string
-	Date   time.Time
-	Events []EventCardView
-}
-
 type VenueTimelineSection struct {
 	Dates  []time.Time
 	Events []EventCardView
-}
-
-type EventFilters struct {
-	Window string
-	Venue  string
-	Area   string
 }
 
 type ProvisionalVenueRow struct {
@@ -293,9 +270,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"dateDayMonth": func(t time.Time) string {
 			return t.In(localLocation).Format("2 Jan")
 		},
-		"dateSectionTitle": func(date, now time.Time) string {
-			return dateSectionTitle(date, now, localLocation)
-		},
 		"venueTimelineTitle": func(section VenueTimelineSection, now time.Time) string {
 			return venueTimelineTitle(section, now, localLocation)
 		},
@@ -344,13 +318,8 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return t.In(localLocation).Format("15:04")
 		},
-		"venueName": publicVenueName,
-		"venueArea": func(venueAreas map[string]string, slug string) string {
-			if venueAreas == nil {
-				return ""
-			}
-			return strings.TrimSpace(venueAreas[slug])
-		},
+		"venueName":        publicVenueName,
+		"publicWebsite":    publicWebsite,
 		"eventRoomText":    eventRoomText,
 		"eventStatusLabel": eventStatusLabel,
 		"showCount":        showCount,
@@ -392,7 +361,7 @@ func NewServer(deps ServerDeps) (*Server, error) {
 	}
 	pages := make(map[string]*template.Template, len(pageFiles))
 	for _, file := range pageFiles {
-		t, err := template.New(filepath.Base(file)).Funcs(funcs).ParseFS(templateFS, file)
+		t, err := template.New(filepath.Base(file)).Funcs(funcs).ParseFS(templateFS, file, "templates/event_card.html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", file, err)
 		}
@@ -510,11 +479,8 @@ func publicEventCardMeta(event domain.Event, venueNames map[string]string) strin
 	if venueName := publicEventVenueName(event, venueNames); venueName != "" {
 		parts = append(parts, venueName)
 	}
-	if genre := normalizePublicText(event.Genre); genre != "" {
-		parts = append(parts, genre)
-	}
-	if status := publicEventStatus(event.Status); status != "" {
-		parts = append(parts, status)
+	if meta := publicEventDetailMeta(event); meta != "" {
+		parts = append(parts, meta)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1554,7 +1520,6 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 		Now:                   s.now(),
 		Venue:                 venue,
 		VenueNames:            map[string]string{venue.Slug: venue.Name},
-		VenueAreas:            map[string]string{venue.Slug: venue.Neighbourhood},
 		VenueEvents:           sortEventsForDisplay(upcomingEvents(events, s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
@@ -2783,65 +2748,47 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	venueNames := venueNameMap(venues)
 	venueAreas := venueAreaMap(venues)
 	presenter := newEventPresenter(venueNames, venueAreas, s.localLocation)
-	filtered := hasEventFilterQuery(r)
 	events = filterEventsByVenue(events, filters.Venue)
 	events = filterEventsByArea(events, venues, filters.Area)
-	if filtered {
-		events = filterEventsByWindow(events, now, s.localLocation, filters.Window)
-	}
-	events = sortEventsForDisplay(events)
 	data := PageData{
-		SiteName:            "Sheffield Live",
-		PageTitle:           "Events",
-		MetaDescription:     "Browse Sheffield live music by date and venue.",
-		Active:              "events",
-		Now:                 now,
-		Events:              events,
-		EventFilters:        filters,
-		EventFiltersApplied: filtered,
-		VenueNames:          venueNames,
-		VenueAreas:          venueAreas,
-		Areas:               venueAreasList(venues),
-		Venues:              venues,
-	}
-	if filtered {
-		data.EventGroups = groupEventsByDisplayDate(events, now, s.localLocation, presenter)
-	} else {
-		data.EventSections = buildEventBoardSections(events, now, s.localLocation, presenter)
+		SiteName:        "Sheffield Live",
+		PageTitle:       "Events",
+		MetaDescription: "Browse Sheffield live music by date and venue.",
+		Active:          "events",
+		Now:             now,
+		EventBoard:      presenter.Board(events, filters, now),
+		VenueNames:      venueNames,
 	}
 	s.renderPage(w, "templates/events.html", data)
 }
 
-func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
+func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, path string) {
+	slug, calendar := strings.CutSuffix(path, calendarSuffix)
+	if slug == "" || strings.Contains(slug, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	if calendar && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	event, ok, err := s.catalog.LoadEventBySlug(r.Context(), slug)
 	if err != nil {
 		s.logRequestError(r, "load event", err, "event_slug", slug)
 		http.Error(w, "load event", http.StatusInternalServerError)
 		return
 	}
-	if ok {
-		if event.PublicationState == domain.PublicationStateWithheld {
-			if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug); err != nil {
-				s.logRequestError(r, "resolve event alias", err, "event_slug", slug)
-				http.Error(w, "resolve event alias", http.StatusInternalServerError)
-				return
-			} else if redirected {
-				return
-			}
-			http.NotFound(w, r)
-			return
-		}
-		s.renderEventDetailPage(w, r, event)
+	if ok && event.PublicationState != domain.PublicationStateWithheld {
+		s.serveEvent(w, r, event, calendar)
 		return
 	}
-	if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug); err != nil {
+	if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug, calendar); err != nil {
 		s.logRequestError(r, "resolve event alias", err, "event_slug", slug)
 		http.Error(w, "resolve event alias", http.StatusInternalServerError)
-		return
-	} else if redirected {
-		return
+	} else if !redirected {
+		http.NotFound(w, r)
 	}
-	http.NotFound(w, r)
 }
 
 func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
@@ -2868,10 +2815,10 @@ func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
-	s.renderEventDetailPage(w, r, event)
+	s.serveEvent(w, r, event, false)
 }
 
-func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, event domain.Event) {
+func (s *Server) serveEvent(w http.ResponseWriter, r *http.Request, event domain.Event, calendar bool) {
 	venue, ok, err := s.catalog.LoadVenueBySlug(r.Context(), event.VenueSlug)
 	if err != nil {
 		s.logRequestError(r, "load event venue", err, "event_slug", event.Slug, "venue_slug", event.VenueSlug)
@@ -2883,7 +2830,11 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 		http.Error(w, "event venue not found", http.StatusInternalServerError)
 		return
 	}
-	event = eventWithPublicLinks(event, venue)
+	venue = publicVenue(venue)
+	if calendar {
+		serveEventCalendar(w, event, venue, s.now())
+		return
+	}
 	venueNames := map[string]string{venue.Slug: venue.Name}
 	var secondarySources []store.EventSecondarySourceInfo
 	if s.secondarySourceStore != nil {
@@ -2931,34 +2882,6 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 	s.renderPage(w, "templates/event_detail.html", data)
 }
 
-func eventWithPublicLinks(event domain.Event, venue domain.Venue) domain.Event {
-	sourceURL := strings.TrimSpace(event.SourceURL)
-	officialListingURL := strings.TrimSpace(event.OfficialListingURL)
-	calendarURL := ""
-	for _, candidate := range []string{event.CalendarURL, officialListingURL, sourceURL} {
-		candidate = strings.TrimSpace(candidate)
-		if ingest.IsCalendarURL(candidate) {
-			calendarURL = candidate
-			break
-		}
-	}
-
-	if officialListingURL == "" || ingest.IsCalendarURL(officialListingURL) {
-		switch venueWebsite := strings.TrimSpace(venue.Website); {
-		case sourceURL != "" && !ingest.IsCalendarURL(sourceURL):
-			officialListingURL = sourceURL
-		case venueWebsite != "" && !ingest.IsCalendarURL(venueWebsite):
-			officialListingURL = venueWebsite
-		default:
-			officialListingURL = ""
-		}
-	}
-
-	event.OfficialListingURL = officialListingURL
-	event.CalendarURL = calendarURL
-	return event
-}
-
 func (s *Server) handleVenues(w http.ResponseWriter, r *http.Request) {
 	venues, err := s.catalog.ListVenues(r.Context())
 	if err != nil {
@@ -2966,10 +2889,13 @@ func (s *Server) handleVenues(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "load venues", http.StatusInternalServerError)
 		return
 	}
+	for i, venue := range venues {
+		venues[i] = publicVenue(venue)
+	}
 	data := PageData{
 		SiteName:        "Sheffield Live",
 		PageTitle:       "Venues",
-		MetaDescription: "Sheffield venues with upcoming live music listings.",
+		MetaDescription: "Sheffield live music venues, addresses and listings.",
 		Active:          "venues",
 		Now:             s.now(),
 		Venues:          venues,
@@ -2988,6 +2914,7 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 		http.NotFound(w, r)
 		return
 	}
+	venue = publicVenue(venue)
 	now := s.now()
 	events, err := s.catalog.ListEventsForVenue(r.Context(), slug)
 	if err != nil {
@@ -3007,7 +2934,6 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 		Now:             now,
 		Venue:           venue,
 		VenueNames:      venueNames,
-		VenueAreas:      venueAreas,
 		VenueEvents:     venueEvents,
 		VenueTimelineSections: buildVenueTimelineSections(
 			venueEvents,
@@ -3074,6 +3000,10 @@ func (s *Server) now() time.Time {
 }
 
 func parseEventFilters(r *http.Request, venues []domain.Venue) EventFilters {
+	query := r.URL.Query()
+	if !query.Has("window") && !query.Has("venue") && !query.Has("area") {
+		return EventFilters{}
+	}
 	validWindows := map[string]struct{}{
 		"today":   {},
 		"tonight": {},
@@ -3081,7 +3011,7 @@ func parseEventFilters(r *http.Request, venues []domain.Venue) EventFilters {
 		"weekend": {},
 		"all":     {},
 	}
-	window := strings.TrimSpace(r.URL.Query().Get("window"))
+	window := strings.TrimSpace(query.Get("window"))
 	if _, ok := validWindows[window]; !ok {
 		window = "all"
 	}
@@ -3095,14 +3025,14 @@ func parseEventFilters(r *http.Request, venues []domain.Venue) EventFilters {
 		}
 	}
 
-	venue := strings.TrimSpace(r.URL.Query().Get("venue"))
+	venue := strings.TrimSpace(query.Get("venue"))
 	if venue != "" {
 		if _, ok := validVenues[venue]; !ok {
 			venue = ""
 		}
 	}
 
-	area := strings.TrimSpace(r.URL.Query().Get("area"))
+	area := strings.TrimSpace(query.Get("area"))
 	if area != "" {
 		if _, ok := validAreas[area]; !ok {
 			area = ""
@@ -3110,14 +3040,6 @@ func parseEventFilters(r *http.Request, venues []domain.Venue) EventFilters {
 	}
 
 	return EventFilters{Window: window, Venue: venue, Area: area}
-}
-
-func hasEventFilterQuery(r *http.Request) bool {
-	query := r.URL.Query()
-	_, hasWindow := query["window"]
-	_, hasVenue := query["venue"]
-	_, hasArea := query["area"]
-	return hasWindow || hasVenue || hasArea
 }
 
 func filterEventsByVenue(events []domain.Event, venueSlug string) []domain.Event {
@@ -3211,32 +3133,6 @@ func sortEventsForDisplay(events []domain.Event) []domain.Event {
 	return out
 }
 
-func filterEventsByWindow(events []domain.Event, now time.Time, loc *time.Location, window string) []domain.Event {
-	if window == "all" {
-		return upcomingEvents(events, now, loc)
-	}
-
-	today := localDayStart(now, loc)
-	windowStart := now.In(loc)
-	end := today.AddDate(0, 0, 1)
-	switch window {
-	case "today":
-	case "tonight":
-	case "week":
-		end = today.AddDate(0, 0, 7)
-	case "weekend":
-		windowStart, end = weekendWindow(now, loc)
-	}
-
-	out := make([]domain.Event, 0, len(events))
-	for _, event := range events {
-		if eventFallsInCurrentOrLocalRange(event, windowStart, end, now, loc) {
-			out = append(out, event)
-		}
-	}
-	return out
-}
-
 func upcomingEvents(events []domain.Event, now time.Time, loc *time.Location) []domain.Event {
 	out := make([]domain.Event, 0, len(events))
 	for _, event := range events {
@@ -3245,50 +3141,6 @@ func upcomingEvents(events []domain.Event, now time.Time, loc *time.Location) []
 		}
 	}
 	return out
-}
-
-func excludeLocalDate(events []domain.Event, date time.Time, loc *time.Location) []domain.Event {
-	out := make([]domain.Event, 0, len(events))
-	for _, event := range events {
-		if !sameLocalDate(event.Start, date, loc) {
-			out = append(out, event)
-		}
-	}
-	return out
-}
-
-func buildEventBoardSections(events []domain.Event, now time.Time, loc *time.Location, presenter eventPresenter) []EventSection {
-	today := localDayStart(now, loc)
-	sections := []EventSection{}
-	if todayEvents := eventsCurrentOrStartingInLocalRange(events, now.In(loc), today.AddDate(0, 0, 1), now, loc); len(todayEvents) > 0 {
-		sections = append(sections, EventSection{
-			ID:     "tonight",
-			Title:  "Tonight",
-			Date:   today,
-			Events: presenter.Cards(todayEvents, eventCardLocationFull),
-		})
-	}
-
-	for offset := 1; offset <= 8; offset++ {
-		date := today.AddDate(0, 0, offset)
-		title := date.Format("Monday")
-		id := "day-" + date.Format("2006-01-02")
-		if offset == 1 {
-			title = "Tomorrow"
-			id = "tomorrow"
-		}
-		dayEvents := eventsInLocalRange(events, date, date.AddDate(0, 0, 1), loc)
-		if len(dayEvents) == 0 {
-			continue
-		}
-		sections = append(sections, EventSection{
-			ID:     id,
-			Title:  title,
-			Date:   date,
-			Events: presenter.Cards(dayEvents, eventCardLocationFull),
-		})
-	}
-	return sections
 }
 
 func buildVenueTimelineSections(events []domain.Event, now time.Time, loc *time.Location, presenter eventPresenter) []VenueTimelineSection {
@@ -3336,59 +3188,6 @@ func buildVenueTimelineSections(events []domain.Event, now time.Time, loc *time.
 	return sections
 }
 
-func eventsInLocalRange(events []domain.Event, start, end time.Time, loc *time.Location) []domain.Event {
-	out := make([]domain.Event, 0, len(events))
-	for _, event := range events {
-		if eventFallsInLocalRange(event, start, end, loc) {
-			out = append(out, event)
-		}
-	}
-	return out
-}
-
-func eventsCurrentOrStartingInLocalRange(events []domain.Event, start, end, now time.Time, loc *time.Location) []domain.Event {
-	out := make([]domain.Event, 0, len(events))
-	for _, event := range events {
-		if eventFallsInCurrentOrLocalRange(event, start, end, now, loc) {
-			out = append(out, event)
-		}
-	}
-	return out
-}
-
-func eventFallsInCurrentOrLocalRange(event domain.Event, start, end, now time.Time, loc *time.Location) bool {
-	if eventFallsInLocalRange(event, start, end, loc) {
-		return true
-	}
-	nowLocal := now.In(loc)
-	if nowLocal.Before(start) || !nowLocal.Before(end) {
-		return false
-	}
-	return eventIsOngoingAt(event, now, loc)
-}
-
-func eventFallsInLocalRange(event domain.Event, start, end time.Time, loc *time.Location) bool {
-	eventStart := event.Start.In(loc)
-	if !eventStart.Before(start) && eventStart.Before(end) {
-		return true
-	}
-	if eventStart.Before(start) && sameLocalDate(eventStart, start, loc) {
-		eventEnd, hasEnd := eventDisplayEnd(event, loc)
-		return hasEnd && eventEnd.After(start)
-	}
-	return false
-}
-
-func eventIsOngoingAt(event domain.Event, at time.Time, loc *time.Location) bool {
-	eventStart := event.Start.In(loc)
-	atLocal := at.In(loc)
-	if !eventStart.Before(atLocal) {
-		return false
-	}
-	eventEnd, hasEnd := eventDisplayEnd(event, loc)
-	return hasEnd && eventEnd.After(atLocal)
-}
-
 func eventIsCurrentOrUpcoming(event domain.Event, now time.Time, loc *time.Location) bool {
 	eventStart := event.Start.In(loc)
 	if !eventStart.Before(now.In(loc)) {
@@ -3408,27 +3207,6 @@ func eventDisplayEnd(event domain.Event, loc *time.Location) (time.Time, bool) {
 		return eventStart, false
 	}
 	return eventEnd, true
-}
-
-func groupEventsByDisplayDate(events []domain.Event, now time.Time, loc *time.Location, presenter eventPresenter) []EventGroup {
-	var groups []EventGroup
-	for _, event := range events {
-		date := eventDisplayDate(event, now, loc)
-		if len(groups) == 0 || !sameLocalDate(groups[len(groups)-1].Date, date, loc) {
-			groups = append(groups, EventGroup{Date: date})
-		}
-		groups[len(groups)-1].Events = append(groups[len(groups)-1].Events, presenter.Card(event, eventCardLocationFull))
-	}
-	return groups
-}
-
-func eventDisplayDate(event domain.Event, now time.Time, loc *time.Location) time.Time {
-	date := localDayStart(event.Start, loc)
-	today := localDayStart(now, loc)
-	if date.Before(today) && eventIsOngoingAt(event, now, loc) {
-		return today
-	}
-	return date
 }
 
 func dateSectionTitle(date, now time.Time, loc *time.Location) string {
@@ -3515,24 +3293,6 @@ func venueAreaMap(venues []domain.Venue) map[string]string {
 	return areas
 }
 
-func venueAreasList(venues []domain.Venue) []string {
-	seen := make(map[string]struct{}, len(venues))
-	areas := make([]string, 0, len(venues))
-	for _, venue := range venues {
-		area := strings.TrimSpace(venue.Neighbourhood)
-		if area == "" {
-			continue
-		}
-		if _, ok := seen[area]; ok {
-			continue
-		}
-		seen[area] = struct{}{}
-		areas = append(areas, area)
-	}
-	sort.Strings(areas)
-	return areas
-}
-
 func eventStatusLabel(event domain.Event) string {
 	status := publicEventStatus(event.Status)
 	if event.PublicationState == domain.PublicationStateProvisional {
@@ -3605,7 +3365,7 @@ func (s *Server) eventSlugAliasResolver() EventSlugAliasResolver {
 	return nil
 }
 
-func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Request, slug string) (bool, error) {
+func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Request, slug string, calendar bool) (bool, error) {
 	resolver := s.eventSlugAliasResolver()
 	if resolver == nil {
 		return false, nil
@@ -3628,7 +3388,11 @@ func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Req
 		return false, nil
 	}
 
-	http.Redirect(w, r, "/events/"+targetSlug, http.StatusSeeOther)
+	target := "/events/" + url.PathEscape(targetSlug)
+	if calendar {
+		target += calendarSuffix
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 	return true, nil
 }
 

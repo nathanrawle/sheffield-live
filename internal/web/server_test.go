@@ -5438,6 +5438,14 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 	assertContains(t, body, "<strong>Genre</strong>: Post-punk")
 	assertContains(t, body, "Late update from a secondary listing.")
 	assertContains(t, body, "Primary source")
+
+	if _, err := db.Exec(`UPDATE sources SET url = ? WHERE id = ?`, "https://example.test/events/ics/", sourceID); err != nil {
+		t.Fatal(err)
+	}
+	body = renderPath(t, server, "/events/secondary-source-event")
+	assertNotContains(t, body, "https://example.test/events/ics/")
+	assertContains(t, body, "<h3>Songkick mirror</h3>")
+	assertContains(t, body, "Late update from a secondary listing.")
 }
 
 func TestSQLiteEventDetailOmitsSecondarySourceInfoWhenNoneExists(t *testing.T) {
@@ -6735,7 +6743,7 @@ func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 	}
 }
 
-func TestEventCardsRenderMissingImagePlaceholder(t *testing.T) {
+func TestEventCardsCollapseMissingImage(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{{
 			Slug:          "leadmill",
@@ -6761,11 +6769,12 @@ func TestEventCardsRenderMissingImagePlaceholder(t *testing.T) {
 		}},
 	))
 
-	body := renderPath(t, server, "/events?window=today")
-
-	assertContains(t, body, `class="event-card missing-image"`)
-	assertContains(t, body, `<span class="event-card-media event-card-placeholder" aria-hidden="true"></span>`)
-	assertNotContains(t, body, "No image")
+	for _, path := range []string{"/", "/events?window=today", "/venues/leadmill"} {
+		body := renderPath(t, server, path)
+		assertContains(t, body, "missing-image")
+		assertNotContains(t, body, "event-card-media")
+		assertNotContains(t, body, "No image")
+	}
 }
 
 func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
@@ -7346,7 +7355,7 @@ func TestEventDetailSeparatesOfficialListingAndCalendarLinks(t *testing.T) {
 
 	body := renderPath(t, server, "/events/leadmill-calendar")
 	assertContains(t, body, `class="primary-button" href="https://leadmill.co.uk/event/leadmill-calendar/">View official listing`)
-	assertContains(t, body, `class="icon-button" href="https://leadmill.co.uk/listings/?ical=1" aria-label="Open calendar item"`)
+	assertContains(t, body, `class="icon-button" href="/events/leadmill-calendar/calendar.ics" aria-label="Add to calendar"`)
 	assertNotContains(t, body, `class="primary-button" href="https://leadmill.co.uk/listings/?ical=1"`)
 }
 
@@ -7377,8 +7386,8 @@ func TestEventDetailFallsBackToVenueWebsiteWhenOnlyCalendarSourceIsAvailable(t *
 	))
 
 	body := renderPath(t, server, "/events/legacy-calendar-source")
-	assertContains(t, body, `class="primary-button" href="https://example.test/leadmill">View official listing`)
-	assertContains(t, body, `class="icon-button" href="https://example.test/events.ics" aria-label="Open calendar item"`)
+	assertContains(t, body, `class="primary-button" href="https://example.test/leadmill">View venue website`)
+	assertContains(t, body, `class="icon-button" href="/events/legacy-calendar-source/calendar.ics" aria-label="Add to calendar"`)
 	assertNotContains(t, body, `class="primary-button" href="https://example.test/events.ics"`)
 }
 
