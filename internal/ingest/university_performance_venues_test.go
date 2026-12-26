@@ -138,6 +138,27 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 	}
 }
 
+func TestUniversityPerformanceVenuesEventArtwork(t *testing.T) {
+	const page = "https://performancevenues.group.shef.ac.uk/our-events/student-recitals/"
+	const poster = "https://performancevenues.group.shef.ac.uk/wp-content/uploads/student-recitals.png"
+	body := string(universityPerformanceVenuesDetailHTML("Student Recitals", "7th August, 2026 & 8th August, 2026", "Firth Hall", "6pm", "Free", "Live music", ""))
+	body = strings.Replace(body, "<body>", `<body><header><img src="/logo.svg"></header>`, 1)
+	for _, want := range []string{"", poster} {
+		if want != "" {
+			body = strings.Replace(body, "<head>", `<head><meta property="og:image" content="/wp-content/uploads/student-recitals.png">`, 1)
+		}
+		result := ParseUniversityPerformanceVenuesDetailPage(page, []byte(body))
+		if len(result.Candidates) != 2 {
+			t.Fatalf("expected two performances, got %+v", result)
+		}
+		for _, c := range result.Candidates {
+			if c.ImageSourceURL != want {
+				t.Fatalf("expected %q on %s, got %q", want, c.StartAt, c.ImageSourceURL)
+			}
+		}
+	}
+}
+
 func TestParseUniversityPerformanceVenuesDetailPageSkipsUnknownNonMusicAndInvalidVenueVariants(t *testing.T) {
 	tests := []struct {
 		name        string

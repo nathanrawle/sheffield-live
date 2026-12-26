@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <pattern id="scale" width="56" height="13" patternUnits="userSpaceOnUse">
+      <path stroke="#e4909e" stroke-width="3" d="M0 0h56"/>
+    </pattern>
+    <g id="channel">
+      <circle cy="-97" r="29" fill="#f5b972" stroke="#101e34" stroke-width="6"/>
+      <path stroke="#101e34" stroke-width="7" d="M0-123v22"/>
+      <path fill="url(#scale)" d="M-26-51h52v191h-52z"/>
+      <path d="M0-49V135" stroke="#101e34" stroke-width="12" stroke-linecap="round"/>
+    </g>
+    <g id="fader">
+      <rect x="-35" y="-16" width="70" height="46" rx="6" fill="#101e34"/>
+      <rect x="-35" y="-24" width="70" height="42" rx="6" fill="currentColor" stroke="#101e34" stroke-width="5"/>
+      <path d="M-26-3h52" stroke="#101e34" stroke-width="6"/>
+    </g>
+  </defs>
+  <path fill="#fc8c9c" d="M0 0h640v272H0z"/>
+  <g transform="translate(320 146) rotate(13)">
+    <rect x="-286" y="-175" width="572" height="353" rx="14" fill="#27334c" stroke="#101e34" stroke-width="11"/>
+    <use href="#channel" x="-216"/><use href="#channel" x="-108"/><use href="#channel"/>
+    <use href="#channel" x="108"/><use href="#channel" x="216"/>
+    <g color="#fff1d5">
+      <use href="#fader" x="-216" y="63"/><use href="#fader" x="-108" y="-12"/>
+      <use href="#fader" x="108" y="91"/><use href="#fader" x="216" y="8"/>
+    </g>
+    <use href="#fader" y="22" color="#ff5b52"/>
+  </g>
+</svg>

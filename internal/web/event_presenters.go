@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"hash/crc32"
 	"html/template"
 	"net/url"
 	"sort"
@@ -36,6 +37,7 @@ type EventCardView struct {
 	Genre        string
 	OriginLabel  string
 	Image        EventImageView
+	FitPoster    bool
 	Location     EventLocationView
 }
 
@@ -87,16 +89,23 @@ func newEventPresenter(venueNames, venueAreas map[string]string, loc *time.Locat
 }
 
 func (p eventPresenter) Card(event domain.Event, mode eventCardLocationMode) EventCardView {
+	title := publicEventTitle(event, p.venueNames)
 	image := eventImageView(event)
 	status := eventStatusLabel(event)
 	classes := []string{"event-card"}
 	if mode == eventCardLocationVenuePage {
 		classes = append(classes, "venue-event-card")
 	}
-	if image.URL != "" {
+	hasPoster := image.URL != ""
+	if hasPoster {
 		classes = append(classes, "has-image")
+		// The title is already part of the link's accessible name.
+		if strings.EqualFold(image.Alt, event.Name) || strings.EqualFold(image.Alt, title) {
+			image.Alt = ""
+		}
 	} else {
-		classes = append(classes, "missing-image")
+		classes = append(classes, "has-illustration")
+		image.URL = cardIllustration(event.Slug)
 	}
 	if status != "" {
 		classes = append(classes, "has-status")
@@ -105,15 +114,27 @@ func (p eventPresenter) Card(event domain.Event, mode eventCardLocationMode) Eve
 	return EventCardView{
 		Classes:      strings.Join(classes, " "),
 		Slug:         event.Slug,
-		Title:        publicEventTitle(event, p.venueNames),
+		Title:        title,
 		TimeLabel:    event.Start.In(p.loc).Format("15:04"),
 		DateTimeAttr: event.Start.In(p.loc).Format("2006-01-02T15:04:05-07:00"),
 		StatusLabel:  status,
 		Genre:        strings.TrimSpace(event.Genre),
 		OriginLabel:  originLabel(event.Origin),
 		Image:        image,
+		FitPoster:    hasPoster && event.ImageWidth > 0 && event.ImageWidth <= event.ImageHeight,
 		Location:     p.Location(event, mode),
 	}
+}
+
+// Keep the same illustration when a show moves between the board and a venue page.
+func cardIllustration(slug string) string {
+	index := crc32.ChecksumIEEE([]byte(slug)) % uint32(len(cardArt))
+	return "/static/cards/" + cardArt[index] + ".svg"
+}
+
+var cardArt = [...]string{
+	"cassette", "headphones", "turntable", "mixer",
+	"keyboard", "speakers", "vinyl", "mirrorball",
 }
 
 func (p eventPresenter) Cards(events []domain.Event, mode eventCardLocationMode) []EventCardView {
@@ -184,10 +205,6 @@ func (p eventPresenter) Location(event domain.Event, mode eventCardLocationMode)
 		location.Area = strings.TrimSpace(p.venueAreas[event.VenueSlug])
 	}
 	return location
-}
-
-func (l EventLocationView) HasSummary() bool {
-	return l.Room != "" || l.Venue != "" || l.Area != ""
 }
 
 func (l EventLocationView) HasPrimary() bool {

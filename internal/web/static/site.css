@@ -565,6 +565,12 @@ a:focus-visible {
   grid-template-rows: 8.5rem auto;
 }
 
+.event-board .event-card,
+.venue-timeline .event-card {
+  align-self: stretch;
+  grid-template-rows: 10.5rem auto;
+}
+
 .event-card-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -574,13 +580,40 @@ a:focus-visible {
   padding: 0.85rem;
 }
 
+.event-card-summary {
+  grid-template-rows: auto 1fr auto;
+  min-height: 11.75rem;
+  gap: 0.4rem;
+  padding-block: 0.75rem;
+}
+
+.event-card-extra {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.6rem;
+  min-width: 0;
+}
+
+.event-card-extra .event-genre {
+  font-weight: 400;
+}
+
+.event-card-summary .event-location {
+  align-content: start;
+  line-height: 1.25;
+  min-height: calc(2lh + 0.1rem);
+}
+
 .event-card-media {
-  display: block;
+  display: grid;
+  grid-template: 100% / 100%;
+  overflow: hidden;
   min-width: 0;
   min-height: 0;
   background: var(--surface-soft);
 }
 
+.event-card-backdrop,
 .event-card-image {
   display: block;
   width: 100%;
@@ -590,10 +623,33 @@ a:focus-visible {
   background: var(--surface-soft);
 }
 
+.event-card-media > * {
+  grid-area: 1 / 1;
+}
+
+.event-card-media .origin-badge {
+  z-index: 2;
+  align-self: start;
+  margin: 0.5rem;
+}
+
+.event-card-backdrop {
+  filter: blur(12px) brightness(0.75);
+  transform: scale(1.2);
+}
+
+.event-card-backdrop + .event-card-image {
+  z-index: 1;
+  object-fit: contain;
+  object-position: center;
+  background: transparent;
+}
+
 .event-card-topline {
   display: flex;
   flex-wrap: wrap;
-  align-items: start;
+  align-items: center;
+  min-height: 1.45rem;
   justify-content: space-between;
   gap: 0.75rem;
 }
@@ -706,6 +762,14 @@ a:focus-visible {
   line-height: 1.15;
 }
 
+.event-card-summary .event-title {
+  display: -webkit-box;
+  align-self: start;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .event-location,
 .event-venue {
   display: grid;
@@ -753,13 +817,16 @@ a:focus-visible {
   font-size: 0.9rem;
 }
 
-@container (max-width: 18rem) {
-  .event-location-area {
-    display: none;
+@container (max-width: 19rem) {
+  .event-card-summary .event-title {
+    font-size: 1rem;
+    line-height: 1.1;
+    -webkit-line-clamp: 4;
   }
 }
 
 @container (max-width: 15rem) {
+  .event-location-area,
   .event-location.has-venue .event-location-room,
   .event-location.has-venue .event-location-separator {
     display: none;

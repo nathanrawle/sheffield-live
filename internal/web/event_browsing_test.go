@@ -2,6 +2,7 @@ package web
 
 import (
 	"html"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,35 @@ import (
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/store"
 )
+
+func TestCardIllustrationsAreServedByTheEmbeddedSite(t *testing.T) {
+	server := mustClockedServer(t, store.NewStore(nil, nil))
+	for _, name := range cardArt {
+		t.Run(name, func(t *testing.T) {
+			rr := requestPath(t, server, http.MethodGet, "/static/cards/"+name+".svg", nil)
+			if rr.Code != http.StatusOK || !strings.HasPrefix(rr.Header().Get("Content-Type"), "image/svg+xml") {
+				t.Fatalf("illustration returned %d, %s", rr.Code, rr.Header().Get("Content-Type"))
+			}
+			assertContains(t, rr.Body.String(), "<svg")
+		})
+	}
+}
+
+func TestEventCardFitsSquareAndPortraitPosters(t *testing.T) {
+	venue := domain.Venue{Slug: "croft", Name: "The Croft"}
+	event := domain.Event{
+		Slug: "show", Name: "Show", VenueSlug: venue.Slug, Start: fixtureLocalTime(2027, time.January, 3, 22, 0),
+		ImageURL: "/media/show.jpg", ImageAlt: "Show poster", ImageWidth: 500,
+	}
+	for _, height := range []int{500, 625} {
+		event.ImageHeight = height
+		server := mustClockedServer(t, store.NewStore([]domain.Venue{venue}, []domain.Event{event}))
+		card := renderPath(t, server, "/events?window=all")
+		assertContains(t, card, `class="event-card-backdrop" src="/media/show.jpg" alt="" loading="lazy"`)
+		assertContains(t, card, `class="event-card-image" src="/media/show.jpg" alt="Show poster"`)
+		assertNotContains(t, renderPath(t, server, "/events/show"), "event-card-backdrop")
+	}
+}
 
 func TestEventDetailShowsStatusAndPracticalInformationBeforeDescription(t *testing.T) {
 	venue := domain.Venue{Slug: "o2-academy-2", Name: "O2 Academy 2"}
@@ -39,9 +69,16 @@ func TestEventDetailShowsStatusAndPracticalInformationBeforeDescription(t *testi
 
 func TestPreviouslyImportedVenueLogoDoesNotReplaceArtwork(t *testing.T) {
 	const logo = "http://static1.squarespace.com/static/sidney/S%26M+Vector+Logo-03.png?format=1500w"
-	event := domain.Event{Slug: "rust", VenueSlug: "sidney-and-matilda", Name: "Rust", ImageSourceURL: logo, ImageURL: "/media/logo.png"}
+	event := domain.Event{
+		Slug: "rust", VenueSlug: "sidney-and-matilda", Name: "Rust",
+		ImageSourceURL: logo, ImageURL: "/media/logo.png", ImageWidth: 1080, ImageHeight: 1080,
+	}
 	if image := eventImageView(event); image.URL != "" {
 		t.Fatalf("card image = %q, want no logo", image.URL)
+	}
+	card := newEventPresenter(nil, nil, time.UTC).Card(event, eventCardLocationFull)
+	if card.Image.URL != cardIllustration(event.Slug) || card.Image.Alt != "" || card.FitPoster {
+		t.Fatalf("expected decorative artwork for a suppressed venue logo, got %+v", card.Image)
 	}
 	images := eventDetailImageViews(event, []store.EventImage{
 		{ImageURL: "/media/copied-logo.png", ImageSourceURL: logo},

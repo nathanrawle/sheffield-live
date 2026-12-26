@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <pattern id="stripe" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path stroke="#ae3b58" stroke-width="6" d="M2 0v18"/>
+    </pattern>
+    <g id="reel">
+      <circle r="29" fill="#fff1c9"/>
+      <circle r="20" fill="#282142" stroke="#282142" stroke-width="9" stroke-dasharray="10 11"/>
+    </g>
+  </defs>
+  <path fill="#ed6b71" d="M0 0h640v272H0z"/>
+  <path fill="url(#stripe)" d="M0 0h640L208 272H0z"/>
+  <g transform="translate(320 136) rotate(-11)">
+    <rect x="-222" y="-138" width="444" height="285" rx="20" fill="#272442"/>
+    <rect x="-204" y="-122" width="408" height="185" rx="12" fill="#fff1c9"/>
+    <path stroke="#403052" stroke-width="4" d="M-181-99h362M-181-79h362"/>
+    <path fill="#e55b42" d="M-204-50h408v34h-408z"/>
+    <path fill="#f6a342" d="M-204-16h408v34h-408z"/>
+    <rect x="-162" y="-57" width="324" height="98" rx="48" fill="#16172b" stroke="#fff1c9" stroke-width="6"/>
+    <use href="#reel" x="-110" y="-8"/><use href="#reel" x="110" y="-8"/>
+    <rect x="-58" y="-26" width="116" height="36" fill="#e59083" rx="6"/>
+    <path fill="#272442" d="M-58-26h30q12 18 0 36h-30zM58-26H15Q3-8 15 10h43z"/>
+    <path fill="#503d65" d="M-174 143l18-60h312l18 60z"/>
+    <circle cx="-115" cy="121" r="12" fill="#141527"/>
+    <circle cx="115" cy="121" r="12" fill="#141527"/>
+  </g>
+</svg>

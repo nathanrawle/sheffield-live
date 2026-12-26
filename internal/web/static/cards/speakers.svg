@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <pattern id="mesh" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path fill="#15625d" d="M0 0h10v10H0z"/>
+      <circle cx="3" cy="3" r="2.1" fill="#092a32"/>
+    </pattern>
+    <g id="cone">
+      <circle r="110" fill="#092a32" stroke="#abe8bb" stroke-width="5"/>
+      <circle r="94" fill="#249582" stroke="#26736a" stroke-width="5"/>
+      <path d="M-94 0a94 94 0 0 0 188 0z" fill="#176456"/>
+      <circle r="73" fill="none" stroke="#092a32" stroke-width="8"/>
+      <circle r="45" fill="#f59a5a" stroke="#092a32" stroke-width="7"/>
+      <path d="M-28-4a29 29 0 0 1 25-25" fill="none" stroke="#ffe5ab" stroke-linecap="round" stroke-width="7"/>
+    </g>
+  </defs>
+  <path fill="#8ee2b3" d="M0 0h640v272H0z"/>
+  <g transform="rotate(-9 320 136)">
+    <rect x="35" y="-52" width="570" height="394" rx="22" fill="url(#mesh)" stroke="#092a32" stroke-width="13"/>
+    <use href="#cone" transform="translate(200 158) scale(1.23)"/>
+    <use href="#cone" transform="translate(469 73) scale(.91)"/>
+    <use href="#cone" transform="translate(469 274) scale(.68)"/>
+    <path fill="#ffbd72" d="M83 8h92v12H83zM558 202h16v66h-16z"/>
+  </g>
+</svg>

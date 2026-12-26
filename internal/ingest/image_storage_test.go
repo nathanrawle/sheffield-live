@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"os"
@@ -104,6 +105,27 @@ func TestLocalImageStorageNormalizesURLPrefix(t *testing.T) {
 				t.Fatalf("url prefix = %q, want %q", storage.urlPrefix, tc.want)
 			}
 		})
+	}
+}
+
+func TestLocalImageStorageAcceptsSkiddleJPEG(t *testing.T) {
+	var body bytes.Buffer
+	if err := jpeg.Encode(&body, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	storage, err := NewLocalImageStorage(t.TempDir(), "/media")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "https://example.test/skiddle.jpg"
+	result := FetchResult{StatusCode: http.StatusOK, ContentType: "image/jpg", Body: body.Bytes()}
+	asset, err := storage.StoreImage(t.Context(), url, result)
+	if err != nil || asset.ContentType != "image/jpeg" || !strings.HasSuffix(asset.PublicURL, ".jpg") || asset.Width != 3 || asset.Height != 2 {
+		t.Fatalf("JPEG asset = %+v, err = %v", asset, err)
+	}
+	result.Body = []byte("not an image")
+	if _, err := storage.StoreImage(t.Context(), url, result); err == nil {
+		t.Fatal("accepted invalid JPEG data")
 	}
 }
 

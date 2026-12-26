@@ -1,20 +1,23 @@
 <a class="{{.Classes}}" href="/events/{{.Slug}}">
-  {{if .Image.URL}}
-  <span class="event-card-media"><img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}" style="{{.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-  {{end}}
-  <span class="event-card-main">
+  <span class="event-card-media">
+    {{if .FitPoster}}<img class="event-card-backdrop" src="{{.Image.URL}}" alt="" loading="lazy" decoding="async">{{end}}
+    <img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}"{{with .Image.FocusStyle}} style="{{.}}"{{end}} loading="lazy" decoding="async">
+    {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
+  </span>
+  <span class="event-card-main event-card-summary">
     <span class="event-card-topline">
       <time class="event-time" datetime="{{.DateTimeAttr}}">{{.TimeLabel}}</time>
       {{with .StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
     </span>
     <span class="event-title">{{.Title}}</span>
-    {{if .Location.HasSummary}}
     <span class="{{.Location.Classes}}">
       {{if .Location.HasPrimary}}<span class="event-location-primary">{{with .Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and .Location.Venue .Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with .Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-      {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
+      {{if or .Location.Area .Genre}}
+      <span class="event-card-extra">
+        {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
+        {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
+      </span>
+      {{end}}
     </span>
-    {{end}}
-    {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
-    {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
   </span>
 </a>

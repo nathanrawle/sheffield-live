@@ -367,6 +367,7 @@ func TestReviewStageCrookesClubAuthoritativeSourceAndRoomEvidence(t *testing.T) 
 
 const crookesClubTicketFixture = `<script type="application/ld+json">{
  "@type":"MusicEvent","name":"The Dizzy Club","url":"https://wegottickets.com/f/19865",
+ "image":"https://static.wegottickets.com/images/events/69f0afb2ca5f6_event.jpeg",
  "startDate":"2026-12-30T20:00:00+00:00",
  "location":{"@type":"Place","name":"Sheffield Crookes Social Club","address":"Mulehouse Rd Sheffield S10 1TD"}
 }</script><p>Door time: 7:00pm, start time: 8:00pm</p>`
@@ -431,6 +432,9 @@ func TestCrookesClubOfficialEventTicketsLiveAndReplay(t *testing.T) {
 		t.Fatalf("ticket did not stage under the club's owned venue: %+v", clusters)
 	}
 	c := live.Calendars[3].Candidates[0]
+	if c.ImageSourceURL != "https://static.wegottickets.com/images/events/69f0afb2ca5f6_event.jpeg" || c.ImageAlt != c.Summary {
+		t.Fatalf("missing ticket artwork: %+v", c)
+	}
 	if c.StartAt != "2026-12-30T20:00:00Z" || c.Location != crookesClubVenueName || c.LocationRaw != "Crookes Club, Mulehouse Rd Sheffield S10 1TD" || c.URL != ticket || c.RoomText != "" {
 		t.Fatalf("ticket: %+v", c)
 	}
@@ -441,6 +445,9 @@ func TestCrookesClubOfficialEventTicketsLiveAndReplay(t *testing.T) {
 	got, err := ReplayImportRun(context.Background(), replay, 1, ReplayOptions{Limit: 20})
 	if err != nil || got.Totals != live.Totals || got.Calendars[3].Candidates[0].StartAt != c.StartAt {
 		t.Fatalf("replay: %+v err %v", got.Totals, err)
+	}
+	if got.Calendars[3].Candidates[0].ImageSourceURL != c.ImageSourceURL {
+		t.Fatal("replay lost the ticket artwork")
 	}
 	t.Run("filtered listings with a discovery index", func(t *testing.T) {
 		provider := fetcher.results[ticket]

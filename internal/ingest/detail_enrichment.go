@@ -19,6 +19,7 @@ type eventDetailDescription struct {
 	EndAt                    string
 	Description              string
 	ImageSourceURL           string
+	SidneyTicketURL          string
 	ImageAlt                 string
 	ImageWidth               int
 	ImageHeight              int
@@ -137,6 +138,20 @@ func replayDetailDescriptionsForSource(decoded []decodedReplaySnapshot, cfg sour
 			continue
 		}
 		result.Descriptions = append(result.Descriptions, detail)
+	}
+	if cfg.Key == DefaultSource {
+		tickets, err := replaySourcePageSnapshotsByLookupKey(decoded, pageSnapshotID, sidneyTicketSource)
+		if err != nil {
+			return liveDetailDescriptionResult{}, err
+		}
+		applySidneyPosters(&result, func(detail eventDetailDescription) string {
+			ticket, ok := tickets[detail.SidneyTicketURL]
+			meta := ticket.envelope.Metadata
+			if !ok || meta.URL != detail.SidneyTicketURL || ticket.envelope.Truncated || !statusIsOK(meta.StatusCode) {
+				return ""
+			}
+			return sidneyTicketPoster(firstNonEmpty(meta.FinalURL, meta.URL), ticket.body, detail)
+		})
 	}
 	return result, nil
 }
@@ -323,7 +338,9 @@ func parseDetailDescriptionForSource(cfg sourceConfig, pageURL string, body []by
 	case HallamshireHotelSource:
 		return ParseHallamshireHotelDetailPage(pageURL, body)
 	case DefaultSource:
-		return ParseSidneyAndMatildaDetailPage(pageURL, body)
+		detail := ParseSidneyAndMatildaDetailPage(pageURL, body)
+		detail.SidneyTicketURL = sidneyTicketLink(detail, body)
+		return detail
 	case YellowArchSource:
 		return ParseYellowArchDetailPage(pageURL, body)
 	default:

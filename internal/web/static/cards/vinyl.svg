@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <g id="record">
+      <circle r="171" fill="currentColor" stroke="#252051" stroke-width="5"/>
+      <g stroke="#252051" stroke-width="2" fill="none">
+        <circle r="158"/><circle r="150"/><circle r="142"/><circle r="134"/>
+        <circle r="116"/><circle r="108"/><circle r="100"/><circle r="92"/><circle r="84"/>
+      </g>
+      <circle r="65" fill="#252051"/>
+      <circle r="9" fill="#fff2c4"/>
+      <path d="M-42-15A45 45 0 0 1 42-15M-42 15a45 45 0 0 0 84 0" stroke="#fff2c4" stroke-width="5" fill="none"/>
+    </g>
+    <path id="spark" d="M0-33Q2-2 31 0 2 2 0 33-2 2-31 0-2-2 0-33" fill="#fff2c4"/>
+  </defs>
+  <path fill="#252051" d="M0 0h640v272H0z"/>
+  <g transform="rotate(-24 320 136)">
+    <use href="#record" x="84" y="136" color="#a698f5"/>
+    <use href="#record" x="224" y="136" color="#f75f59"/>
+    <use href="#record" x="364" y="136" color="#f9b84d"/>
+    <use href="#record" x="504" y="136" color="#e994c6"/>
+  </g>
+  <use href="#spark" x="110" y="57"/>
+  <use href="#spark" transform="translate(162 34) scale(.5)"/>
+  <use href="#spark" x="562" y="216"/>
+</svg>

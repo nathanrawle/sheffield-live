@@ -246,8 +246,8 @@ func imageContentTypeAndExt(header string, body []byte) (string, string, error) 
 		contentType = strings.ToLower(http.DetectContentType(body))
 	}
 	switch contentType {
-	case "image/jpeg":
-		return contentType, ".jpg", nil
+	case "image/jpeg", "image/jpg":
+		return "image/jpeg", ".jpg", nil
 	case "image/png":
 		return contentType, ".png", nil
 	case "image/gif":

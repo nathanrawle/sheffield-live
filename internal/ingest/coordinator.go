@@ -216,6 +216,9 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 
 		if usableICSParsed {
 			detailResult := liveDetailDescriptionsForCandidates(ctx, st, fetcher, runID, cfg, detailLinksForSource(cfg, pageURL, pageResult.Body, detailCandidates, opts.Limit))
+			if cfg.Key == DefaultSource {
+				addSidneyTicketPosters(ctx, st, fetcher, runID, detailCandidates, &detailResult)
+			}
 			report.Totals.Snapshots += detailResult.Snapshots
 			for i := range report.Calendars {
 				report.Calendars[i].Candidates = mergeDetailDescriptions(report.Calendars[i].Candidates, detailResult.Descriptions)
