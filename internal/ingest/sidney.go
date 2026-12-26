@@ -17,14 +17,18 @@ var (
 	spacePattern              = regexp.MustCompile(`\s+`)
 )
 
-func sidneyEventImage(imageURL string) string {
+// IsSidneyVenueLogo also recognises logo files copied before ingest filtered them.
+func IsSidneyVenueLogo(imageURL string) bool {
 	parsed, err := url.Parse(imageURL)
 	if err != nil {
-		return ""
+		return false
 	}
-	// Squarespace supplies the venue logo in both Open Graph and Event metadata.
 	filename := strings.ReplaceAll(strings.ToLower(path.Base(parsed.Path)), "+", " ")
-	if strings.HasPrefix(filename, "s&m vector logo") {
+	return strings.HasPrefix(filename, "s&m vector logo")
+}
+
+func sidneyEventImage(imageURL string) string {
+	if IsSidneyVenueLogo(imageURL) {
 		return ""
 	}
 	return imageURL

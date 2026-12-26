@@ -14,28 +14,7 @@
       </div>
       <div class="event-list">
         {{range .Events}}
-        <a class="{{.Classes}}" href="/events/{{.Slug}}">
-          {{if .Image.URL}}
-          <span class="event-card-media"><img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}" style="{{.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-          {{else}}
-          <span class="event-card-media event-card-placeholder" aria-hidden="true"></span>
-          {{end}}
-          <span class="event-card-main">
-            <span class="event-card-topline">
-              <time class="event-time" datetime="{{.DateTimeAttr}}">{{.TimeLabel}}</time>
-              {{with .StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
-            </span>
-            <span class="event-title">{{.Title}}</span>
-            {{if .Location.HasSummary}}
-            <span class="{{.Location.Classes}}">
-              {{if .Location.HasPrimary}}<span class="event-location-primary">{{with .Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and .Location.Venue .Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with .Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-              {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
-            </span>
-            {{end}}
-            {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
-            {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
-          </span>
-        </a>
+        {{template "event_card.html" .}}
         {{end}}
       </div>
     </section>
@@ -51,28 +30,7 @@
       </div>
       <div class="event-list">
         {{range .Events}}
-        <a class="{{.Classes}}" href="/events/{{.Slug}}">
-          {{if .Image.URL}}
-          <span class="event-card-media"><img class="event-card-image" src="{{.Image.URL}}" alt="{{.Image.Alt}}" style="{{.Image.FocusStyle}}" loading="lazy" decoding="async"></span>
-          {{else}}
-          <span class="event-card-media event-card-placeholder" aria-hidden="true"></span>
-          {{end}}
-          <span class="event-card-main">
-            <span class="event-card-topline">
-              <time class="event-time" datetime="{{.DateTimeAttr}}">{{.TimeLabel}}</time>
-              {{with .StatusLabel}}<span class="event-status">{{.}}</span>{{end}}
-            </span>
-            <span class="event-title">{{.Title}}</span>
-            {{if .Location.HasSummary}}
-            <span class="{{.Location.Classes}}">
-              {{if .Location.HasPrimary}}<span class="event-location-primary">{{with .Location.Venue}}<span class="event-location-venue">{{.}}</span>{{end}}{{if and .Location.Venue .Location.Room}}<span class="event-location-separator">:</span>{{end}}{{with .Location.Room}}<span class="event-location-room">{{.}}</span>{{end}}</span>{{end}}
-              {{with .Location.Area}}<span class="event-location-area">{{.}}</span>{{end}}
-            </span>
-            {{end}}
-            {{with .Genre}}<span class="event-genre">{{.}}</span>{{end}}
-            {{with .OriginLabel}}<span class="origin-badge">{{.}}</span>{{end}}
-          </span>
-        </a>
+        {{template "event_card.html" .}}
         {{end}}
       </div>
     </section>

@@ -392,7 +392,7 @@ func NewServer(deps ServerDeps) (*Server, error) {
 	}
 	pages := make(map[string]*template.Template, len(pageFiles))
 	for _, file := range pageFiles {
-		t, err := template.New(filepath.Base(file)).Funcs(funcs).ParseFS(templateFS, file)
+		t, err := template.New(filepath.Base(file)).Funcs(funcs).ParseFS(templateFS, file, "templates/event_card.html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", file, err)
 		}
@@ -510,11 +510,8 @@ func publicEventCardMeta(event domain.Event, venueNames map[string]string) strin
 	if venueName := publicEventVenueName(event, venueNames); venueName != "" {
 		parts = append(parts, venueName)
 	}
-	if genre := normalizePublicText(event.Genre); genre != "" {
-		parts = append(parts, genre)
-	}
-	if status := publicEventStatus(event.Status); status != "" {
-		parts = append(parts, status)
+	if meta := publicEventDetailMeta(event); meta != "" {
+		parts = append(parts, meta)
 	}
 	return strings.Join(parts, " · ")
 }

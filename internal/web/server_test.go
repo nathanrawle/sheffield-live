@@ -6735,7 +6735,7 @@ func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 	}
 }
 
-func TestEventCardsRenderMissingImagePlaceholder(t *testing.T) {
+func TestEventCardsCollapseMissingImage(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{{
 			Slug:          "leadmill",
@@ -6761,11 +6761,12 @@ func TestEventCardsRenderMissingImagePlaceholder(t *testing.T) {
 		}},
 	))
 
-	body := renderPath(t, server, "/events?window=today")
-
-	assertContains(t, body, `class="event-card missing-image"`)
-	assertContains(t, body, `<span class="event-card-media event-card-placeholder" aria-hidden="true"></span>`)
-	assertNotContains(t, body, "No image")
+	for _, path := range []string{"/", "/events?window=today", "/venues/leadmill"} {
+		body := renderPath(t, server, path)
+		assertContains(t, body, "missing-image")
+		assertNotContains(t, body, "event-card-media")
+		assertNotContains(t, body, "No image")
+	}
 }
 
 func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {

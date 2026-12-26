@@ -53,7 +53,9 @@ type EventDetailView struct {
 	SourceCheckedLabel string
 	WhenDateLabel      string
 	WhenTimeLabel      string
-	Meta               string
+	Genre              string
+	StatusLabel        string
+	Unconfirmed        bool
 	Location           EventLocationView
 }
 
@@ -156,7 +158,9 @@ func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceIma
 		SourceCheckedLabel: sourceCheckedLabel(event, p.loc),
 		WhenDateLabel:      event.Start.In(p.loc).Format("Monday, 2 January 2006"),
 		WhenTimeLabel:      eventTimeLabel(event, p.loc),
-		Meta:               publicEventDetailMeta(event),
+		Genre:              normalizePublicText(event.Genre),
+		StatusLabel:        eventStatusLabel(event),
+		Unconfirmed:        event.PublicationState == domain.PublicationStateProvisional,
 		Location: EventLocationView{
 			Room:     eventRoomText(event),
 			Venue:    strings.TrimSpace(venue.Name),
@@ -205,7 +209,7 @@ func (l EventLocationView) Classes() string {
 }
 
 func eventImageView(event domain.Event) EventImageView {
-	if strings.TrimSpace(event.ImageURL) == "" {
+	if strings.TrimSpace(event.ImageURL) == "" || ingest.IsSidneyVenueLogo(event.ImageSourceURL) {
 		return EventImageView{}
 	}
 	return EventImageView{
@@ -246,7 +250,7 @@ func eventDetailImageViews(event domain.Event, sourceImages []seedstore.EventIma
 	})
 	for _, sourceImage := range sorted {
 		url := strings.TrimSpace(sourceImage.ImageURL)
-		if url == "" {
+		if url == "" || ingest.IsSidneyVenueLogo(sourceImage.ImageSourceURL) {
 			continue
 		}
 		if _, ok := seen[url]; ok {
