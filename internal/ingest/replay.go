@@ -212,7 +212,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 			if err != nil {
 				return Report{}, fmt.Errorf("import run %d parse linked page %q: %w", importRunID, link, err)
 			}
-			calendar.Candidates = attachExistingCandidateImages(ctx, st, parse.Candidates)
+			calendar.Candidates = attachExistingCandidateImages(ctx, st, mergeDetailDescriptions(parse.Candidates, detailResult.Descriptions))
 			calendar.Skips = parse.Skips
 			calendar.Errors = append(calendar.Errors, parse.Errors...)
 			report.Calendars = append(report.Calendars, calendar)

@@ -339,3 +339,28 @@ func readFixture(t *testing.T, name string) []byte {
 	}
 	return raw
 }
+
+func TestSidneyEventArtworkSkipsVenueLogo(t *testing.T) {
+	const logo = "http://static1.squarespace.com/static/S%26M+Vector+Logo-03.png?format=1500w"
+	const poster = "https://images.squarespace-cdn.com/show.png"
+	for _, tc := range []struct{ meta, event, want string }{
+		{logo, logo, ""},
+		{logo, poster, poster},
+		{poster, logo, poster},
+		{poster, poster, poster},
+	} {
+		raw := []byte(`<meta property="og:image" content="` + tc.meta + `">
+		<script type="application/ld+json">{"@context":"https://schema.org","@type":"Event",
+		"name":"Rust","description":"Live music at Sidney and Matilda.","image":["` + tc.event + `"]}</script>`)
+		got := ParseSidneyAndMatildaDetailPage("https://www.sidneyandmatilda.com/events/rust", raw)
+		if got.ImageSourceURL != tc.want || got.Description != "Live music at Sidney and Matilda." {
+			t.Errorf("meta %q, event %q: got %+v, want artwork %q", tc.meta, tc.event, got, tc.want)
+		}
+	}
+	raw := []byte(`<meta property="og:image" content="` + logo + `">
+	<script type="application/ld+json">{"@context":"https://schema.org","@type":"Event",
+	"name":"Rust","image":["` + poster + `"]}</script>`)
+	if got := ParseSidneyAndMatildaDetailPage("https://www.sidneyandmatilda.com/events/rust", raw); got.ImageSourceURL != poster {
+		t.Errorf("event artwork without a description = %q, want %q", got.ImageSourceURL, poster)
+	}
+}

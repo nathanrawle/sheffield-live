@@ -48,7 +48,7 @@ var (
 
 func sourceSupportsDetailDescriptionEnrichment(cfg sourceConfig) bool {
 	switch cfg.Key {
-	case CafeNo9Source, DefaultSource, HallamshireHotelSource, YellowArchSource:
+	case CafeNo9Source, DefaultSource, HagglersCornerSource, HallamshireHotelSource, YellowArchSource:
 		return true
 	default:
 		return false
@@ -83,6 +83,10 @@ func liveDetailDescriptionsForCandidates(ctx context.Context, st Store, fetcher 
 		}
 		fetchResult, err := fetcher.Fetch(ctx, link)
 		if err != nil {
+			continue
+		}
+		// A redirect to another show or the venue calendar is not artwork for this event.
+		if cfg.Key == HagglersCornerSource && detailURLKey(firstNonEmpty(fetchResult.FinalURL, link)) != key {
 			continue
 		}
 		if _, err := createSnapshot(ctx, st, runID, sourceID, fetchResult); err != nil {
@@ -141,6 +145,11 @@ func detailLinksForSource(cfg sourceConfig, pageURL string, body []byte, candida
 	switch cfg.Key {
 	case CafeNo9Source, YellowArchSource:
 		return detailLinksFromCandidateURLs(candidates, limit)
+	case HagglersCornerSource:
+		if pageURL == hagglersCornerFeed {
+			return detailLinksFromCandidateURLs(candidates, limit)
+		}
+		return nil
 	case HallamshireHotelSource:
 		return hallamshireHotelDetailLinksFromCandidateURLs(candidates, limit)
 	case DefaultSource:
@@ -309,6 +318,8 @@ func parseDetailDescriptionForSource(cfg sourceConfig, pageURL string, body []by
 	switch cfg.Key {
 	case CafeNo9Source:
 		return ParseCafeNo9DetailPage(pageURL, body)
+	case HagglersCornerSource:
+		return hagglersCornerArtwork(pageURL, body)
 	case HallamshireHotelSource:
 		return ParseHallamshireHotelDetailPage(pageURL, body)
 	case DefaultSource:
@@ -575,7 +586,10 @@ func ParseSidneyAndMatildaDetailPage(pageURL string, raw []byte) eventDetailDesc
 	detail := eventDetailDescription{
 		URL:            strings.TrimSpace(pageURL),
 		Summary:        firstHTMLHeadingText(raw),
-		ImageSourceURL: firstDocumentImageURL(pageURL, raw),
+		ImageSourceURL: sidneyEventImage(firstDocumentImageURL(pageURL, raw)),
+	}
+	if detail.ImageSourceURL == "" {
+		detail.ImageSourceURL = sidneyEventImage(firstJSONLDImageURL(pageURL, raw))
 	}
 	if canonicalURL := firstCanonicalLink(pageURL, raw); canonicalURL != "" {
 		detail.URLAliases = appendDetailURLAliases(detail.URLAliases, canonicalURL)
@@ -584,7 +598,7 @@ func ParseSidneyAndMatildaDetailPage(pageURL string, raw []byte) eventDetailDesc
 		structured.URL = firstNonEmpty(detail.URL, structured.URL)
 		structured.URLAliases = appendDetailURLAliases(detail.URLAliases, structured.URLAliases...)
 		structured.Summary = firstNonEmpty(structured.Summary, detail.Summary)
-		structured.ImageSourceURL = firstNonEmpty(structured.ImageSourceURL, detail.ImageSourceURL)
+		structured.ImageSourceURL = firstNonEmpty(sidneyEventImage(structured.ImageSourceURL), detail.ImageSourceURL)
 		return structured
 	}
 	lines := htmlLines(raw)

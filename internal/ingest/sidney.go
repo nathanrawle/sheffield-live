@@ -3,6 +3,7 @@ package ingest
 import (
 	"html"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -15,6 +16,19 @@ var (
 	tagPattern                = regexp.MustCompile(`(?is)<[^>]+>`)
 	spacePattern              = regexp.MustCompile(`\s+`)
 )
+
+func sidneyEventImage(imageURL string) string {
+	parsed, err := url.Parse(imageURL)
+	if err != nil {
+		return ""
+	}
+	// Squarespace supplies the venue logo in both Open Graph and Event metadata.
+	filename := strings.ReplaceAll(strings.ToLower(path.Base(parsed.Path)), "+", " ")
+	if strings.HasPrefix(filename, "s&m vector logo") {
+		return ""
+	}
+	return imageURL
+}
 
 func ExtractSidneyAndMatildaICSLinks(baseURL string, body []byte, limit int) ([]string, error) {
 	if limit <= 0 {
