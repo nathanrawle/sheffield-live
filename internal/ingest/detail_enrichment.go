@@ -19,6 +19,7 @@ type eventDetailDescription struct {
 	EndAt                    string
 	Description              string
 	ImageSourceURL           string
+	SidneyTicketURL          string
 	ImageAlt                 string
 	ImageWidth               int
 	ImageHeight              int
@@ -113,6 +114,14 @@ func replayDetailDescriptionsForSource(decoded []decodedReplaySnapshot, cfg sour
 
 	sourceName := sourceDetailPageSourceName(cfg)
 	result := liveDetailDescriptionResult{Descriptions: make([]eventDetailDescription, 0)}
+	var tickets map[string]decodedReplaySnapshot
+	if cfg.Key == DefaultSource {
+		var err error
+		tickets, err = replaySourcePageSnapshotsByLookupKey(decoded, pageSnapshotID, sidneyTicketSource)
+		if err != nil {
+			return liveDetailDescriptionResult{}, err
+		}
+	}
 	seen := make(map[string]int64)
 	for _, snapshot := range decoded {
 		if snapshot.snapshot.ID == pageSnapshotID || strings.TrimSpace(snapshot.snapshot.SourceName) != sourceName {
@@ -132,6 +141,14 @@ func replayDetailDescriptionsForSource(decoded []decodedReplaySnapshot, cfg sour
 			continue
 		}
 		detail := parseDetailDescriptionForSource(cfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body)
+		if ticket, ok := tickets[detail.SidneyTicketURL]; ok && ticket.envelope.Metadata.URL == detail.SidneyTicketURL {
+			delete(tickets, detail.SidneyTicketURL)
+			result.Snapshots++
+			meta := ticket.envelope.Metadata
+			if !ticket.envelope.Truncated && statusIsOK(meta.StatusCode) {
+				detail.ImageSourceURL = sidneyTicketPoster(firstNonEmpty(meta.FinalURL, meta.URL), ticket.body, detail)
+			}
+		}
 		detail.URLAliases = appendDetailURLAliases(detail.URLAliases, snapshot.envelope.Metadata.URL, snapshot.envelope.Metadata.FinalURL, detail.URL)
 		if !detailHasUsefulEnrichment(detail) {
 			continue
@@ -323,7 +340,9 @@ func parseDetailDescriptionForSource(cfg sourceConfig, pageURL string, body []by
 	case HallamshireHotelSource:
 		return ParseHallamshireHotelDetailPage(pageURL, body)
 	case DefaultSource:
-		return ParseSidneyAndMatildaDetailPage(pageURL, body)
+		detail := ParseSidneyAndMatildaDetailPage(pageURL, body)
+		detail.SidneyTicketURL = sidneyTicketLink(detail, body)
+		return detail
 	case YellowArchSource:
 		return ParseYellowArchDetailPage(pageURL, body)
 	default:
