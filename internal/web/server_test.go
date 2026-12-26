@@ -6738,12 +6738,14 @@ func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := renderPath(t, server, tc.path)
 			assertContains(t, body, tc.cardClass)
+			assertNotContains(t, body, "event-card-backdrop")
+			assertNotContains(t, body, "/static/cards/")
 			assertContains(t, body, `<img class="event-card-image" src="/media/events/poster.jpg" alt="Poster Show artwork" style="--image-focus-x: 35%; --image-focus-y: 65%;" loading="lazy" decoding="async">`)
 		})
 	}
 }
 
-func TestEventCardsCollapseMissingImage(t *testing.T) {
+func TestEventCardsUseDecorativeArtworkWhenNoPosterIsAvailable(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{{
 			Slug:          "leadmill",
@@ -6769,12 +6771,16 @@ func TestEventCardsCollapseMissingImage(t *testing.T) {
 		}},
 	))
 
+	illustration := cardIllustration("no-poster-show")
 	for _, path := range []string{"/", "/events?window=today", "/venues/leadmill"} {
 		body := renderPath(t, server, path)
-		assertContains(t, body, "missing-image")
-		assertNotContains(t, body, "event-card-media")
+		assertContains(t, body, `class="event-card-media"`)
+		assertContains(t, body, `has-illustration`)
+		assertNotContains(t, body, "event-card-backdrop")
+		assertContains(t, body, `<img class="event-card-image" src="`+illustration+`" alt="" loading="lazy" decoding="async">`)
 		assertNotContains(t, body, "No image")
 	}
+	assertNotContains(t, renderPath(t, server, "/events/no-poster-show"), "/static/cards/")
 }
 
 func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
@@ -6875,7 +6881,9 @@ func TestEventCardsPreserveExplicitTopLeftImageFocus(t *testing.T) {
 	))
 
 	body := renderPath(t, server, "/")
-	assertContains(t, body, `<img class="event-card-image" src="/media/events/top-left-poster.jpg" alt="Top Left Poster Show" style="--image-focus-x: 0%; --image-focus-y: 0%;" loading="lazy" decoding="async">`)
+	assertContains(t, body, `<img class="event-card-image" src="/media/events/top-left-poster.jpg" alt="" style="--image-focus-x: 0%; --image-focus-y: 0%;" loading="lazy" decoding="async">`)
+	detail := renderPath(t, server, "/events/top-left-poster-show")
+	assertContains(t, detail, `src="/media/events/top-left-poster.jpg" alt="Top Left Poster Show"`)
 }
 
 func TestEventDetailRendersHeroAndPortraitImages(t *testing.T) {

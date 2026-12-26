@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <g id="ear">
+      <path d="M0-72V0" stroke="#142a30" stroke-width="24"/>
+      <path d="M0-67V0" stroke="#eddbb5" stroke-width="10"/>
+      <rect x="-41" y="-30" width="69" height="117" rx="33" fill="#f0644a" stroke="#142a30" stroke-width="9"/>
+      <rect x="0" y="-44" width="42" height="145" rx="19" fill="#142a30"/>
+      <path d="M14-21v90" stroke="#31504c" stroke-width="6" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <path fill="#86ccb6" d="M0 0h640v272H0z"/>
+  <circle cx="330" cy="231" r="210" fill="#ffdb85"/>
+  <path d="M-15 130c88-126 161-25 80 38s7 132 126 90l27-11" stroke="#142a30" stroke-width="10" fill="none"/>
+  <g transform="rotate(-10 304 150)">
+    <path d="M158 120C186-56 462-56 490 120" fill="none" stroke="#142a30" stroke-width="34"/>
+    <path d="M160 108C198-55 456-55 488 108" fill="none" stroke="#f0644a" stroke-width="11"/>
+    <use href="#ear" transform="translate(170 172) rotate(-15)"/>
+    <use href="#ear" transform="translate(478 172) rotate(15) scale(-1 1)"/>
+  </g>
+  <path d="m530 66 45-30m-26 65 60-3m-46 45 40 20" fill="none" stroke="#142a30" stroke-width="11" stroke-linecap="round"/>
+</svg>

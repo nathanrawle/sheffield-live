@@ -74,6 +74,7 @@ Routes:
 - `GET /healthz` plain-text health check
 - `GET /readyz` plain-text readiness check backed by a cheap store probe
 - `GET /static/site.css` embedded stylesheet
+- `GET /static/cards/{name}.svg` embedded illustrations for event cards without artwork
 - `GET /media/{path}` copied event media when `MEDIA_ROOT` is configured
 
 The provisional venue queue lists provisional venue rows created from newly detected venue evidence during new-cluster staging, singleton auto-promotion, or manual review resolution. Detail pages show upcoming linked events. When venue writes are available, they also show editable venue fields and support two POST actions on the same route: save field edits in place or validate the venue and return to the queue. If venue writes are unavailable, provisional venue detail remains read-only and hides those controls.

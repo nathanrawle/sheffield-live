@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <radialGradient id="silver" cx=".37" cy=".32" r=".72">
+      <stop stop-color="#fff6da"/><stop offset=".45" stop-color="#b5d5ea"/>
+      <stop offset=".8" stop-color="#8c74d6"/><stop offset="1" stop-color="#534594"/>
+    </radialGradient>
+    <path id="glint" d="M0-44Q3-4 34 0 3 4 0 44-3 4-34 0-3-4 0-44" fill="#fff7db"/>
+    <g id="lines" fill="none" stroke="#34255d" stroke-width="4">
+      <ellipse rx="139" ry="132"/><ellipse rx="121" ry="132"/>
+      <ellipse rx="89" ry="132"/><ellipse rx="47" ry="132"/>
+      <path d="M0-132v264"/>
+    </g>
+  </defs>
+  <path fill="#271e49" d="M0 0h640v272H0z"/>
+  <path fill="#483479" d="m310 182 330-172v70zM310 165 0 45v79zM310 171 72 272h98zM310 177l330 82v-33z"/>
+  <g transform="translate(321 161) rotate(13)">
+    <circle r="132" fill="url(#silver)"/>
+    <path fill="#fff5d9" d="M-45-45H0V0h-47zM0 0h47v45H0zM-85 44h42v38h-29zM72-81l25 15 17 30-30-5z"/>
+    <path fill="#e483b6" d="M0-81h37l8 37H0zM-89 0h42l1 44h-37zM73 0h48l-8 37-31 6z"/>
+    <use href="#lines"/><use href="#lines" transform="rotate(90)"/>
+    <circle r="133" fill="none" stroke="#271e49" stroke-width="12"/>
+  </g>
+  <path d="M321 0v29" stroke="#b5d5ea" stroke-width="6"/>
+  <use href="#glint" x="242" y="97"/><use href="#glint" x="437" y="214"/>
+  <use href="#glint" transform="translate(505 79) scale(.77)"/>
+  <use href="#glint" transform="translate(102 199) scale(.62)"/>
+  <use href="#glint" transform="translate(163 37) scale(.45)"/>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 272">
+  <defs>
+    <pattern id="keys" width="280" height="170" patternUnits="userSpaceOnUse">
+      <path fill="#fff1d3" d="M0 0h280v170H0z"/>
+      <path stroke="#262045" stroke-width="4" d="M1 0v170M40 0v170M80 0v170M120 0v170M160 0v170M200 0v170M240 0v170"/>
+      <path stroke="#262045" stroke-width="24" d="M40 0v103M80 0v103M160 0v103M200 0v103M240 0v103"/>
+    </pattern>
+    <pattern id="knobs" width="51" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="22" cy="20" r="17" fill="#262045"/>
+      <path stroke="#ffde86" stroke-width="4" d="m22 20 9-13"/>
+    </pattern>
+  </defs>
+  <path fill="#8c77ce" d="M0 0h640v272H0z"/>
+  <g transform="translate(-32 152) rotate(-13)">
+    <path fill="#262045" d="M-10-99h728v285H-10z"/>
+    <path fill="#eb766b" d="M-10-90h728v76H-10z"/>
+    <path fill="#262045" d="M110-74h125v42H110z"/>
+    <path fill="#ffcf75" d="M121-64h20v22h-20zM151-64h20v22h-20zM181-64h42v22h-42z"/>
+    <path fill="url(#knobs)" d="M255-80h405v40H255z"/>
+    <path fill="url(#keys)" d="M0 0h713v170H0z"/>
+  </g>
+</svg>

@@ -98,7 +98,9 @@ Public venue/event pages and admin provisional venue pages display normalized mu
 
 When the backing store exposes secondary sources, the event page groups alternate genres and descriptions by source. A source without a public web page appears as a credit. This leaves the canonical event record unchanged.
 
-The board and venue timeline use the same event card. It reserves space for artwork only when an image is available. The event page repeats the card’s status and places the listing link, time and location before the description. Wide screens show portrait artwork beside these details. Narrow screens stack them above the image.
+The board and venue timeline use the same [event card](qa/event-cards.md). All cards reserve the same space for artwork. Landscape photos use the saved focus point. Square and portrait posters fit in full over a blurred copy. When a show lacks a usable poster, its slug selects a decorative illustration from the embedded assets. Illustrations never enter the event record or the detail gallery.
+
+The event page repeats the card’s status and places the listing link, time and location before the description. Wide screens show portrait artwork beside these details. Narrow screens stack them above the image.
 
 ## Data Lifecycle
 
