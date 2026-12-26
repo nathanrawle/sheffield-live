@@ -7346,7 +7346,7 @@ func TestEventDetailSeparatesOfficialListingAndCalendarLinks(t *testing.T) {
 
 	body := renderPath(t, server, "/events/leadmill-calendar")
 	assertContains(t, body, `class="primary-button" href="https://leadmill.co.uk/event/leadmill-calendar/">View official listing`)
-	assertContains(t, body, `class="icon-button" href="https://leadmill.co.uk/listings/?ical=1" aria-label="Open calendar item"`)
+	assertContains(t, body, `class="icon-button" href="/events/leadmill-calendar/calendar.ics" aria-label="Add to calendar"`)
 	assertNotContains(t, body, `class="primary-button" href="https://leadmill.co.uk/listings/?ical=1"`)
 }
 
@@ -7378,7 +7378,7 @@ func TestEventDetailFallsBackToVenueWebsiteWhenOnlyCalendarSourceIsAvailable(t *
 
 	body := renderPath(t, server, "/events/legacy-calendar-source")
 	assertContains(t, body, `class="primary-button" href="https://example.test/leadmill">View venue website`)
-	assertContains(t, body, `class="icon-button" href="https://example.test/events.ics" aria-label="Open calendar item"`)
+	assertContains(t, body, `class="icon-button" href="/events/legacy-calendar-source/calendar.ics" aria-label="Add to calendar"`)
 	assertNotContains(t, body, `class="primary-button" href="https://example.test/events.ics"`)
 }
 

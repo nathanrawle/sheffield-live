@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"html/template"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -137,6 +138,10 @@ func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceIma
 	}
 
 	listingURL, listingLabel := publicListing(event, venue)
+	calendarURL := ""
+	if event.PublicationState != domain.PublicationStateWithheld {
+		calendarURL = "/events/" + url.PathEscape(event.Slug) + calendarSuffix
+	}
 	return EventDetailView{
 		HeaderClass:        headerClass,
 		Title:              publicEventTitle(event, map[string]string{venue.Slug: venue.Name}),
@@ -147,7 +152,7 @@ func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceIma
 		DescriptionHTML:    descriptionHTML(event.Description),
 		ListingURL:         listingURL,
 		ListingLabel:       listingLabel,
-		CalendarURL:        strings.TrimSpace(event.CalendarURL),
+		CalendarURL:        calendarURL,
 		SourceCheckedLabel: sourceCheckedLabel(event, p.loc),
 		WhenDateLabel:      event.Start.In(p.loc).Format("Monday, 2 January 2006"),
 		WhenTimeLabel:      eventTimeLabel(event, p.loc),

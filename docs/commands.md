@@ -49,6 +49,7 @@ Routes:
 - `GET /` home event board
 - `GET /events` event board alias
 - `GET /events/{slug}` event detail
+- `GET /events/{slug}/calendar.ics` single-event iCalendar download for a public listing
 - `GET /venues` venue list
 - `GET /venues/{slug}` venue detail
 - `GET /admin/login` admin login page

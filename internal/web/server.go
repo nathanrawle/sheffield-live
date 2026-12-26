@@ -2812,36 +2812,33 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, "templates/events.html", data)
 }
 
-func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
+func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, path string) {
+	slug, calendar := strings.CutSuffix(path, calendarSuffix)
+	if slug == "" || strings.Contains(slug, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	if calendar && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	event, ok, err := s.catalog.LoadEventBySlug(r.Context(), slug)
 	if err != nil {
 		s.logRequestError(r, "load event", err, "event_slug", slug)
 		http.Error(w, "load event", http.StatusInternalServerError)
 		return
 	}
-	if ok {
-		if event.PublicationState == domain.PublicationStateWithheld {
-			if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug); err != nil {
-				s.logRequestError(r, "resolve event alias", err, "event_slug", slug)
-				http.Error(w, "resolve event alias", http.StatusInternalServerError)
-				return
-			} else if redirected {
-				return
-			}
-			http.NotFound(w, r)
-			return
-		}
-		s.renderEventDetailPage(w, r, event)
+	if ok && event.PublicationState != domain.PublicationStateWithheld {
+		s.serveEvent(w, r, event, calendar)
 		return
 	}
-	if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug); err != nil {
+	if redirected, err := s.redirectPublicEventSlugAlias(w, r, slug, calendar); err != nil {
 		s.logRequestError(r, "resolve event alias", err, "event_slug", slug)
 		http.Error(w, "resolve event alias", http.StatusInternalServerError)
-		return
-	} else if redirected {
-		return
+	} else if !redirected {
+		http.NotFound(w, r)
 	}
-	http.NotFound(w, r)
 }
 
 func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
@@ -2868,10 +2865,10 @@ func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
-	s.renderEventDetailPage(w, r, event)
+	s.serveEvent(w, r, event, false)
 }
 
-func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, event domain.Event) {
+func (s *Server) serveEvent(w http.ResponseWriter, r *http.Request, event domain.Event, calendar bool) {
 	venue, ok, err := s.catalog.LoadVenueBySlug(r.Context(), event.VenueSlug)
 	if err != nil {
 		s.logRequestError(r, "load event venue", err, "event_slug", event.Slug, "venue_slug", event.VenueSlug)
@@ -2884,7 +2881,10 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 		return
 	}
 	venue = publicVenue(venue)
-	event.CalendarURL = calendarSource(event)
+	if calendar {
+		serveEventCalendar(w, event, venue, s.now())
+		return
+	}
 	venueNames := map[string]string{venue.Slug: venue.Name}
 	var secondarySources []store.EventSecondarySourceInfo
 	if s.secondarySourceStore != nil {
@@ -2930,15 +2930,6 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 		Venue:                 venue,
 	}
 	s.renderPage(w, "templates/event_detail.html", data)
-}
-
-func calendarSource(event domain.Event) string {
-	for _, candidate := range []string{event.CalendarURL, event.OfficialListingURL, event.SourceURL} {
-		if ingest.IsCalendarURL(candidate) {
-			return strings.TrimSpace(candidate)
-		}
-	}
-	return ""
 }
 
 func (s *Server) handleVenues(w http.ResponseWriter, r *http.Request) {
@@ -3591,7 +3582,7 @@ func (s *Server) eventSlugAliasResolver() EventSlugAliasResolver {
 	return nil
 }
 
-func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Request, slug string) (bool, error) {
+func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Request, slug string, calendar bool) (bool, error) {
 	resolver := s.eventSlugAliasResolver()
 	if resolver == nil {
 		return false, nil
@@ -3614,7 +3605,11 @@ func (s *Server) redirectPublicEventSlugAlias(w http.ResponseWriter, r *http.Req
 		return false, nil
 	}
 
-	http.Redirect(w, r, "/events/"+targetSlug, http.StatusSeeOther)
+	target := "/events/" + url.PathEscape(targetSlug)
+	if calendar {
+		target += calendarSuffix
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 	return true, nil
 }
 
