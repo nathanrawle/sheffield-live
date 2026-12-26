@@ -18,9 +18,8 @@ var theWashingtonCalendarAPIKeyPattern = regexp.MustCompile(`(?i)googleCalendarA
 var theWashingtonVenuePattern = regexp.MustCompile(`(?i)\bwashington\b`)
 var theWashingtonMusicPositivePattern = regexp.MustCompile(`(?i)(?:\[(?:dj|live)\]|\blive\s*:|\bdj\b|\bdjs\b|\bgig\b|\bgigs\b|\blive music\b|\bband\b|\bbands\b|\bclub night\b|\bclub nights\b|\bopen mic\b|\balbum launch\b|\btour\b)`)
 var theWashingtonMusicNegativePattern = regexp.MustCompile(`(?i)\b(?:quiz|comedy|film|screening|theatre|theater|workshop|market|talk|lecture|private hire|community)\b`)
-var theWashingtonNow = time.Now
 
-func the_washington_api_links(pageURL string, body []byte, limit int) ([]string, error) {
+func the_washington_api_links(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -37,7 +36,7 @@ func the_washington_api_links(pageURL string, body []byte, limit int) ([]string,
 		return nil, fmt.Errorf("no Google Calendar API key found on The Washington calendar page")
 	}
 
-	apiURL := theWashingtonCalendarAPIURL(id, key, limit, theWashingtonNow())
+	apiURL := theWashingtonCalendarAPIURL(id, key, limit, capturedAt)
 	return []string{apiURL}, nil
 }
 

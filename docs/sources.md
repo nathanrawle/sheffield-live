@@ -28,32 +28,32 @@ After that, parsing depends on the source mode:
 
 - Sidney & Matilda extracts ICS export links and event detail links from the source page, fetches each ICS feed and detail page, stores raw snapshots, and parses candidates, skips, and parse errors from ICS. ICS remains authoritative for event identity and times; detail pages can enrich blank descriptions from clean schema.org `Event` JSON-LD or bounded `.eventitem-column-content .sqs-html-content` content only.
 - Cafe No. 9 parses music listings directly from the WeGotTickets organiser page snapshots, follows pagination, filters out offsite and non-music rows, and enriches descriptions from each event detail page's `Event information` section.
-- Jazz at The Lescar parses repeated source-page listing blocks into review candidates using the page-level default music time plus the footer year hint.
-- The Greystones extracts linked month pages from the events hub, stores those month-page snapshots, and parses repeated listing rows from each month page into review candidates.
+- Jazz at The Lescar ignores commented templates, bounds each gig by its own listing block and uses the page’s music time and footer year.
+- The Greystones follows each month page once, groups separate ticket headings with the artist and date, and skips rows that give multiple start times. Contact links and neighbouring posters cannot supply a ticket URL.
 - Leadmill extracts the official iCal feed from the source page, fetches that ICS payload, stores the raw ICS snapshot, and keeps only `Live` listings with Sheffield locations.
 - Yellow Arch parses candidates, skips, and parse errors from schema.org `Event` JSON-LD embedded in the source page, then fetches candidate detail pages to enrich descriptions from bounded visible event content. Detail URLs are enrichment inputs and do not appear as report links.
 - Corporation extracts linked official event detail pages from the source page, fetches and stores those detail-page snapshots, and parses candidates from the detail-page HTML.
-- Hallamshire Hotel extracts the hidden public Google Calendar ICS URL from the official homepage, fetches the ICS payload, stores the raw ICS snapshot, and parses it with the Hallamshire ICS parser. Timed ICS rows follow the generic ICS semantics. Single-day all-day rows are kept only for explicit live-music title prefixes and receive an explicit inferred 19:30 Europe/London fallback start with blank end time; inferred starts do not publish through singleton or event-review auto-resolution paths. Trusted delegated detail URLs from Fatsoma, Leadmill, and WeGotTickets can be carried for enrichment/display, but they are excluded from source identity fallback so the calendar UID remains the source identity. The source is explicitly configured to default missing per-event venue evidence to `hallamshire-hotel` at review stage because the official feed is venue-scoped. Explicit `LOCATION` evidence is still interpreted normally and can block authority when it points elsewhere.
+- Hallamshire Hotel reads the official events widget’s public Google Calendar ID or the older hidden ICS URL. For website-formatted entries it uses the published title, description, image and ticket fields, and excludes dates before the London day of capture. Timed ICS rows follow the generic ICS semantics. Single-day all-day rows are kept only for explicit live-music title prefixes and receive an explicit inferred 19:30 Europe/London fallback start with blank end time; inferred starts do not publish through singleton or event-review auto-resolution paths. Trusted delegated detail URLs from Fatsoma, Leadmill, and WeGotTickets can be carried for enrichment/display, but they are excluded from source identity fallback so the calendar UID remains the source identity. The source is explicitly configured to default missing per-event venue evidence to `hallamshire-hotel` at review stage because the official feed is venue-scoped. Explicit `LOCATION` evidence is still interpreted normally and can block authority when it points elsewhere.
 - The Washington extracts the official embedded FullCalendar Google Calendar configuration from the official events page and calendar frame, then fetches the corresponding Google Calendar API JSON. The live official calendar currently omits per-event `location` fields, so this source is explicitly configured to default missing venue evidence to `the-washington` at review stage for the known official Washington calendar ID only. Location-less events from any other Google Calendar ID are skipped, and explicit non-Washington venue evidence is still rejected.
 - Network Sheffield extracts same-host official detail pages from the official events listing and parses detail-page structured data. It accepts Network, Network Sheffield, and Network 1/2/3 venue evidence, emits room evidence for Network rooms, skips adjacent/offsite venues, and uses the official Network detail URL as the authoritative source identity.
-- Alder extracts venue-managed listing links and follows delegated Eventbrite, Fatsoma, and Ticketpass detail pages. It requires a music signal plus Alder-specific venue proof that includes an accepted Alder label and Percy Street or S3 8BT address evidence; end times are optional when a valid start time exists.
-- Crookes Club parses the official homepage and lounge live-music page as source pages. The homepage produces concert-room candidates when date/time evidence is deterministic; the lounge page produces lounge candidates using the page-supported default time.
-- Delicious Clam extracts current/future delegated Skiddle links from the official events page and parses delegated detail pages only when they were discovered from that official page. It rejects stale listing/detail dates, uses body/address-style Delicious Clam venue proof rather than title text alone, and freezes its source clock during replay.
-- Hagglers Corner extracts same-host WordPress detail posts from the official events-and-gigs category and parses the detail pages. It requires positive music evidence, rejects non-music body/title signals, skips aggregate monthly posts, and skips explicit labelled venue/location/address values unless they resolve to Hagglers evidence.
+- Alder follows venue-managed links to Eventbrite, Fatsoma, Skiddle and Ticketpass. A listing needs music evidence, an accepted Alder label and a Percy Street or S3 8BT address. Explicit social and educational events are filtered out.
+- Crookes Club reads concert-room cards and lounge listings. It requires a year and start time, including an explicit page-wide default for the lounge where available. It skips date-only cards and yearless schedules. When the homepage links to `/events`, the adapter also follows WeGotTickets `/f/` pages linked inside the dated section. It requires a matching `MusicEvent`, an explicit start, a Crookes Social Club label and the venue postcode. It leaves the room blank when ticket details only identify the club.
+- Delicious Clam follows dated Skiddle and Fatsoma links from the official events page. It rejects past listings and requires venue evidence from the ticket details. Both Clam and Alder use structured ticket data and prefer explicit Skiddle performance times to doors.
+- Hagglers Corner follows the advertised same-site Sugar Calendar feed at `/events/ics/` and supports older WordPress detail posts. The feed needs a Hagglers venue, an official event URL and positive music evidence. Only explicit occurrences from the London day of capture onwards are considered. The adapter does not expand recurrence rules.
 - University of Sheffield Performance Venues extracts official `/our-events/.../` detail pages and maps known venue labels for Octagon Centre, Firth Hall, and Drama Studio. It requires a strict music signal and known venue label. The source is authoritative through `owned_venue_slugs`, but only when all candidates in a review cluster resolve to the same configured University venue slug; cross-venue clusters remain staged without an authoritative source tuple.
 
-Snapshots are kept as separate raw artifacts. They are not the same thing as canonical public event rows.
+Read [Checking all sources in isolation](commands.md#checking-all-sources-in-isolation) for the difference between a filtered run, partial ticket availability and a failed parse.
 
-The ingest run writes to `sources`, `import_runs`, and `snapshots`, and it records the parsed report output rather than publishing public events directly.
+Ingest stores raw snapshots separately from canonical events. Successful runs stage reviews by default and can auto-promote eligible events under the rules below.
 
 ## Runtime Families
 
-The runtime no longer branches on source key directly. Each catalog entry selects a bounded family implementation for the chosen mode.
+Each source selects a runtime family for its configured mode.
 
 Template-fit families:
 
 - Sidney & Matilda uses a configured ICS-link extractor, detail-link extractor, generic ICS parser, and conservative detail-page description parser
-- Hallamshire Hotel uses a configured hidden-calendar ICS-link extractor and a custom Hallamshire ICS parser for venue-scoped all-day fallback and delegated detail URL handling
+- Hallamshire Hotel uses a widget and legacy ICS-link extractor and a custom Hallamshire ICS parser for venue-scoped all-day fallback and delegated detail URL handling
 - Yellow Arch uses a configured JSON-LD source-page parser and a conservative detail-page description parser
 
 Custom adapter families:
@@ -65,10 +65,10 @@ Custom adapter families:
 - Corporation uses custom detail-link and detail-page families
 - The Washington uses custom official Google Calendar config discovery and API parser families
 - Network Sheffield uses custom same-host detail-link and detail-page parser families with Network room mapping
-- Alder uses custom venue-managed listing-link and delegated ticket-detail parser families
-- Crookes Club uses a custom source-page parser plus secondary-page extraction for homepage and lounge coverage
-- Delicious Clam uses custom official-page delegated-link and delegated detail parser families
-- Hagglers Corner uses custom same-host detail-link and detail-page parser families with music/offsite filtering
+- Alder uses venue-managed links and a ticket parser shared with Delicious Clam
+- Crookes Club uses a custom source-page parser for the homepage, lounge schedule, events index and delegated WeGotTickets pages
+- Delicious Clam uses official-page discovery and a ticket parser shared with Alder
+- Hagglers Corner uses same-host calendar discovery with a legacy WordPress parser
 - University of Sheffield Performance Venues uses custom same-host detail-link and detail-page parser families with source-local venue-label mapping
 
 Shared source helpers cover same-host link extraction for WordPress-like/detail-page sources and hidden public calendar URL extraction for embedded calendar pages. Keep those helpers bounded: they should normalize, de-duplicate, and limit links, while source-specific predicates decide which URLs are acceptable.
@@ -85,7 +85,7 @@ Copied image files are not snapshot payloads. They are local media assets keyed 
 
 Parser `EventCandidate.UID` values are source identity material. They must identify the concrete event occurrence whenever the source exposes occurrence identity. Do not put a series-level recurrence ID in `UID` when multiple dated occurrences share it; use the source's occurrence ID, or combine the series ID with a normalized recurrence instance value when that is the only stable occurrence discriminator.
 
-Review staging defensively detects repeated non-empty UIDs that appear with more than one parsed UTC start time in the same ingest report. Such UIDs are kept in candidate payloads for provenance/debugging, but they are withheld from source identity keys and authoritative source event keys. If the candidate has a real per-event listing URL, that URL can still become the source identity; inherited source pages, shared feed URLs, and unsafe recurrence IDs must not.
+Review staging checks whether a UID or normalised event URL occurs at more than one UTC start time in a single report. It keeps ambiguous values in provenance and excludes them from authoritative identity keys. A unique per-event URL can still identify an occurrence. For a ticket link shared by different shows, the public listing falls back to the source page.
 
 Generic calendar parsers follow that contract: Google Calendar API candidates prefer `calendar id + event.id`, and generic ICS candidates combine `UID + RECURRENCE-ID` for recurrence overrides. New source parsers should preserve the same rule so current and future recurring feeds cannot collapse separate occurrences into one downstream event.
 
@@ -178,7 +178,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
 - Why it matters: reopened West Street venue with an official, machine-readable calendar. This is the simplest high-value addition.
 - Likely ingest shape: `mode: linked_ics`, Hallamshire ICS parser, new small ICS link extractor for the Hallamshire page. Reuse the generic venue handling if ICS `LOCATION` data is usable; otherwise add a venue normalizer.
 - Authority note: this can be an owned-venue authoritative source if the feed only lists Hallamshire events.
-- Implementation status: implemented as `config/sources/08-hallamshire-hotel.yaml` with `mode: linked_ics`, `ics_parser: hallamshire_hotel`, `owned_venue_slug: hallamshire-hotel`, and `default_missing_location_to_owned_venue: true`. The hidden-calendar extractor prefers public Google Calendar ICS URLs before applying its limit. The parser does not fabricate venue evidence for missing ICS `LOCATION`; review staging applies the configured owned-venue slug only when `LOCATION` is absent. The Hallamshire parser keeps single-day all-day live-music rows with an explicit inferred 19:30 Europe/London fallback, skips multi-day and non-music all-day rows, and disables delegated detail URLs as source identity keys.
+- [Hallamshire configuration](../config/sources/08-hallamshire-hotel.yaml) uses the published calendar widget and retains hidden-calendar discovery for older snapshots. Missing locations use the configured venue default at review staging.
 
 #### The Washington
 
@@ -218,7 +218,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
 - Why it matters: active Neepsend/Kelham grassroots room with eclectic programming. Treat as high priority despite source-shape uncertainty.
 - Likely ingest shape: high priority discovery task. Prefer a venue-owned source over third-party listings: first check whether `alderbar.com` or the Google business site exposes parseable events; if not, inspect the venue-managed Linktree and linked ticket providers. A practical first pass may need a small `source_page` parser over a stable venue-managed listing page plus outbound ticket URLs as detail links.
 - Authority note: Alder programming appears to span music, film, comedy, workshops, and community events. Add explicit music filtering before auto-promoting, and do not treat all linked Linktree items as live music.
-- Implementation status: implemented as `config/sources/11-alder.yaml` with `mode: linked_detail_pages` and `owned_venue_slug: alder`. The source uses venue-managed listing links plus delegated Eventbrite/Fatsoma/Ticketpass detail pages. Authority requires Alder label evidence plus Percy Street or S3 8BT address evidence, and the parser applies explicit music filtering.
+- [Alder configuration](../config/sources/11-alder.yaml) uses venue-managed ticket links, music filtering and address checks.
 
 #### Crookes Club
 
@@ -232,7 +232,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
   - add the homepage ticketed/concert-room feed first, then add lounge coverage later, or
   - add a custom link extractor that fetches both pages and emits room evidence (`concert-room` vs `lounge`).
 - Authority note: if both pages are ingested, preserve room evidence. Lounge listings may have sparse metadata and recurring-style dates, so avoid over-normalizing.
-- Implementation status: implemented as `config/sources/12-crookes-club.yaml` with `mode: source_page`, `source_page_parser: crookes_club`, and `source_page_link_extractor: crookes_club_secondary_pages`. It parses both homepage and lounge live-music evidence and emits room evidence for `concert-room` and `lounge`.
+- [Crookes Club configuration](../config/sources/12-crookes-club.yaml) uses the homepage, lounge schedule and dated ticket links. It supplies room evidence only for the venue’s concert-room and lounge schedules.
 
 #### Delicious Clam
 
@@ -244,7 +244,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
 - Why it matters: important DIY and grassroots live music source not covered by current primary venue feeds.
 - Likely ingest shape: custom `source_page` parser for the current future-show list. Treat external ticket URLs as listing/ticket links, not as primary identity, unless the official page itself lacks stable per-event anchors.
 - Authority note: use Delicious Clam's official page as authoritative for the venue. Do not promote third-party ticket pages to primary source status unless the venue explicitly delegates current listings there and no usable official listing is available.
-- Implementation status: implemented as `config/sources/13-delicious-clam.yaml` with `mode: linked_detail_pages` and `owned_venue_slug: delicious-clam`. Official-page discovery gates delegated Skiddle detail pages. The extractor requires current/future listing dates, detail pages reject past dates, and venue proof uses body/address-style evidence rather than title text alone.
+- [Delicious Clam configuration](../config/sources/13-delicious-clam.yaml) uses dated official links and checks Skiddle and Fatsoma venue details.
 
 #### Hagglers Corner
 
@@ -256,7 +256,7 @@ Treat the secondary and do-not-add sections as a decision backlog, not as implem
 - Why it matters: active grassroots/courtyard venue with recurring live music and club activity.
 - Likely ingest shape: WordPress category/detail parser with music filtering. Start by extracting post title, post date, event date text, description, and outbound ticket link.
 - Authority note: this source needs event-type filtering. Do not ingest quiz, market, workshop, or private-hire posts as live music without an explicit music signal.
-- Implementation status: implemented as `config/sources/14-hagglers-corner.yaml` with `mode: linked_detail_pages` and `owned_venue_slug: hagglers-corner`. It extracts same-host detail posts, requires positive music evidence, rejects non-music title/body signals and aggregate posts, and skips explicit labelled venue/location/address values unless they resolve to Hagglers evidence.
+- [Hagglers Corner configuration](../config/sources/14-hagglers-corner.yaml) supports the current Sugar Calendar feed and earlier same-host posts.
 
 #### University of Sheffield Performance Venues
 

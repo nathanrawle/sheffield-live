@@ -179,6 +179,10 @@ func runWithArgsAndLogger(args []string, stdout, stderr io.Writer, logger *slog.
 			logger.Error("ingest finished", attrs...)
 			return
 		}
+		if summary.Totals.UnavailablePages > 0 {
+			logger.Warn("ingest finished", attrs...)
+			return
+		}
 		logger.Info("ingest finished", attrs...)
 	}()
 
@@ -855,6 +859,7 @@ type ingestLogSummary struct {
 	Totals                          ingest.ReportTotals
 	SourceCount                     int
 	FailedSourceCount               int
+	FilteredSummary                 string
 	EventReviewClustersCreated      int
 	EventReviewClustersReused       int
 	AutoPromoted                    int
@@ -993,6 +998,10 @@ func (s ingestLogSummary) finishAttrs(duration time.Duration) []any {
 		"candidates", s.Totals.Candidates,
 		"skips", s.Totals.Skips,
 		"errors", s.Totals.Errors,
+		"unavailable_pages", s.Totals.UnavailablePages,
+	}
+	if s.FilteredSummary != "" {
+		attrs = append(attrs, "filtered", s.FilteredSummary)
 	}
 	if s.SourceCount > 0 {
 		attrs = append(attrs,
@@ -1019,6 +1028,7 @@ func (s *ingestLogSummary) applyManualRun(result manualRunExecution) {
 	s.ImportRunID = result.Report.ImportRunID
 	s.Status = result.Report.Status
 	s.Totals = result.Report.Totals
+	s.FilteredSummary = result.Report.FilteredSummary()
 	if result.EventReviewClusters != nil {
 		s.EventReviewClustersCreated = result.EventReviewClusters.EventReviewClustersCreated
 		s.EventReviewClustersReused = result.EventReviewClusters.EventReviewClustersReused
@@ -1481,6 +1491,7 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 			summary.Totals.Candidates += result.Report.Totals.Candidates
 			summary.Totals.Skips += result.Report.Totals.Skips
 			summary.Totals.Errors += result.Report.Totals.Errors
+			summary.Totals.UnavailablePages += result.Report.Totals.UnavailablePages
 			if result.EventReviewClusters != nil {
 				summary.EventReviewClustersCreated += result.EventReviewClusters.EventReviewClustersCreated
 				summary.EventReviewClustersReused += result.EventReviewClusters.EventReviewClustersReused
@@ -1599,6 +1610,10 @@ func logIngestSourceFinished(logger *slog.Logger, source string, result manualRu
 		"candidates", result.Report.Totals.Candidates,
 		"skips", result.Report.Totals.Skips,
 		"errors", result.Report.Totals.Errors,
+		"unavailable_pages", result.Report.Totals.UnavailablePages,
+	}
+	if filtered := result.Report.FilteredSummary(); filtered != "" {
+		attrs = append(attrs, "filtered", filtered)
 	}
 	if result.EventReviewClusters != nil {
 		attrs = append(attrs,
@@ -1610,6 +1625,8 @@ func logIngestSourceFinished(logger *slog.Logger, source string, result manualRu
 	}
 	if result.Err != nil {
 		attrs = append(attrs, "error", result.Err)
+	}
+	if result.Err != nil || result.Report.Totals.UnavailablePages > 0 {
 		logger.Warn("ingest source finished", attrs...)
 		return
 	}

@@ -387,8 +387,6 @@ func TestReplayImportRunEnrichesYellowArchDescriptionsFromDetailSnapshots(t *tes
 }
 
 func TestReplayImportRunRebuildsDeliciousClamReportFromLinkedDetailSnapshots(t *testing.T) {
-	setDeliciousClamClock(t, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
-
 	finishedAt := time.Date(2026, 5, 25, 12, 30, 0, 0, time.UTC)
 	store := fakeReplayStore{
 		run: ReplayRun{
@@ -462,8 +460,6 @@ func TestReplayImportRunRebuildsDeliciousClamReportFromLinkedDetailSnapshots(t *
 }
 
 func TestReplayImportRunUsesDeliciousClamDetailSnapshotTime(t *testing.T) {
-	setDeliciousClamClock(t, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
-
 	finishedAt := time.Date(2026, 7, 1, 12, 30, 0, 0, time.UTC)
 	store := fakeReplayStore{
 		run: ReplayRun{

@@ -3,6 +3,7 @@ package ingest
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 type sourcePageParseResult struct {
@@ -17,7 +18,7 @@ type sourceRoomEvidence struct {
 
 type sourcePageParserFunc func(pageURL string, body []byte, limit int) ParseResult
 type pageLinkExtractorFunc func(pageURL string, body []byte, limit int) ([]string, error)
-type icsParserFunc func(body []byte) ParseResult
+type icsParserFunc func(body []byte, capturedAt time.Time) ParseResult
 type venueNormalizerFunc func(value string) string
 
 var sourcePageParserFamilies = map[string]sourcePageParserFunc{
@@ -39,31 +40,47 @@ var icsLinkExtractorFamilies = map[string]pageLinkExtractorFunc{
 }
 
 var icsParserFamilies = map[string]icsParserFunc{
-	"generic":           ParseICS,
-	"hallamshire_hotel": ParseHallamshireHotelICS,
-	"leadmill":          ParseLeadmillICS,
+	"generic":           func(body []byte, _ time.Time) ParseResult { return ParseICS(body) },
+	"hallamshire_hotel": parseHallamshireHotelICSAt,
+	"leadmill":          func(body []byte, _ time.Time) ParseResult { return ParseLeadmillICS(body) },
 }
 
-var linkedPageLinkExtractorFamilies = map[string]pageLinkExtractorFunc{
-	"corporation_detail_links":                   ExtractCorporationDetailLinks,
-	"alder_listing_links":                        alder_listing_links,
-	"delicious_clam_ticket_links":                ExtractDeliciousClamTicketLinks,
-	"hagglers_corner_detail_links":               hagglers_corner_detail_links,
-	"greystones_month_links":                     ExtractTheGreystonesMonthLinks,
+type linkedPageLinkExtractorFunc func(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error)
+
+func undatedLinkExtractor(extract pageLinkExtractorFunc) linkedPageLinkExtractorFunc {
+	return func(pageURL string, body []byte, limit int, _ time.Time) ([]string, error) {
+		return extract(pageURL, body, limit)
+	}
+}
+
+var linkedPageLinkExtractorFamilies = map[string]linkedPageLinkExtractorFunc{
+	"corporation_detail_links":                   undatedLinkExtractor(ExtractCorporationDetailLinks),
+	"alder_listing_links":                        undatedLinkExtractor(alder_listing_links),
+	"delicious_clam_ticket_links":                extractDeliciousClamTicketLinksAt,
+	"hagglers_corner_detail_links":               undatedLinkExtractor(hagglers_corner_detail_links),
+	"greystones_month_links":                     undatedLinkExtractor(ExtractTheGreystonesMonthLinks),
 	"the_washington_api_links":                   the_washington_api_links,
-	"network_sheffield_detail_links":             network_sheffield_detail_links,
-	"university_performance_venues_detail_links": university_performance_venues_detail_links,
+	"network_sheffield_detail_links":             undatedLinkExtractor(network_sheffield_detail_links),
+	"university_performance_venues_detail_links": undatedLinkExtractor(university_performance_venues_detail_links),
 }
 
-var linkedPageParserFamilies = map[string]func(pageURL string, body []byte) ParseResult{
-	"corporation_detail_page":                   ParseCorporationDetailPage,
-	"alder_event_detail_page":                   ParseAlderEventDetailPage,
-	"delicious_clam_ticket_page":                ParseDeliciousClamTicketPage,
-	"hagglers_corner_detail_page":               ParseHagglersCornerDetailPage,
-	"greystones_month_page":                     ParseTheGreystonesMonthPage,
-	"the_washington_api":                        ParseTheWashingtonAPIDetailPage,
-	"network_sheffield_detail_page":             ParseNetworkSheffieldDetailPage,
-	"university_performance_venues_detail_page": ParseUniversityPerformanceVenuesDetailPage,
+type linkedPageParserFunc func(pageURL string, body []byte, capturedAt time.Time) ParseResult
+
+func undatedLinkedPage(parse func(string, []byte) ParseResult) linkedPageParserFunc {
+	return func(pageURL string, body []byte, _ time.Time) ParseResult {
+		return parse(pageURL, body)
+	}
+}
+
+var linkedPageParserFamilies = map[string]linkedPageParserFunc{
+	"corporation_detail_page":                   undatedLinkedPage(ParseCorporationDetailPage),
+	"alder_event_detail_page":                   undatedLinkedPage(ParseAlderEventDetailPage),
+	"delicious_clam_ticket_page":                parseDeliciousClamTicketPageAt,
+	"hagglers_corner_detail_page":               parseHagglersCornerPageAt,
+	"greystones_month_page":                     undatedLinkedPage(ParseTheGreystonesMonthPage),
+	"the_washington_api":                        undatedLinkedPage(ParseTheWashingtonAPIDetailPage),
+	"network_sheffield_detail_page":             undatedLinkedPage(ParseNetworkSheffieldDetailPage),
+	"university_performance_venues_detail_page": undatedLinkedPage(ParseUniversityPerformanceVenuesDetailPage),
 }
 
 var venueNormalizerFamilies = map[string]venueNormalizerFunc{
@@ -112,7 +129,7 @@ func hasVenueNormalizerFamily(name string) bool {
 	return ok
 }
 
-func parseSourcePage(cfg sourceConfig, pageURL string, body []byte, limit int) (sourcePageParseResult, error) {
+func parseSourcePage(cfg sourceConfig, pageURL string, body []byte, limit int, capturedAt time.Time) (sourcePageParseResult, error) {
 	switch cfg.PageMode {
 	case pageProcessLinkedICS:
 		links, err := extractLinkedICSLinks(cfg, pageURL, body, limit)
@@ -131,7 +148,7 @@ func parseSourcePage(cfg sourceConfig, pageURL string, body []byte, limit int) (
 		}
 		return sourcePageParseResult{Links: links, Parse: parse}, nil
 	case pageProcessLinkedDetailPages:
-		links, err := extractLinkedDetailPageLinks(cfg, pageURL, body, limit)
+		links, err := extractLinkedDetailPageLinks(cfg, pageURL, body, limit, capturedAt)
 		if err != nil {
 			return sourcePageParseResult{}, fmt.Errorf("extract detail page links: %w", err)
 		}
@@ -168,12 +185,12 @@ func extractLinkedICSLinks(cfg sourceConfig, pageURL string, body []byte, limit 
 	return extractor(pageURL, body, limit)
 }
 
-func parseICSForSource(cfg sourceConfig, body []byte) ParseResult {
+func parseICSForSource(cfg sourceConfig, body []byte, capturedAt time.Time) ParseResult {
 	parser, ok := icsParserFamilies[strings.TrimSpace(cfg.ICSParserFamily)]
 	if !ok {
 		return ParseResult{Errors: []string{fmt.Sprintf("unsupported ICS parser family %q", cfg.ICSParserFamily)}}
 	}
-	return normalizeParseResultEventTitles(cfg, parser(body))
+	return normalizeParseResultEventTitles(cfg, parser(body, capturedAt))
 }
 
 func roomEvidenceForSourcePage(cfg sourceConfig, pageURL string, body []byte) map[string]sourceRoomEvidence {
@@ -215,20 +232,20 @@ func roomEvidenceTitleKey(title string) string {
 	return "title:" + strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(title)), " "))
 }
 
-func extractLinkedDetailPageLinks(cfg sourceConfig, pageURL string, body []byte, limit int) ([]string, error) {
+func extractLinkedDetailPageLinks(cfg sourceConfig, pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	extractor, ok := linkedPageLinkExtractorFamilies[strings.TrimSpace(cfg.LinkedPageLinkExtractorFamily)]
 	if !ok {
 		return nil, fmt.Errorf("unsupported linked detail page source family %q", cfg.LinkedPageLinkExtractorFamily)
 	}
-	return extractor(pageURL, body, limit)
+	return extractor(pageURL, body, limit, capturedAt)
 }
 
-func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte) (ParseResult, error) {
+func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, capturedAt time.Time) (ParseResult, error) {
 	parser, ok := linkedPageParserFamilies[strings.TrimSpace(cfg.LinkedPageParserFamily)]
 	if !ok {
 		return ParseResult{}, fmt.Errorf("unsupported linked page source family %q", cfg.LinkedPageParserFamily)
 	}
-	return normalizeParseResultEventTitles(cfg, parser(pageURL, body)), nil
+	return normalizeParseResultEventTitles(cfg, parser(pageURL, body, capturedAt)), nil
 }
 
 func VenueSlugForSourceLocation(source, value string) string {

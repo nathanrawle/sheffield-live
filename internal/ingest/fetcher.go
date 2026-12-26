@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"time"
 )
 
@@ -108,13 +109,16 @@ func (f *HTTPFetcher) fetch(ctx context.Context, rawURL string, client *http.Cli
 	if client == nil {
 		return FetchResult{}, errors.New("fetcher client is nil")
 	}
+	// A transient response can use the remaining time, never a second timeout.
+	ctx, cancel := context.WithTimeout(ctx, client.Timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return FetchResult{}, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("User-Agent", f.userAgent)
 
-	resp, err := client.Do(req)
+	resp, err := getWithOneRetry(client, req)
 	if err != nil {
 		return FetchResult{URL: rawURL, CapturedAt: time.Now().UTC()}, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
@@ -136,6 +140,54 @@ func (f *HTTPFetcher) fetch(ctx context.Context, rawURL string, client *http.Cli
 		Truncated:     truncated,
 		CapturedAt:    time.Now().UTC(),
 	}, nil
+}
+
+func getWithOneRetry(client *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	delay, retry := retryDelay(resp.StatusCode, resp.Header.Get("Retry-After"), time.Now())
+	ctx := req.Context()
+	deadline, ok := ctx.Deadline()
+	if !retry || (ok && time.Until(deadline) <= delay) {
+		return resp, nil
+	}
+	resp.Body.Close()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(delay):
+		return client.Do(req.Clone(ctx))
+	}
+}
+
+func retryDelay(status int, after string, now time.Time) (time.Duration, bool) {
+	switch status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		if after == "" {
+			return time.Second, true
+		}
+	case http.StatusTooManyRequests:
+		if after == "" {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+
+	// Never shorten a server's requested wait. Later runs can handle longer outages.
+	const maxDelay = 2 * time.Second
+	if seconds, err := strconv.ParseUint(after, 10, 32); err == nil {
+		delay := time.Duration(seconds) * time.Second
+		return delay, delay <= maxDelay
+	}
+	when, err := http.ParseTime(after)
+	if err != nil {
+		return 0, false
+	}
+	delay := max(time.Duration(0), when.Sub(now))
+	return delay, delay <= maxDelay
 }
 
 func restrictedRemoteTransport(base http.RoundTripper) http.RoundTripper {

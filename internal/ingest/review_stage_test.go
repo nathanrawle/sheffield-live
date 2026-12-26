@@ -1972,3 +1972,34 @@ func (s *testCandidateImageStorage) StoreImage(_ context.Context, sourceURL stri
 	}
 	return s.asset, nil
 }
+
+func TestSharedTicketLinksCannotSupplyOccurrenceIdentity(t *testing.T) {
+	const shared = "https://tickets.example.test/f/75"
+	first := EventCandidate{UID: "gig-1", Summary: "First gig", Location: "Sidney & Matilda", URL: shared, StartAt: "2027-03-22T20:00:00Z"}
+	second := EventCandidate{UID: "gig-2", Summary: "Second gig", Location: first.Location, URL: shared + "/?utm_source=venue", StartAt: "2027-03-24T20:00:00Z"}
+	report := successfulReviewStageReport(
+		CalendarReport{URL: "https://example.test/march/", Candidates: []EventCandidate{first}},
+		CalendarReport{URL: "https://example.test/april/", Candidates: []EventCandidate{second}},
+	)
+	clusters := ReviewClustersFromReport(report)
+	if len(clusters) != 2 {
+		t.Fatalf("got %d clusters", len(clusters))
+	}
+	for i, want := range []string{"uid:gig-1", "uid:gig-2"} {
+		got := clusters[i].Candidates[0]
+		keys := ReviewStageClusterEventReviewEvidenceInputs(clusters[i])[0].SourceIdentityKeys
+		if !got.SourceURLSourceIdentityDisabled || got.ExternalIDSourceIdentityDisabled || !reflect.DeepEqual(keys, []string{want}) {
+			t.Fatalf("gig %d: expected only its UID as evidence, got %v", i+1, keys)
+		}
+	}
+	if report.Calendars[0].Candidates[0].URL != shared {
+		t.Fatal("modified incoming report")
+	}
+	second.StartAt = "2027-03-22T21:00:00+01:00"
+	report.Calendars[1].Candidates[0] = second
+	for _, c := range ReviewClustersFromReport(report) {
+		if c.Candidates[0].SourceURLSourceIdentityDisabled {
+			t.Fatal("same UTC start must keep its ticket evidence")
+		}
+	}
+}

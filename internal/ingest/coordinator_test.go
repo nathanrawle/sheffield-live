@@ -934,8 +934,6 @@ func TestRunManualCorporationParsesLinkedDetailPages(t *testing.T) {
 }
 
 func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *testing.T) {
-	freezeDeliciousClamClock(t)
-
 	ctx := context.Background()
 	store := &fakeStore{now: time.Date(2026, 6, 28, 12, 0, 0, 0, time.UTC)}
 	calls := []string{}
@@ -951,9 +949,9 @@ func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *
 				Body:        readFixture(t, "delicious_clam_events.html"),
 				CapturedAt:  time.Date(2026, 6, 28, 12, 1, 0, 0, time.UTC),
 			},
-			"https://www.skiddle.com/e/42362090": {
-				URL:         "https://www.skiddle.com/e/42362090",
-				FinalURL:    "https://www.skiddle.com/e/42362090",
+			"https://www.skiddle.com/e/42261454": {
+				URL:         "https://www.skiddle.com/e/42261454",
+				FinalURL:    "https://www.skiddle.com/e/42261454",
 				Status:      "200 OK",
 				StatusCode:  200,
 				ContentType: "text/html",
@@ -970,7 +968,7 @@ func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *
 
 	wantCalls := []string{
 		"https://www.deliciousclam.co.uk/events",
-		"https://www.skiddle.com/e/42362090",
+		"https://www.skiddle.com/e/42261454",
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("fetch calls = %#v, want %#v", calls, wantCalls)
@@ -1226,4 +1224,50 @@ func (s *fakeStore) FinishImportRun(_ context.Context, _ int64, status, notes st
 	s.finishedStatus = status
 	s.finishedNotes = notes
 	return s.now.Add(time.Minute), nil
+}
+
+func TestAllFilteredListingsAreUsableButUnknownSkipsAreNot(t *testing.T) {
+	filtered := CalendarReport{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{{Summary: "Workshop", Reason: "non-music event", Filtered: true}}}
+	missingTitle := ParseSkip{Reason: "missing event title"}
+	for _, tt := range []struct {
+		name      string
+		calendars []CalendarReport
+		success   bool
+	}{
+		{"all filtered", []CalendarReport{filtered, filtered}, true},
+		{"no calendar", nil, false},
+		{"empty page", []CalendarReport{{Snapshot: &SnapshotReport{}}}, false},
+		{"malformed page", []CalendarReport{filtered, {Snapshot: &SnapshotReport{}, Skips: []ParseSkip{missingTitle}}}, false},
+		{"mixed skips", []CalendarReport{{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{filtered.Skips[0], missingTitle}}}, false},
+		{"no snapshot", []CalendarReport{{Skips: filtered.Skips}}, false},
+		{"fetch failure", []CalendarReport{filtered, {Errors: []string{"HTTP 503"}}}, false},
+		{"recognised and empty", []CalendarReport{filtered, {Snapshot: &SnapshotReport{}}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report, err := replayFinalizeReport(Report{Calendars: tt.calendars}, sourceConfig{})
+			if (err == nil) != tt.success || (report.Status == importStatusSucceeded) != tt.success {
+				t.Fatalf("status %q, err %v, errors %v", report.Status, err, report.Errors)
+			}
+		})
+	}
+}
+
+func TestFilteredRunNotesExplainEmptySourceWithoutListingText(t *testing.T) {
+	report := Report{Calendars: []CalendarReport{
+		{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{
+			{Filtered: true, Summary: "Artist A", Reason: "missing event start time"},
+			{Filtered: true, Summary: "Artist B", Reason: "missing event start time"},
+		}},
+		{Snapshot: &SnapshotReport{}, Skips: []ParseSkip{{Filtered: true, Summary: "Artist C", Reason: "missing deterministic year"}}},
+	}}
+	report = validateListings(report, sourceConfig{})
+	notes := notesForReport(report)
+	if !strings.Contains(notes, "1 missing deterministic year, 2 missing event start time") || strings.Contains(notes, "Artist") {
+		t.Fatalf("expected counts of filtered reasons in %q", notes)
+	}
+	report.Calendars[0].Skips[0] = ParseSkip{Reason: "invalid text from an external page"}
+	report = validateListings(report, sourceConfig{})
+	if notes = notesForReport(report); strings.Contains(notes, "external page") || strings.Contains(notes, "filtered=") {
+		t.Fatalf("unexpected parser text in %q", notes)
+	}
 }

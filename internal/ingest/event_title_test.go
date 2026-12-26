@@ -28,6 +28,12 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 			want:      "Maybe Gold",
 		},
 		{
+			name:      "venue followed by a subtitle is not a suffix",
+			title:     "NYE @ Alder: Something Soulful w/ Kent & Alder Karaoke",
+			venueSlug: "alder",
+			want:      "NYE @ Alder: Something Soulful w/ Kent & Alder Karaoke",
+		},
+		{
 			name:      "suffix at sign",
 			title:     "Late Show @ Cafe No. 9",
 			venueSlug: "cafe-no-9",

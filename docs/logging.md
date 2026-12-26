@@ -108,6 +108,9 @@ Ingest finish logs include:
 - `candidates`
 - `skips`
 - `errors`
+- `unavailable_pages`
+
+A successful source with no candidates logs `filtered` with counts by reason. Check the per-source summary in batch mode. A source with an unavailable Skiddle ticket logs a warning, as does the batch summary. The JSON report and import notes retain the warning even if other listings could be staged.
 
 When a batch source command is used, the finish log also includes:
 

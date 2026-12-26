@@ -215,6 +215,9 @@ func eventTitleVenueOccurrenceCanRunToEnd(remainder string) bool {
 	if remainder == "" {
 		return true
 	}
+	if strings.HasPrefix(remainder, ":") && strings.TrimSpace(remainder[1:]) != "" {
+		return false
+	}
 	r, _ := utf8.DecodeRuneInString(remainder)
 	return !isEventTitleWordRune(r)
 }

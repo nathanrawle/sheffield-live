@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	jazzAtTheLescarBlockPattern       = regexp.MustCompile(`(?is)<div\s+class=["']art["']>(.*?)</div>\s*<div\s+class=["']ttl["']>(.*?)</div>(.*?)<div\s+class=["']dsc["']>(.*?)</div>`)
-	jazzAtTheLescarTagPattern         = regexp.MustCompile(`(?is)<[^>]+>`)
+	jazzAtTheLescarCommentPattern     = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)`)
+	jazzAtTheLescarArtistPattern      = regexp.MustCompile(`(?i)<div\s+class=["']art["']>`)
+	jazzAtTheLescarBlockPattern       = regexp.MustCompile(`(?is)^(.*?)</div>\s*<div\s+class=["']ttl["']>(.*?)</div>(.*?)<div\s+class=["']dsc["']>(.*?)</div>`)
 	jazzAtTheLescarWhitespacePattern  = regexp.MustCompile(`\s+`)
 	jazzAtTheLescarDefaultTimePattern = regexp.MustCompile(`(?i)music\s+(\d{1,2}(?::\d{2})?\s*[ap]m)`)
 	jazzAtTheLescarInlineTimePattern  = regexp.MustCompile(`(?i)\b(?:music|start)\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]m)\b`)
@@ -28,18 +29,29 @@ func ParseJazzAtTheLescarPage(raw []byte) ParseResult {
 }
 
 func parseJazzAtTheLescarPage(pageURL string, raw []byte) ParseResult {
+	// The source keeps an unfinished listing template in a comment above the first gig.
+	raw = jazzAtTheLescarCommentPattern.ReplaceAll(raw, nil)
 	defaultTime, updatedDate, err := parseJazzAtTheLescarPageMetadata(raw)
 	if err != nil {
 		return ParseResult{Errors: []string{err.Error()}}
 	}
 
-	matches := jazzAtTheLescarBlockPattern.FindAllSubmatch(raw, -1)
-	if len(matches) == 0 {
+	artists := jazzAtTheLescarArtistPattern.FindAllIndex(raw, -1)
+	if len(artists) == 0 {
 		return ParseResult{Errors: []string{"no Jazz at The Lescar listing blocks found"}}
 	}
 
 	var result ParseResult
-	for _, match := range matches {
+	for i, artist := range artists {
+		end := len(raw)
+		if i+1 < len(artists) {
+			end = artists[i+1][0]
+		}
+		match := jazzAtTheLescarBlockPattern.FindSubmatch(raw[artist[1]:end])
+		if match == nil {
+			result.Skips = append(result.Skips, ParseSkip{Reason: "incomplete listing block"})
+			continue
+		}
 		candidate, skip, err := jazzAtTheLescarCandidateFromBlock(pageURL, match[1], match[2], match[3], match[4], defaultTime, updatedDate)
 		if err != nil {
 			result.Errors = append(result.Errors, err.Error())

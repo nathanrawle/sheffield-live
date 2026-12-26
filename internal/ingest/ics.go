@@ -37,15 +37,18 @@ type RoomCandidate struct {
 }
 
 type ParseSkip struct {
-	UID     string `json:"uid,omitempty"`
-	Summary string `json:"summary,omitempty"`
-	Reason  string `json:"reason"`
+	// Filtered means we recognised the listing and deliberately excluded it.
+	Filtered bool   `json:"filtered,omitempty"`
+	UID      string `json:"uid,omitempty"`
+	Summary  string `json:"summary,omitempty"`
+	Reason   string `json:"reason"`
 }
 
 type ParseResult struct {
-	Candidates []EventCandidate `json:"candidates"`
-	Skips      []ParseSkip      `json:"skips"`
-	Errors     []string         `json:"errors"`
+	DiscoveryOnly bool             `json:"discovery_only,omitempty"`
+	Candidates    []EventCandidate `json:"candidates"`
+	Skips         []ParseSkip      `json:"skips"`
+	Errors        []string         `json:"errors"`
 }
 
 type icsProperty struct {
@@ -54,7 +57,23 @@ type icsProperty struct {
 	value  string
 }
 
+func londonDayStart(capturedAt time.Time) (time.Time, error) {
+	if capturedAt.IsZero() {
+		return time.Time{}, nil
+	}
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		return time.Time{}, err
+	}
+	year, month, day := capturedAt.In(loc).Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, loc), nil
+}
+
 func ParseICS(raw []byte) ParseResult {
+	return parseICSEvents(raw, parseEvent)
+}
+
+func parseICSEvents(raw []byte, parse func([]icsProperty) (EventCandidate, ParseSkip)) ParseResult {
 	lines := unfoldICSLines(string(raw))
 	var result ParseResult
 	var event []icsProperty
@@ -80,7 +99,7 @@ func ParseICS(raw []byte) ParseResult {
 					result.Errors = append(result.Errors, "END:VEVENT without BEGIN:VEVENT")
 					continue
 				}
-				candidate, skip := parseEvent(event)
+				candidate, skip := parse(event)
 				if skip.Reason != "" {
 					result.Skips = append(result.Skips, skip)
 				} else {

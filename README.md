@@ -29,7 +29,7 @@ Current surface:
 - `/events` defaults to a Tonight/Tomorrow/next-seven-days board and still supports `window=today|tonight|week|weekend|all`, `venue=...`, and `area=...` query URLs
 
 Manual ingest supports live ingest, snapshot replay, and event-review cluster staging. See [Command reference](docs/commands.md) or [Common tasks](docs/common-tasks.md) for the short versions.
-Live ingest currently supports `sidney-and-matilda`, `yellow-arch`, `cafe-no-9`, `jazz-at-the-lescar`, `the-greystones`, `leadmill`, and `corporation`.
+Live ingest runs every venue in the [source catalog](docs/sources.md#source-catalog) by default. Pass `-source <key>` to run one.
 Source definitions now live in repo-backed YAML files under `config/sources/`, with bounded runtime families selected by config and custom Go adapters retained for irregular sources.
 Replay auto-detects the stored source from page snapshot metadata and reuses that source's ingest path.
 Review staging is idempotent by durable staging key, so reruns reuse existing event-review clusters instead of duplicating them, and each staged or reused cluster persists a link to the current import run.

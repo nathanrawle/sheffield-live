@@ -11,28 +11,11 @@ import (
 const theWashingtonExpectedAPIURLLimit10 = "https://www.googleapis.com/calendar/v3/calendars/c_u2bs6ittml6rm5k0l5qjt3pn1o%40group.calendar.google.com/events?key=AIzaSyAVR1AfCKKfQrAZj_ErEY5UEy0QLG0AHAc&singleEvents=true&orderBy=startTime&maxResults=10&timeMin=2026-05-24T23%3A00%3A00Z"
 const theWashingtonExpectedAPIEventID = "_8ksj6h9k6sq3gba664pjeb9k85142ba18cq32b9n64pk2h9o8h0k4gq48k_20260526T200000Z"
 
-func freezeTheWashingtonClock(t *testing.T) {
-	setTheWashingtonClock(t, time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
-}
-
-func setTheWashingtonClock(t *testing.T, now time.Time) {
-	t.Helper()
-	old := theWashingtonNow
-	theWashingtonNow = func() time.Time {
-		return now
-	}
-	t.Cleanup(func() {
-		theWashingtonNow = old
-	})
-}
-
 func expectedTheWashingtonOccurrenceUID(id string) string {
 	return "google-calendar:" + theWashingtonOfficialCalendarID + ":" + id
 }
 
 func TestTheWashingtonDiscoveryFixturesPointToTheCalendarPage(t *testing.T) {
-	freezeTheWashingtonClock(t)
-
 	home := string(readFixture(t, "the_washington_home.html"))
 	if !strings.Contains(home, `href="/events"`) {
 		t.Fatalf("home fixture does not link to /events")
@@ -45,7 +28,7 @@ func TestTheWashingtonDiscoveryFixturesPointToTheCalendarPage(t *testing.T) {
 
 	// The official events page embeds /cal.html, and that page exposes the
 	// public Google Calendar config used to derive the delegated API URL.
-	links, err := the_washington_api_links("https://thewashington.pub/cal.html", readFixture(t, "the_washington_cal.html"), 10)
+	links, err := the_washington_api_links("https://thewashington.pub/cal.html", readFixture(t, "the_washington_cal.html"), 10, time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("extract links: %v", err)
 	}
@@ -347,8 +330,6 @@ func TestParseTheWashingtonAPIDetailPageHonorsRequestedWindowAndMaxResults(t *te
 }
 
 func TestRunManualTheWashingtonDiscoversAndParsesCalendarAPI(t *testing.T) {
-	freezeTheWashingtonClock(t)
-
 	ctx := context.Background()
 	store := &fakeStore{now: time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC)}
 	calURL := "https://thewashington.pub/cal.html"
@@ -429,13 +410,13 @@ func TestReviewStageTheWashingtonIsAuthoritativeOwnedVenue(t *testing.T) {
 				URL: theWashingtonExpectedAPIURLLimit10,
 				Candidates: []EventCandidate{
 					{
-						UID:         expectedTheWashingtonOccurrenceUID(theWashingtonExpectedAPIEventID),
-						Summary:     "[DJ] FIESTA!",
-						Location:    theWashingtonVenueName,
-						URL:         "https://www.google.com/calendar/event?eid=Xzhrc2o2aDlrNnNxM2diYTY2NHBqZWI5azg1MTQyYmExOGNxMzJiOW42NHBrMmg5bzhoMGs0Z3E0OGtfMjAyNjA1MjZUMjAwMDAwWiBjX3UyYnM2aXR0bWw2cm01azBsNXFqdDNwbjFvQGc",
-						StartAt:     "2026-05-26T20:00:00Z",
-						EndAt:       "2026-05-27T02:00:00Z",
-						Status:      "CONFIRMED",
+						UID:      expectedTheWashingtonOccurrenceUID(theWashingtonExpectedAPIEventID),
+						Summary:  "[DJ] FIESTA!",
+						Location: theWashingtonVenueName,
+						URL:      "https://www.google.com/calendar/event?eid=Xzhrc2o2aDlrNnNxM2diYTY2NHBqZWI5azg1MTQyYmExOGNxMzJiOW42NHBrMmg5bzhoMGs0Z3E0OGtfMjAyNjA1MjZUMjAwMDAwWiBjX3UyYnM2aXR0bWw2cm01azBsNXFqdDNwbjFvQGc",
+						StartAt:  "2026-05-26T20:00:00Z",
+						EndAt:    "2026-05-27T02:00:00Z",
+						Status:   "CONFIRMED",
 					},
 				},
 			},
@@ -463,8 +444,6 @@ func TestReviewStageTheWashingtonIsAuthoritativeOwnedVenue(t *testing.T) {
 }
 
 func TestReplayImportRunRebuildsTheWashingtonReportFromCalendarAPI(t *testing.T) {
-	setTheWashingtonClock(t, time.Date(2026, 5, 26, 12, 0, 0, 0, time.UTC))
-
 	finishedAt := time.Date(2026, 5, 25, 12, 30, 0, 0, time.UTC)
 	calURL := "https://thewashington.pub/cal.html"
 	apiURL := theWashingtonExpectedAPIURLLimit10

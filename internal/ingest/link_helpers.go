@@ -60,6 +60,8 @@ func sameHostLinkURL(base *url.URL, raw string, predicate func(*url.URL) bool) (
 	return resolved.String(), true
 }
 
+var fatsomaEventPathPattern = regexp.MustCompile(`^/e/[^/?#]+/[^/?#]+/?$`)
+
 func sameHostKey(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))
 	return strings.TrimPrefix(host, "www.")

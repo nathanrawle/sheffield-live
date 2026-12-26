@@ -421,13 +421,13 @@ func hallamshireHotelStructuredDetailFromNode(pageURL string, node map[string]an
 	}
 	startAt := ""
 	if startText := yellowArchJSONString(node["startDate"]); startText != "" {
-		if parsed, err := parseHallamshireHotelStructuredDateTime(startText); err == nil {
+		if parsed, err := parseTicketDateTime(startText); err == nil {
 			startAt = formatTime(parsed)
 		}
 	}
 	endAt := ""
 	if endText := yellowArchJSONString(node["endDate"]); endText != "" {
-		if parsed, err := parseHallamshireHotelStructuredDateTime(endText); err == nil {
+		if parsed, err := parseTicketDateTime(endText); err == nil {
 			endAt = formatTime(parsed)
 		}
 	}
@@ -446,33 +446,6 @@ func hallamshireHotelStructuredDetailFromNode(pageURL string, node map[string]an
 		DisableSourceURLIdentity: detailURL != "",
 		ReplaceInferredStart:     true,
 	}
-}
-
-func parseHallamshireHotelStructuredDateTime(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}, fmt.Errorf("empty datetime")
-	}
-	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
-		return parsed.UTC(), nil
-	}
-	if parsed, err := time.Parse("2006-01-02T15:04Z07:00", value); err == nil {
-		return parsed.UTC(), nil
-	}
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return time.Time{}, err
-	}
-	for _, layout := range []string{
-		"2006-01-02T15:04:05",
-		"2006-01-02T15:04",
-	} {
-		parsed, err := time.ParseInLocation(layout, value, loc)
-		if err == nil {
-			return parsed.UTC(), nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("unsupported Hallamshire detail datetime %q", value)
 }
 
 func hallamshireHotelVisibleDetailStartAt(lines []string) string {

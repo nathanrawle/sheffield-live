@@ -13,8 +13,9 @@ const deliciousClamVenueName = "Delicious Clam"
 const deliciousClamVenueSlug = "delicious-clam"
 
 var (
-	deliciousClamLegacySeparatorPattern    = regexp.MustCompile(`(?is)\* \* \*`)
-	deliciousClamAnchorElementPattern      = regexp.MustCompile(`(?is)<a\b[^>]*>.*?</a>`)
+	deliciousClamLegacySeparatorPattern = regexp.MustCompile(`(?is)\* \* \*`)
+	// A bare ticket URL can follow the date in the same paragraph. Never cross another tag.
+	deliciousClamListingPattern            = regexp.MustCompile(`(?is)(?:<p\b[^>]*>([^<]*))?(<a\b[^>]*>.*?</a>)`)
 	deliciousClamHeadPattern               = regexp.MustCompile(`(?is)<head\b[^>]*>.*?</head>`)
 	deliciousClamBodyPattern               = regexp.MustCompile(`(?is)<body\b[^>]*>(.*?)</body>`)
 	deliciousClamSkiddleEventPathPattern   = regexp.MustCompile(`(?i)^/e/\d+/?$`)
@@ -24,13 +25,16 @@ var (
 	deliciousClamPerformanceStartsPattern  = regexp.MustCompile(`(?i)performance starts\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
 	deliciousClamFromPattern               = regexp.MustCompile(`(?i)\bfrom\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
 	deliciousClamTimePattern               = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})\b`)
+	deliciousClamNonMusicPattern           = regexp.MustCompile(`(?i)\b(?:comedy|films?|workshops?|markets?|talks?|quiz|quizzes|theatre|poetry)\b`)
 	deliciousClamVenueFieldPattern         = regexp.MustCompile(`(?i)\b(?:venue|location)\b\s*:?\s*delicious clam\b`)
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
 )
 
-var deliciousClamNow = time.Now
-
 func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]string, error) {
+	return extractDeliciousClamTicketLinksAt(pageURL, body, limit, time.Now())
+}
+
+func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -38,7 +42,7 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 		return nil, nil
 	}
 
-	scanBody := body
+	scanBody := descriptionScriptStylePattern.ReplaceAll(body, nil)
 	if cut := deliciousClamLegacySeparatorPattern.FindIndex(scanBody); cut != nil {
 		scanBody = scanBody[:cut[0]]
 	}
@@ -48,16 +52,17 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 		return nil, err
 	}
 
-	matches := deliciousClamAnchorElementPattern.FindAll(scanBody, -1)
+	matches := deliciousClamListingPattern.FindAllSubmatch(scanBody, -1)
 	seen := make(map[string]struct{}, len(matches))
 	links := make([]string, 0, min(limit, len(matches)))
 	for _, match := range matches {
-		attrs := parseHTMLAttributes(string(match))
+		prefix, anchor := match[1], match[2]
+		attrs := parseHTMLAttributes(string(anchor))
 		resolved, ok := deliciousClamResolvedTicketURL(baseURL, attrs["href"])
 		if !ok {
 			continue
 		}
-		if !deliciousClamListingDateIsCurrentOrFuture(match, attrs, deliciousClamNow()) {
+		if !deliciousClamListingDateIsCurrentOrFuture(anchor, prefix, attrs, capturedAt) {
 			continue
 		}
 		if _, exists := seen[resolved]; exists {
@@ -73,7 +78,11 @@ func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]
 }
 
 func ParseDeliciousClamTicketPage(pageURL string, raw []byte) ParseResult {
-	candidate, skip, err := deliciousClamTicketPageCandidate(pageURL, raw)
+	return parseDeliciousClamTicketPageAt(pageURL, raw, time.Now())
+}
+
+func parseDeliciousClamTicketPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
+	candidate, skip, err := deliciousClamTicketPageCandidate(pageURL, raw, capturedAt)
 	if err != nil {
 		return ParseResult{Errors: []string{err.Error()}}
 	}
@@ -105,16 +114,26 @@ func deliciousClamResolvedTicketURL(base *url.URL, raw string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	resolved := base.ResolveReference(parsed)
-	switch strings.ToLower(strings.TrimSpace(resolved.Hostname())) {
-	case "skiddle.com", "www.skiddle.com":
-		resolved.Host = "www.skiddle.com"
-	default:
+	resolved := parsed
+	if base != nil {
+		resolved = base.ResolveReference(parsed)
+	}
+	if resolved.User != nil || (resolved.Scheme != "https" && resolved.Scheme != "http") {
 		return "", false
 	}
-
 	path := strings.TrimSuffix(resolved.EscapedPath(), "/")
-	if !deliciousClamSkiddleEventPathPattern.MatchString(path) && !deliciousClamSkiddleWhatsOnPathPattern.MatchString(path) {
+	switch strings.ToLower(strings.TrimSpace(resolved.Hostname())) {
+	case "skiddle.com", "www.skiddle.com":
+		if !deliciousClamSkiddleEventPathPattern.MatchString(path) && !deliciousClamSkiddleWhatsOnPathPattern.MatchString(path) {
+			return "", false
+		}
+		resolved.Host = "www.skiddle.com"
+	case "fatsoma.com", "www.fatsoma.com":
+		if !fatsomaEventPathPattern.MatchString(path) {
+			return "", false
+		}
+		resolved.Host = "www.fatsoma.com"
+	default:
 		return "", false
 	}
 
@@ -124,35 +143,48 @@ func deliciousClamResolvedTicketURL(base *url.URL, raw string) (string, bool) {
 	if strings.HasSuffix(resolved.Path, "/") && resolved.Path != "/" {
 		resolved.Path = strings.TrimSuffix(resolved.Path, "/")
 	}
-	if resolved.Scheme == "" {
-		resolved.Scheme = "https"
-	}
 	return resolved.String(), true
 }
 
-func deliciousClamTicketPageCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
-	text := deliciousClamCleanText(raw)
-	lines := deliciousClamCleanLines(text)
-	bodyLines := deliciousClamBodyCleanLines(raw)
-	skip := ParseSkip{UID: strings.TrimSpace(pageURL)}
-
-	title := deliciousClamTitle(lines)
-	skip.Summary = title
-	if title == "" {
-		skip.Reason = "missing event title"
-		return EventCandidate{}, skip, nil
+func deliciousClamTicketPageCandidate(pageURL string, raw []byte, capturedAt time.Time) (EventCandidate, ParseSkip, error) {
+	if _, ok := deliciousClamResolvedTicketURL(nil, pageURL); !ok {
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("unsupported Delicious Clam ticket page URL")
 	}
-	if deliciousClamHasNonMusicSignal(title, lines) {
-		skip.Reason = "non-music event"
-		return EventCandidate{}, skip, nil
+	page, err := url.Parse(strings.TrimSpace(pageURL))
+	if err != nil {
+		return EventCandidate{}, ParseSkip{}, err
 	}
-
-	venueText, venueRaw := deliciousClamVenueEvidence(bodyLines)
+	node, err := ticketJSONLDEventForPage(page, raw)
+	if err != nil {
+		return EventCandidate{}, ParseSkip{}, err
+	}
+	if node != nil {
+		return deliciousClamStructuredTicket(page, raw, node, capturedAt)
+	}
+	lines := deliciousClamEventLines(raw)
+	if len(lines) == 0 {
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("Delicious Clam ticket page has no event heading")
+	}
+	title := strings.TrimPrefix(lines[0], "# ")
+	skip := ParseSkip{UID: strings.TrimSpace(pageURL), Summary: title}
+	venueText, venueRaw := deliciousClamVenueEvidence(lines[1:])
 	if venueText == "" {
 		skip.Reason = "unsupported venue"
 		return EventCandidate{}, skip, nil
 	}
 
+	// The venue panel can prove the address, but its ads and cookie prompts aren't event copy.
+	for i, line := range lines {
+		if strings.EqualFold(line, "## Nearby Accommodation") || strings.EqualFold(line, "## Venue") {
+			lines = lines[:i]
+			break
+		}
+	}
+	if deliciousClamHasNonMusicSignal(lines) {
+		skip.Reason = "non-music event"
+		skip.Filtered = true
+		return EventCandidate{}, skip, nil
+	}
 	startAt, _, multiDay, ok := deliciousClamStartAt(lines)
 	if !ok {
 		skip.Reason = "missing event start time"
@@ -160,9 +192,10 @@ func deliciousClamTicketPageCandidate(pageURL string, raw []byte) (EventCandidat
 	}
 	if multiDay {
 		skip.Reason = "multi-day event"
+		skip.Filtered = true
 		return EventCandidate{}, skip, nil
 	}
-	if !deliciousClamDateIsCurrentOrFuture(startAt, deliciousClamNow()) {
+	if !deliciousClamDateIsCurrentOrFuture(startAt, capturedAt) {
 		skip.Reason = "past event"
 		return EventCandidate{}, skip, nil
 	}
@@ -178,8 +211,39 @@ func deliciousClamTicketPageCandidate(pageURL string, raw []byte) (EventCandidat
 	}, ParseSkip{}, nil
 }
 
-func deliciousClamCleanText(raw []byte) string {
-	return semanticDescriptionText(string(raw))
+func deliciousClamStructuredTicket(page *url.URL, raw []byte, node map[string]any, capturedAt time.Time) (EventCandidate, ParseSkip, error) {
+	candidate, skip, err := ticketJSONLDCandidate(page, raw, node, deliciousClamStructuredVenue)
+	if err != nil || skip.Reason != "" {
+		return candidate, skip, err
+	}
+	start, _ := time.Parse(time.RFC3339, candidate.StartAt)
+	end, _ := time.Parse(time.RFC3339, candidate.EndAt)
+	skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary}
+	switch {
+	case deliciousClamHasNonMusicSignal([]string{candidate.Summary, candidate.Description}):
+		skip.Reason = "non-music event"
+		skip.Filtered = true
+	case !end.IsZero() && end.Sub(start) >= 24*time.Hour:
+		skip.Reason = "multi-day event"
+		skip.Filtered = true
+	case !deliciousClamDateIsCurrentOrFuture(start, capturedAt):
+		skip.Reason = "past event"
+	default:
+		return candidate, ParseSkip{}, nil
+	}
+	return EventCandidate{}, skip, nil
+}
+
+func deliciousClamStructuredVenue(name, address string) (string, string, bool) {
+	if !strings.EqualFold(name, deliciousClamVenueName) || !deliciousClamAddress(address) {
+		return "", "", false
+	}
+	return deliciousClamVenueName, name + ", " + address, true
+}
+
+func deliciousClamAddress(value string) bool {
+	lower := strings.ToLower(value)
+	return strings.Contains(lower, "12 exchange street") || strings.Contains(lower, "s2 5ts")
 }
 
 func deliciousClamCleanLines(text string) []string {
@@ -195,74 +259,37 @@ func deliciousClamCleanLines(text string) []string {
 	return out
 }
 
-func deliciousClamBodyCleanLines(raw []byte) []string {
+func deliciousClamEventLines(raw []byte) []string {
 	body := string(raw)
 	if match := deliciousClamBodyPattern.FindStringSubmatch(body); len(match) == 2 {
 		body = match[1]
 	} else {
 		body = deliciousClamHeadPattern.ReplaceAllString(body, " ")
 	}
-	return deliciousClamCleanLines(semanticDescriptionText(body))
-}
-
-func deliciousClamTitle(lines []string) string {
-	for _, line := range lines {
-		title := deliciousClamHeadingText(line)
-		if title == "" {
-			continue
-		}
-		if deliciousClamIsBoilerplateHeading(title) {
-			continue
-		}
-		return title
-	}
-	return ""
-}
-
-func deliciousClamHeadingText(line string) string {
-	line = strings.TrimSpace(line)
-	if !strings.HasPrefix(line, "#") {
-		return ""
-	}
-	title := strings.TrimSpace(strings.TrimLeft(line, "#"))
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return ""
-	}
-	return title
-}
-
-func deliciousClamIsBoilerplateHeading(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "back to all events", "tickets here", "venue", "hours", "about", "google calendar", "ics", "earlier event":
-		return true
-	default:
-		return false
-	}
-}
-
-func deliciousClamHasNonMusicSignal(title string, lines []string) bool {
-	candidate := strings.ToLower(title + "\n" + strings.Join(lines, "\n"))
-	for _, keyword := range []string{"comedy", "film", "workshop", "market", "talk", "quiz", "theatre", "poetry"} {
-		if strings.Contains(candidate, keyword) {
-			return true
+	lines := deliciousClamCleanLines(semanticDescriptionText(body))
+	// Both providers put category navigation (including comedy and film) before the event H1.
+	for i, line := range lines {
+		if strings.HasPrefix(line, "# ") {
+			return lines[i:]
 		}
 	}
-	return false
+	return nil
+}
+
+func deliciousClamHasNonMusicSignal(lines []string) bool {
+	return deliciousClamNonMusicPattern.MatchString(strings.Join(lines, "\n"))
 }
 
 func deliciousClamVenueEvidence(lines []string) (string, string) {
 	for i, line := range lines {
-		lower := strings.ToLower(line)
 		switch {
-		case strings.Contains(lower, "12 exchange street"):
-			return deliciousClamVenueName, line
-		case strings.Contains(lower, "s2 5ts"):
-			return deliciousClamVenueName, line
-		case deliciousClamVenueFieldPattern.MatchString(line):
-			return deliciousClamVenueName, line
-		case deliciousClamVenueInSheffieldPattern.MatchString(line):
-			return deliciousClamVenueName, line
+		case deliciousClamAddress(line):
+			if strings.EqualFold(VenueLocationEvidenceHead(line), deliciousClamVenueName) {
+				return deliciousClamVenueName, line
+			}
+			return deliciousClamVenueName, deliciousClamVenueName + ", " + line
+		case deliciousClamVenueFieldPattern.MatchString(line), deliciousClamVenueInSheffieldPattern.MatchString(line):
+			return deliciousClamVenueName, deliciousClamVenueName
 		case strings.EqualFold(strings.TrimSpace(line), deliciousClamVenueName) && deliciousClamNearbyAddress(lines, i):
 			return deliciousClamVenueName, line
 		}
@@ -272,8 +299,7 @@ func deliciousClamVenueEvidence(lines []string) (string, string) {
 
 func deliciousClamNearbyAddress(lines []string, index int) bool {
 	for i := index + 1; i < len(lines) && i <= index+4; i++ {
-		lower := strings.ToLower(lines[i])
-		if strings.Contains(lower, "12 exchange street") || strings.Contains(lower, "s2 5ts") {
+		if deliciousClamAddress(lines[i]) {
 			return true
 		}
 	}
@@ -350,11 +376,12 @@ func deliciousClamDateText(line string) (string, bool) {
 	return "", false
 }
 
-func deliciousClamListingDateIsCurrentOrFuture(anchor []byte, attrs map[string]string, now time.Time) bool {
+func deliciousClamListingDateIsCurrentOrFuture(anchor, prefix []byte, attrs map[string]string, now time.Time) bool {
 	fields := []string{
 		semanticDescriptionText(string(anchor)),
 		attrs["aria-label"],
 		attrs["title"],
+		semanticInlineText(string(prefix)),
 	}
 	for _, field := range fields {
 		dateText, ok := deliciousClamDateText(field)

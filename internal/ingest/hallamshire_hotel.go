@@ -10,70 +10,90 @@ import (
 
 const hallamshireHotelAllDayFallbackBasis = "Hallamshire Hotel all-day fallback 19:30 Europe/London"
 
-var hallamshireHotelURLPattern = regexp.MustCompile(`(?i)https?://[^\s"'<>\\]+`)
+var (
+	hallamshireHotelURLPattern        = regexp.MustCompile(`(?i)https?://[^\s"'<>\\]+`)
+	hallamshireHotelEventsFeedPattern = regexp.MustCompile(`(?i)<[a-z][^>]*\sdata-events-feed(?:[\s=][^>]*)?>`)
+	hallamshireHotelCalendarIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+@group\.calendar\.google\.com$`)
+	hallamshireHotelFieldPattern      = regexp.MustCompile(`(?m)^[ \t]*([A-Z_]+)[ \t]*:`)
+	hallamshireHotelNonListingPattern = regexp.MustCompile(`(?i)^(test|241 Wednesdays|private party)$|\bquiz(?:\s*:|$)`)
+)
 
 func hallamshire_hotel_cfg_filestring(baseURL string, body []byte, limit int) ([]string, error) {
-	return ExtractHiddenCalendarLinks(baseURL, body, limit)
+	if limit <= 0 {
+		return nil, nil
+	}
+	feed := hallamshireHotelEventsFeedPattern.Find(body)
+	if feed == nil {
+		// Older snapshots embed the ICS URL in cfgFilestring.
+		return ExtractHiddenCalendarLinks(baseURL, body, limit)
+	}
+	id, err := url.PathUnescape(strings.TrimSpace(parseHTMLAttributes(string(feed))["data-calendar-id"]))
+	if err != nil || !hallamshireHotelCalendarIDPattern.MatchString(id) {
+		return nil, fmt.Errorf("invalid Hallamshire Hotel events calendar ID")
+	}
+	return []string{"https://calendar.google.com/calendar/ical/" + url.QueryEscape(id) + "/public/basic.ics"}, nil
 }
 
 func ParseHallamshireHotelICS(raw []byte) ParseResult {
-	lines := unfoldICSLines(string(raw))
-	var result ParseResult
-	var event []icsProperty
-	inEvent := false
-
-	for _, line := range lines {
-		prop, ok := parseICSProperty(line)
-		if !ok {
-			continue
-		}
-		switch prop.name {
-		case "BEGIN":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if inEvent {
-					result.Errors = append(result.Errors, "nested VEVENT")
-				}
-				inEvent = true
-				event = event[:0]
-			}
-		case "END":
-			if strings.EqualFold(prop.value, "VEVENT") {
-				if !inEvent {
-					result.Errors = append(result.Errors, "END:VEVENT without BEGIN:VEVENT")
-					continue
-				}
-				candidate, skip := parseHallamshireHotelEvent(event)
-				if skip.Reason != "" {
-					result.Skips = append(result.Skips, skip)
-				} else {
-					result.Candidates = append(result.Candidates, candidate)
-				}
-				inEvent = false
-				event = nil
-			}
-		default:
-			if inEvent {
-				event = append(event, prop)
-			}
-		}
-	}
-
-	if inEvent {
-		result.Errors = append(result.Errors, "unterminated VEVENT")
-	}
-	return result
+	return parseHallamshireHotelICSAt(raw, time.Time{})
 }
 
-func parseHallamshireHotelEvent(properties []icsProperty) (EventCandidate, ParseSkip) {
+func parseHallamshireHotelICSAt(raw []byte, capturedAt time.Time) ParseResult {
+	today, err := londonDayStart(capturedAt)
+	if err != nil {
+		return ParseResult{Errors: []string{err.Error()}}
+	}
+	return parseICSEvents(raw, func(event []icsProperty) (EventCandidate, ParseSkip) {
+		return parseHallamshireHotelEvent(event, today)
+	})
+}
+
+func parseHallamshireHotelEvent(properties []icsProperty, today time.Time) (EventCandidate, ParseSkip) {
+	description := cleanICSValue(firstValue(properties, "DESCRIPTION"))
+	fields := hallamshireHotelWebsiteFields(description)
+	title := semanticInlineText(fields["TITLE"])
+	if title != "" && cleanICSValue(firstValue(properties, "SUMMARY")) == "" {
+		properties = append([]icsProperty{{name: "SUMMARY", value: title}}, properties...)
+	}
+
+	candidate, skip := parseHallamshireHotelOccurrence(properties)
+	if skip.Reason != "" {
+		skip.Summary = firstNonEmpty(title, skip.Summary)
+		return EventCandidate{}, skip
+	}
+	ticket := description
+	if fields != nil {
+		candidate.Summary = firstNonEmpty(title, candidate.Summary)
+		skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Filtered: true}
+		if hallamshireHotelNonListingPattern.MatchString(candidate.Summary) {
+			skip.Reason = "filtered non-music listing"
+			return EventCandidate{}, skip
+		}
+		startAt, err := time.Parse(time.RFC3339, candidate.StartAt)
+		if err == nil && startAt.Before(today) {
+			skip.Reason = "past event"
+			return EventCandidate{}, skip
+		}
+		candidate.Description = semanticDescriptionText(fields["DESCRIPTION"])
+		candidate.ImageAlt = candidate.Summary
+		images := hallamshireHotelURLCandidates(fields["HERO_IMAGE"])
+		if len(images) > 0 && validateRemoteImageURL(images[0]) == nil {
+			candidate.ImageSourceURL = images[0]
+		}
+		ticket = fields["TICKET_LINK"]
+	}
+	candidate.URL = hallamshireHotelFirstTrustedDetailURL(ticket, cleanICSValue(firstValue(properties, "URL")))
+	candidate.SourceURLSourceIdentityDisabled = candidate.URL != ""
+	return candidate, ParseSkip{}
+}
+
+func parseHallamshireHotelOccurrence(properties []icsProperty) (EventCandidate, ParseSkip) {
 	uid := cleanICSValue(firstValue(properties, "UID"))
 	occurrenceUID := icsOccurrenceUID(uid, properties)
 	summary := cleanICSValue(firstValue(properties, "SUMMARY"))
 	rawLocation := strings.TrimSpace(firstValue(properties, "LOCATION"))
 	location := cleanICSValue(rawLocation)
 	status := cleanICSValue(firstValue(properties, "STATUS"))
-	description := cleanICSValue(firstValue(properties, "DESCRIPTION"))
-	detailURL := hallamshireHotelFirstTrustedDetailURL(description, cleanICSValue(firstValue(properties, "URL")))
-
 	skip := ParseSkip{UID: occurrenceUID, Summary: summary}
 	if summary == "" {
 		skip.Reason = "missing summary"
@@ -81,6 +101,7 @@ func parseHallamshireHotelEvent(properties []icsProperty) (EventCandidate, Parse
 	}
 	if strings.EqualFold(status, "CANCELLED") {
 		skip.Reason = "cancelled"
+		skip.Filtered = true
 		return EventCandidate{}, skip
 	}
 
@@ -95,18 +116,7 @@ func parseHallamshireHotelEvent(properties []icsProperty) (EventCandidate, Parse
 		return EventCandidate{}, skip
 	}
 	if !allDay {
-		candidate, parseSkip := parseEvent(properties)
-		if parseSkip.Reason != "" {
-			return EventCandidate{}, parseSkip
-		}
-		if detailURL != "" {
-			candidate.URL = detailURL
-			candidate.SourceURLSourceIdentityDisabled = true
-		} else {
-			candidate.URL = ""
-			candidate.SourceURLSourceIdentityDisabled = false
-		}
-		return candidate, ParseSkip{}
+		return parseEvent(properties)
 	}
 	if reason != "" {
 		skip.Reason = reason
@@ -114,30 +124,47 @@ func parseHallamshireHotelEvent(properties []icsProperty) (EventCandidate, Parse
 	}
 	if !hallamshireHotelAllDaySummaryAllowed(summary) {
 		skip.Reason = "filtered non-music all-day event"
+		skip.Filtered = true
 		return EventCandidate{}, skip
 	}
-
 	startAt, err := hallamshireHotelFallbackStartAt(startDate)
 	if err != nil {
 		skip.Reason = fmt.Sprintf("fallback start time unavailable: %v", err)
 		return EventCandidate{}, skip
 	}
-
 	return EventCandidate{
-		UID:                             occurrenceUID,
-		Summary:                         summary,
-		Description:                     description,
-		Location:                        location,
-		LocationRaw:                     rawLocation,
-		URL:                             detailURL,
-		ImageSourceURL:                  firstICSImageURL(properties),
-		ImageAlt:                        summary,
-		Status:                          status,
-		StartAt:                         formatTime(startAt),
-		StartAtInferred:                 true,
-		StartAtBasis:                    hallamshireHotelAllDayFallbackBasis,
-		SourceURLSourceIdentityDisabled: detailURL != "",
+		Summary:         summary,
+		Description:     cleanICSValue(firstValue(properties, "DESCRIPTION")),
+		ImageAlt:        summary,
+		UID:             occurrenceUID,
+		Location:        location,
+		LocationRaw:     rawLocation,
+		ImageSourceURL:  firstICSImageURL(properties),
+		Status:          status,
+		StartAt:         formatTime(startAt),
+		StartAtInferred: true,
+		StartAtBasis:    hallamshireHotelAllDayFallbackBasis,
 	}, ParseSkip{}
+}
+
+// The website stores its display fields and ticket and image links together in DESCRIPTION.
+func hallamshireHotelWebsiteFields(description string) map[string]string {
+	text := htmlLineBreakPattern.ReplaceAllString(description, "\n")
+	matches := hallamshireHotelFieldPattern.FindAllStringSubmatchIndex(text, -1)
+	fields := make(map[string]string)
+	for i, match := range matches {
+		end := len(text)
+		if i+1 < len(matches) {
+			end = matches[i+1][0]
+		}
+		fields[text[match[2]:match[3]]] = strings.TrimSpace(text[match[1]:end])
+	}
+	_, image := fields["HERO_IMAGE"]
+	_, ticket := fields["TICKET_LINK"]
+	if !image && !ticket {
+		return nil
+	}
+	return fields
 }
 
 func hallamshireHotelAllDayStartDate(properties []icsProperty, startProp icsProperty) (time.Time, bool, string, error) {

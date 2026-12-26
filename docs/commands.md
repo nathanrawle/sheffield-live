@@ -172,7 +172,8 @@ Live ingest:
 - `-contact` overrides the contact detail used in the default user agent
 - `-contact none|null|false` suppresses contact info in the default user agent even when git `user.email` is set
 - when `-user-agent` is omitted, the command uses `sheffield-live ingest/1.0` and appends `(contact: <email>)` when it can derive an email from local or global git `user.email`
-- supports `sidney-and-matilda`, `yellow-arch`, `cafe-no-9`, `jazz-at-the-lescar`, `the-greystones`, `leadmill`, and `corporation`
+- supported source keys come from the [source catalog](sources.md#source-catalog) in [config/sources](../config/sources/)
+- each GET has one timeout budget across both attempts. HTTP 502, 503 and 504 get one retry after a second unless the server specifies a wait. HTTP 429 requires an explicit `Retry-After`. A requested delay must be valid, at most two seconds and shorter than the remaining budget
 - no `-source` emits one aggregated JSON report under `results`
 - fetches the selected source page
 - Sidney & Matilda snapshots the source page, fetched ICS payloads, and linked event detail pages. ICS remains authoritative for event identity/times; detail pages enrich blank descriptions from clean schema.org `Event` JSON-LD or bounded event content only. The source page also supplies room evidence for known room labels such as Factory, Basement, and Gallery.
@@ -281,3 +282,21 @@ Image focus repair:
 - recomputes image focus metadata on `image_assets`, `review_candidates`, and `events`
 - emits `image_focus` with dry-run/apply state, `updated`, `defaulted`, `missing_files`, `decode_failures`, and any per-asset errors
 - returns non-zero only when the report's `errors` list is non-empty
+
+### Checking all sources in isolation
+
+Run from the repository root with both storage paths isolated. This exercises staging and snapshot cleanup without touching the normal database or media.
+
+```bash
+work=$(mktemp -d)
+mkdir -p "$work/media/events"
+DB_PATH="$work/events.db" MEDIA_ROOT="$work/media" go run ./cmd/ingest \
+  >"$work/report.json" 2>"$work/ingest.log"
+jq -r '.results[] | [.source, .report.status, .report.totals.candidates,
+  .report.totals.skips, (.report.totals.unavailable_pages // 0),
+  .report.totals.errors] | @tsv' "$work/report.json"
+```
+
+Check `unavailable_pages` even when the command succeeds. An empty Skiddle HTTP 202 can leave individual tickets unavailable at Alder or Delicious Clam. The report preserves the other listings and identifies the affected page in `calendars[].warnings`. A run with only unavailable pages fails.
+
+A zero-candidate run can succeed when the parser explicitly marked every recognised listing as filtered. Inspect `calendars[].skips` and the `filtered` log field for the reasons. An empty page, unrecognised markup or an unexpected skip alone still fails. Replay uses the original capture time for date-sensitive filters.

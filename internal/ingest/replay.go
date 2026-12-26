@@ -125,7 +125,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 		return replayFinalizeReport(report, sourceCfg)
 	}
 
-	pageParse, err := parseReplaySourcePage(sourceCfg, pageBaseURL, page.body, opts.Limit, page.snapshot.CapturedAt)
+	pageParse, err := parseSourcePage(sourceCfg, pageBaseURL, page.body, opts.Limit, page.snapshot.CapturedAt)
 	if err != nil {
 		report.Errors = append(report.Errors, err.Error())
 		return replayFinalizeReport(report, sourceCfg)
@@ -173,7 +173,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				report.Totals.Snapshots++
 				continue
 			}
-			parse := parseICSForSource(sourceCfg, snapshot.body)
+			parse := parseICSForSource(sourceCfg, snapshot.body, snapshot.snapshot.CapturedAt)
 			parse.Candidates = mergeRoomEvidence(parse.Candidates, roomEvidence)
 			calendar.Candidates = attachExistingCandidateImages(ctx, st, mergeDetailDescriptions(parse.Candidates, detailResult.Descriptions))
 			calendar.Skips = parse.Skips
@@ -204,19 +204,11 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				URL:      link,
 				Snapshot: snapshotReportFromEnvelope(snapshot.snapshot, snapshot.envelope, snapshot.body),
 			}
-			if snapshot.envelope.Truncated {
-				calendar.Errors = append(calendar.Errors, "detail page response was truncated")
-				report.Calendars = append(report.Calendars, calendar)
-				report.Totals.Snapshots++
+			report.Totals.Snapshots++
+			if report.skipLinkedPage(sourceCfg, calendar) {
 				continue
 			}
-			if !statusIsOK(snapshot.envelope.Metadata.StatusCode) {
-				calendar.Errors = append(calendar.Errors, fmt.Sprintf("detail page returned HTTP %d", snapshot.envelope.Metadata.StatusCode))
-				report.Calendars = append(report.Calendars, calendar)
-				report.Totals.Snapshots++
-				continue
-			}
-			parse, err := parseReplayLinkedPageForSource(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, snapshot.snapshot.CapturedAt)
+			parse, err := parseLinkedPageForSource(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, snapshot.snapshot.CapturedAt)
 			if err != nil {
 				return Report{}, fmt.Errorf("import run %d parse linked page %q: %w", importRunID, link, err)
 			}
@@ -224,10 +216,13 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 			calendar.Skips = parse.Skips
 			calendar.Errors = append(calendar.Errors, parse.Errors...)
 			report.Calendars = append(report.Calendars, calendar)
-			report.Totals.Snapshots++
 		}
 	case pageProcessSourcePage:
 		report.Links = appendUniqueStringsWithLimit(report.Links, opts.Limit, pageParse.Links...)
+		// Earlier Crookes runs captured only the lounge, even when the menu linked to /events.
+		if sourceCfg.Key == CrookesClubSource && len(report.Links) > 1 && strings.HasPrefix(run.Notes, "links=1 ") {
+			report.Links = report.Links[:1]
+		}
 		report.Calendars = append(report.Calendars, CalendarReport{
 			URL:        pageBaseURL,
 			Snapshot:   snapshotReportFromEnvelope(page.snapshot, page.envelope, page.body),
@@ -269,11 +264,12 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 				report.Totals.Snapshots++
 				continue
 			}
-			linkedParse, err := parseSourcePage(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, opts.Limit)
+			linkedParse, err := parseSourcePage(sourceCfg, firstNonEmpty(snapshot.envelope.Metadata.FinalURL, snapshot.envelope.Metadata.URL), snapshot.body, opts.Limit, snapshot.snapshot.CapturedAt)
 			if err != nil {
 				return Report{}, fmt.Errorf("import run %d parse source page %q: %w", importRunID, link, err)
 			}
 			calendar.Candidates = attachExistingCandidateImages(ctx, st, mergeDetailDescriptions(linkedParse.Parse.Candidates, detailResult.Descriptions))
+			calendar.DiscoveryOnly = linkedParse.Parse.DiscoveryOnly
 			calendar.Skips = linkedParse.Parse.Skips
 			calendar.Errors = append(calendar.Errors, linkedParse.Parse.Errors...)
 			report.Calendars = append(report.Calendars, calendar)
@@ -298,47 +294,6 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 	}
 
 	return replayFinalizeReport(report, sourceCfg)
-}
-
-func parseReplaySourcePage(cfg sourceConfig, pageURL string, body []byte, limit int, capturedAt time.Time) (sourcePageParseResult, error) {
-	restore := replaySourceClock(cfg, capturedAt)
-	defer restore()
-
-	return parseSourcePage(cfg, pageURL, body, limit)
-}
-
-func parseReplayLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, capturedAt time.Time) (ParseResult, error) {
-	restore := replaySourceClock(cfg, capturedAt)
-	defer restore()
-
-	return parseLinkedPageForSource(cfg, pageURL, body)
-}
-
-func replaySourceClock(cfg sourceConfig, capturedAt time.Time) func() {
-	if capturedAt.IsZero() {
-		return func() {}
-	}
-
-	switch cfg.Key {
-	case TheWashingtonSource:
-		old := theWashingtonNow
-		theWashingtonNow = func() time.Time {
-			return capturedAt
-		}
-		return func() {
-			theWashingtonNow = old
-		}
-	case DeliciousClamSource:
-		old := deliciousClamNow
-		deliciousClamNow = func() time.Time {
-			return capturedAt
-		}
-		return func() {
-			deliciousClamNow = old
-		}
-	default:
-		return func() {}
-	}
 }
 
 type decodedReplaySnapshot struct {
@@ -386,11 +341,7 @@ func snapshotReportFromEnvelope(snapshot ReplaySnapshot, envelope SnapshotEnvelo
 }
 
 func replayFinalizeReport(report Report, cfg sourceConfig) (Report, error) {
-	report = recalculateReportTotals(report)
-	if noUsableCalendar(report.Calendars) {
-		report.Errors = append(report.Errors, noUsableListingsMessage(cfg))
-		report.Totals.Errors++
-	}
+	report = validateListings(report, cfg)
 	if report.Totals.Errors > 0 {
 		report.Status = importStatusFailed
 		return report, ErrRunFailed

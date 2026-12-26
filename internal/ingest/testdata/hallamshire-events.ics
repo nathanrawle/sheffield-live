@@ -1,0 +1,22 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+X-WR-CALNAME:Hallamshire Hotel Website
+BEGIN:VEVENT
+UID:past@google.com
+DTSTART:20260610T180000Z
+SUMMARY:Past Show
+DESCRIPTION:TITLE: Past Show<br>DESCRIPTION:<br>HERO_IMAGE:<br>TICKET_LINK:
+ https://www.fatsoma.com/e/past/past-show<br>PRICE: £10
+END:VEVENT
+BEGIN:VEVENT
+UID:series@google.com
+RECURRENCE-ID;TZID=Europe/London:20260611T190000
+DTSTART:20260611T183000Z
+DTEND:20260611T220000Z
+SUMMARY:GIG: SUMMER BAND
+DESCRIPTION:TITLE: Summer Band<br>DESCRIPTION: A live show.<br>With support.
+ <br>HERO_IMAGE: <a href="https://leadmill.co.uk/uploads/band.jpg?w=200&amp\;
+ h=200">Poster</a><br>TICKET_LINK: <a href="https://www.skiddle.com/event/
+ band">Tickets</a><br>PRICE: £10<br>DOORS_TIME: 18:00<br>ACTIVE: false
+END:VEVENT
+END:VCALENDAR
