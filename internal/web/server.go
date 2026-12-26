@@ -2883,7 +2883,8 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 		http.Error(w, "event venue not found", http.StatusInternalServerError)
 		return
 	}
-	event = eventWithPublicLinks(event, venue)
+	venue = publicVenue(venue)
+	event.CalendarURL = calendarSource(event)
 	venueNames := map[string]string{venue.Slug: venue.Name}
 	var secondarySources []store.EventSecondarySourceInfo
 	if s.secondarySourceStore != nil {
@@ -2931,32 +2932,13 @@ func (s *Server) renderEventDetailPage(w http.ResponseWriter, r *http.Request, e
 	s.renderPage(w, "templates/event_detail.html", data)
 }
 
-func eventWithPublicLinks(event domain.Event, venue domain.Venue) domain.Event {
-	sourceURL := strings.TrimSpace(event.SourceURL)
-	officialListingURL := strings.TrimSpace(event.OfficialListingURL)
-	calendarURL := ""
-	for _, candidate := range []string{event.CalendarURL, officialListingURL, sourceURL} {
-		candidate = strings.TrimSpace(candidate)
+func calendarSource(event domain.Event) string {
+	for _, candidate := range []string{event.CalendarURL, event.OfficialListingURL, event.SourceURL} {
 		if ingest.IsCalendarURL(candidate) {
-			calendarURL = candidate
-			break
+			return strings.TrimSpace(candidate)
 		}
 	}
-
-	if officialListingURL == "" || ingest.IsCalendarURL(officialListingURL) {
-		switch venueWebsite := strings.TrimSpace(venue.Website); {
-		case sourceURL != "" && !ingest.IsCalendarURL(sourceURL):
-			officialListingURL = sourceURL
-		case venueWebsite != "" && !ingest.IsCalendarURL(venueWebsite):
-			officialListingURL = venueWebsite
-		default:
-			officialListingURL = ""
-		}
-	}
-
-	event.OfficialListingURL = officialListingURL
-	event.CalendarURL = calendarURL
-	return event
+	return ""
 }
 
 func (s *Server) handleVenues(w http.ResponseWriter, r *http.Request) {
@@ -2966,10 +2948,13 @@ func (s *Server) handleVenues(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "load venues", http.StatusInternalServerError)
 		return
 	}
+	for i, venue := range venues {
+		venues[i] = publicVenue(venue)
+	}
 	data := PageData{
 		SiteName:        "Sheffield Live",
 		PageTitle:       "Venues",
-		MetaDescription: "Sheffield venues with upcoming live music listings.",
+		MetaDescription: "Sheffield live music venues, addresses and listings.",
 		Active:          "venues",
 		Now:             s.now(),
 		Venues:          venues,
@@ -2988,6 +2973,7 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 		http.NotFound(w, r)
 		return
 	}
+	venue = publicVenue(venue)
 	now := s.now()
 	events, err := s.catalog.ListEventsForVenue(r.Context(), slug)
 	if err != nil {

@@ -46,7 +46,8 @@ type EventDetailView struct {
 	Images             []EventImageView
 	HasCarousel        bool
 	DescriptionHTML    template.HTML
-	OfficialListingURL string
+	ListingURL         string
+	ListingLabel       string
 	CalendarURL        string
 	SourceCheckedLabel string
 	WhenDateLabel      string
@@ -135,6 +136,7 @@ func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceIma
 		}
 	}
 
+	listingURL, listingLabel := publicListing(event, venue)
 	return EventDetailView{
 		HeaderClass:        headerClass,
 		Title:              publicEventTitle(event, map[string]string{venue.Slug: venue.Name}),
@@ -143,7 +145,8 @@ func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceIma
 		Images:             images,
 		HasCarousel:        len(images) > 1,
 		DescriptionHTML:    descriptionHTML(event.Description),
-		OfficialListingURL: strings.TrimSpace(event.OfficialListingURL),
+		ListingURL:         listingURL,
+		ListingLabel:       listingLabel,
 		CalendarURL:        strings.TrimSpace(event.CalendarURL),
 		SourceCheckedLabel: sourceCheckedLabel(event, p.loc),
 		WhenDateLabel:      event.Start.In(p.loc).Format("Monday, 2 January 2006"),

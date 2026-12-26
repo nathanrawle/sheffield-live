@@ -30,7 +30,7 @@
     <div class="event-detail-copy">
       <div class="lede description-copy">{{.EventDetail.DescriptionHTML}}</div>
       <p class="event-actions">
-        {{with .EventDetail.OfficialListingURL}}<a class="primary-button" href="{{.}}">View official listing</a>{{end}}
+        {{with .EventDetail.ListingURL}}<a class="primary-button" href="{{.}}">{{$.EventDetail.ListingLabel}}</a>{{end}}
         {{with .EventDetail.CalendarURL}}
         <a class="icon-button" href="{{.}}" aria-label="Open calendar item" title="Open calendar item">
           <svg aria-hidden="true" viewBox="0 0 24 24">

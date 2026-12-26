@@ -7377,7 +7377,7 @@ func TestEventDetailFallsBackToVenueWebsiteWhenOnlyCalendarSourceIsAvailable(t *
 	))
 
 	body := renderPath(t, server, "/events/legacy-calendar-source")
-	assertContains(t, body, `class="primary-button" href="https://example.test/leadmill">View official listing`)
+	assertContains(t, body, `class="primary-button" href="https://example.test/leadmill">View venue website`)
 	assertContains(t, body, `class="icon-button" href="https://example.test/events.ics" aria-label="Open calendar item"`)
 	assertNotContains(t, body, `class="primary-button" href="https://example.test/events.ics"`)
 }
