@@ -614,6 +614,17 @@ END:VCALENDAR`)}
 	if err != nil || !reflect.DeepEqual(result.Calendars, report.Calendars) {
 		t.Fatalf("replay without artwork %+v, error %v", result, err)
 	}
+
+	detail.FinalURL = "https://hagglerscorner.co.uk/events/another-show/"
+	fetcher.results[detailURL] = detail
+	redirected := &fakeStore{now: when}
+	report, err = RunManual(context.Background(), redirected, fetcher, Options{Source: HagglersCornerSource, Limit: 1})
+	if err != nil || report.Status != importStatusSucceeded || !reflect.DeepEqual(report.Calendars, result.Calendars) {
+		t.Fatalf("redirected artwork should leave the listing unchanged: %+v, error %v", report, err)
+	}
+	if len(redirected.snapshots) != 2 {
+		t.Fatal("unexpected snapshot of another show's artwork")
+	}
 }
 
 func TestHagglersCornerArtworkSkipsVenueDefaults(t *testing.T) {
