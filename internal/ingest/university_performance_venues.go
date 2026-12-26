@@ -116,6 +116,7 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 	}
 
 	ticketURL := universityPerformanceVenuesTicketURL(pageURL, raw)
+	imageURL := firstDocumentImageURL(pageURL, raw)
 	candidates := make([]EventCandidate, 0, len(dates))
 	for _, date := range dates {
 		startAt := time.Date(date.Year(), date.Month(), date.Day(), startHour, startMinute, 0, 0, loc)
@@ -129,13 +130,15 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 		}
 
 		candidate := EventCandidate{
-			UID:         uid,
-			Summary:     title,
-			Location:    venueDisplay,
-			LocationRaw: venueRaw,
-			URL:         pageURL,
-			Status:      "Listed",
-			StartAt:     formatTime(startAt),
+			UID:            uid,
+			Summary:        title,
+			Location:       venueDisplay,
+			LocationRaw:    venueRaw,
+			URL:            pageURL,
+			ImageSourceURL: imageURL,
+			ImageAlt:       title,
+			Status:         "Listed",
+			StartAt:        formatTime(startAt),
 		}
 		candidates = append(candidates, candidate)
 	}
