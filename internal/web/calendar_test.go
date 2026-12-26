@@ -52,10 +52,10 @@ func TestSingleEventCalendar(t *testing.T) {
 
 func TestCalendarTextAndLocalTime(t *testing.T) {
 	venue := domain.Venue{Slug: "cafe", Name: "Café, Bar; Upstairs", Address: "Stage A\r\nBEGIN:VEVENT\r\nSheffield"}
-	event := domain.Event{Slug: "summer", Name: strings.Repeat("Été ☀ ", 20) + "A, B; C \\ D", VenueSlug: venue.Slug,
+	event := domain.Event{Slug: strings.Repeat("summer-", 12) + "show", Name: strings.Repeat("Été ☀ ", 20) + "A, B; C \\ D", VenueSlug: venue.Slug,
 		Start: fixtureLocalTime(2026, time.July, 1, 20, 0), PublicationState: domain.PublicationStateProvisional}
 	server := mustClockedServer(t, store.NewStore([]domain.Venue{venue}, []domain.Event{event}))
-	body := renderPath(t, server, "/events/summer/calendar.ics")
+	body := renderPath(t, server, "/events/"+event.Slug+"/calendar.ics")
 	assertContains(t, body, "DTSTART:20260701T190000Z\r\n")
 	assertContains(t, body, "STATUS:TENTATIVE\r\n")
 	assertNotContains(t, body, "DTEND:")
@@ -71,7 +71,7 @@ func TestCalendarTextAndLocalTime(t *testing.T) {
 	assertContains(t, unfolded, "A\\, B\\; C \\\\ D")
 	assertContains(t, unfolded, "Café\\, Bar\\; Upstairs")
 	parsed := ingest.ParseICS([]byte(body))
-	if len(parsed.Candidates) != 1 || parsed.Candidates[0].Summary != event.Name {
+	if len(parsed.Candidates) != 1 || parsed.Candidates[0].Summary != event.Name || parsed.Candidates[0].UID != event.Slug+"@sheaflive.com" {
 		t.Fatalf("round trip: %+v", parsed)
 	}
 }

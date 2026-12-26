@@ -5438,6 +5438,14 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 	assertContains(t, body, "<strong>Genre</strong>: Post-punk")
 	assertContains(t, body, "Late update from a secondary listing.")
 	assertContains(t, body, "Primary source")
+
+	if _, err := db.Exec(`UPDATE sources SET url = ? WHERE id = ?`, "https://example.test/events/ics/", sourceID); err != nil {
+		t.Fatal(err)
+	}
+	body = renderPath(t, server, "/events/secondary-source-event")
+	assertNotContains(t, body, "https://example.test/events/ics/")
+	assertContains(t, body, "<h3>Songkick mirror</h3>")
+	assertContains(t, body, "Late update from a secondary listing.")
 }
 
 func TestSQLiteEventDetailOmitsSecondarySourceInfoWhenNoneExists(t *testing.T) {

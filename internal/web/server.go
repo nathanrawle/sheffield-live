@@ -318,13 +318,8 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return t.In(localLocation).Format("15:04")
 		},
-		"venueName": publicVenueName,
-		"venueArea": func(venueAreas map[string]string, slug string) string {
-			if venueAreas == nil {
-				return ""
-			}
-			return strings.TrimSpace(venueAreas[slug])
-		},
+		"venueName":        publicVenueName,
+		"publicWebsite":    publicWebsite,
 		"eventRoomText":    eventRoomText,
 		"eventStatusLabel": eventStatusLabel,
 		"showCount":        showCount,
