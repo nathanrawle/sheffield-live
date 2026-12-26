@@ -13,6 +13,7 @@ import (
 var greystonesAnchorPattern = regexp.MustCompile(`(?is)<a\b[^>]*>`)
 var greystonesMonthPathPattern = regexp.MustCompile(`^/(january|february|march|april|may|june|july|august|september|october|november|december)/?$`)
 var greystonesTitlePattern = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1>`)
+var greystonesFooterPattern = regexp.MustCompile(`(?i)<footer\b`)
 var greystonesTicketHeading = regexp.MustCompile(`(?is)^\s*<a\b[^>]*>\s*<img\b[^>]*>\s*</a>\s*$`)
 var greystonesMultipleTimes = regexp.MustCompile(`(?i)^(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s*(?:am|pm)?\s*(?:&|and)\s*(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s*(?:am|pm)$`)
 var errGreystonesMultipleTimes = errors.New("multiple explicit start times")
@@ -54,6 +55,9 @@ func ExtractTheGreystonesMonthLinks(baseURL string, body []byte, limit int) ([]s
 }
 
 func ParseTheGreystonesMonthPage(pageURL string, raw []byte) ParseResult {
+	if footer := greystonesFooterPattern.FindIndex(raw); footer != nil {
+		raw = raw[:footer[0]]
+	}
 	year, err := greystonesPageYear(raw)
 	if err != nil {
 		return ParseResult{Errors: []string{err.Error()}}

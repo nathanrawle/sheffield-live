@@ -14,6 +14,9 @@ const crookesClubLoungeRoomName = "Lounge"
 
 var (
 	crookesClubTicketPath        = regexp.MustCompile(`^/f/[0-9]+/?$`)
+	crookesClubTicketInfo        = regexp.MustCompile(`(?is)<h2\b[^>]*>\s*Event information\s*</h2>\s*<main\b[^>]*>(.*?)</main>`)
+	crookesClubTicketSubtitle    = regexp.MustCompile(`(?is)<p\b[^>]*\sclass=["']subtitle["'][^>]*>(.*?)</p>`)
+	crookesClubTicketBreak       = regexp.MustCompile(`(?i)<br\s*/?>[ \t]*\r?\n`)
 	crookesClubHeadingPattern    = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>`)
 	crookesClubHiddenTextPattern = regexp.MustCompile(`(?is)<div\b[^>]*\saria-hidden\s*=\s*["']true["'][^>]*>[^<]*</div>`)
 	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s*)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
@@ -137,7 +140,23 @@ func parseCrookesClubTicket(page *url.URL, raw []byte) ParseResult {
 	if !yellowArchNodeHasType(node["@type"], "MusicEvent") {
 		return ParseResult{Skips: []ParseSkip{{UID: candidate.UID, Summary: candidate.Summary, Reason: "missing music signal", Filtered: true}}}
 	}
+	if description := crookesClubTicketDescription(raw); description != "" {
+		candidate.Description = description
+	}
 	return ParseResult{Candidates: []EventCandidate{candidate}}
+}
+
+func crookesClubTicketDescription(raw []byte) string {
+	// WeGotTickets strips line breaks from JSON-LD and emits both <br> and a newline in HTML.
+	info := crookesClubTicketInfo.FindSubmatch(raw)
+	if info == nil {
+		return ""
+	}
+	body := semanticDescriptionText(crookesClubTicketBreak.ReplaceAllString(string(info[1]), "<br>"))
+	if subtitle := crookesClubTicketSubtitle.FindSubmatch(raw); subtitle != nil && body != "" {
+		return strings.TrimSpace(semanticDescriptionText(string(subtitle[1])) + "\n\n" + body)
+	}
+	return body
 }
 
 func crookesClubTicketVenue(name, address string) (string, string, bool) {
