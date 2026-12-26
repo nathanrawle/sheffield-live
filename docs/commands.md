@@ -82,11 +82,11 @@ The provisional room queue lists provisional room rows created from newly detect
 
 `/admin/configuration` exposes genre inference rules. Defaults are loaded from `config/genres.yaml`, copied into SQLite, and can be overridden through the admin page. Saving or deleting a rule recomputes stored event genres and refreshes the top-two `events.genre` summary cache.
 
-`/events` defaults to a date board with Tonight, Tomorrow, and populated days from the next seven local days. Empty day sections are omitted; if the unfiltered board has no upcoming shows, it renders a page-level empty state.
+`/events` shows tonight, tomorrow and seven more days in Sheffield time. It displays the date range and skips days without shows. **Show later dates** jumps to the next populated day in the all-dates view, keeping any venue and area filters.
 
-`/events` query parameters remain supported for direct links, even though the public page no longer shows filter controls:
+Use the date links for today, this weekend (Friday to Sunday), the next seven days including today, or all upcoming dates. **Clear filters** returns to the default board. Direct links accept these query parameters.
 
-- `window=all|today|tonight|week|weekend`
+- `window=all|today|tonight|week|weekend` (`tonight` is an alias for `today`)
 - `area={venue-neighbourhood}`
 - `venue={venue-slug}`
 

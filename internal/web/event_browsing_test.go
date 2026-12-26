@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html"
 	"strings"
 	"testing"
 	"time"
@@ -48,5 +49,46 @@ func TestPreviouslyImportedVenueLogoDoesNotReplaceArtwork(t *testing.T) {
 	})
 	if len(images) != 1 || images[0].URL != "/media/show.png" || !images[0].Active {
 		t.Fatalf("images = %+v, want only show artwork", images)
+	}
+}
+
+func TestEventDateNavigation(t *testing.T) {
+	venue := domain.Venue{Slug: "croft", Name: "The Croft", Neighbourhood: "Kelham & Neepsend"}
+	shows := []domain.Event{
+		{Slug: "last", Name: "Last day", VenueSlug: "croft", Start: fixtureLocalTime(2027, time.January, 3, 22, 0)},
+		{Slug: "later", Name: "Later show", VenueSlug: "croft", Start: fixtureLocalTime(2027, time.January, 6, 20, 0)},
+		{Slug: "hidden", Name: "Withheld show", VenueSlug: "croft", Start: fixtureLocalTime(2027, time.January, 4, 20, 0), PublicationState: domain.PublicationStateWithheld},
+	}
+	server := mustClockedServer(t, store.NewStore([]domain.Venue{venue}, shows))
+	server.SetClockForTesting(func() time.Time { return fixtureLocalTime(2026, time.December, 26, 14, 0) })
+	home := renderPath(t, server, "/")
+	assertContains(t, home, "26 Dec 2026 – 3 Jan 2027")
+	assertContains(t, home, "Last day")
+	assertNotContains(t, home, "Later show")
+	assertContains(t, home, `href="/events?window=all#day-2027-01-06">Show later dates`)
+	assertNotContains(t, home, "Clear filters")
+	all := renderPath(t, server, "/events?window=all")
+	assertContains(t, all, `id="day-2027-01-06"`)
+	assertContains(t, all, "Later show")
+	assertNotContains(t, all, "Withheld show")
+	assertNotContains(t, all, "Show later dates")
+	empty := html.UnescapeString(renderPath(t, server, "/events?window=tonight&venue=croft&area=Kelham+%26+Neepsend"))
+	for _, want := range []string{"Tonight", "26 Dec 2026", "The Croft", "Kelham & Neepsend", "No shows match these filters.", "Clear filters",
+		`href="/events?area=Kelham+%26+Neepsend&venue=croft&window=all#day-2027-01-03"`} {
+		assertContains(t, empty, want)
+	}
+}
+
+func TestBoardDatesFollowSheffieldTime(t *testing.T) {
+	server := mustClockedServer(t, store.NewStore(nil, nil))
+	server.SetClockForTesting(func() time.Time { return time.Date(2026, time.July, 2, 23, 30, 0, 0, time.UTC) })
+	for _, tc := range []struct{ path, dates string }{
+		{"/events", "3 Jul – 11 Jul 2026"},
+		{"/events?window=weekend", "3 Jul – 5 Jul 2026"},
+		{"/events?window=week", "3 Jul – 9 Jul 2026"},
+		{"/events?window=today", "3 Jul 2026"},
+		{"/events?window=all", "All upcoming dates"},
+	} {
+		assertContains(t, renderPath(t, server, tc.path), tc.dates)
 	}
 }

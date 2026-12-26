@@ -276,6 +276,51 @@ a:focus-visible {
   letter-spacing: 0;
 }
 
+.event-board-head {
+  margin-bottom: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.event-windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.event-windows a {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent);
+  text-align: center;
+  text-decoration: none;
+}
+
+.event-windows a:hover,
+.event-windows a:focus-visible {
+  border-color: var(--accent);
+}
+
+.event-windows a[aria-current] {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.event-windows .clear-filters {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+}
+
+.later-dates {
+  justify-self: start;
+}
+
 .event-board {
   display: grid;
   gap: 0.65rem;
@@ -1441,6 +1486,17 @@ a:focus-visible {
 }
 
 @media (max-width: 620px) {
+  .event-windows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .event-windows .clear-filters {
+    grid-column: 1 / -1;
+    justify-self: start;
+    padding-inline: 0;
+  }
+
   .topbar-inner,
   .section-head {
     align-items: flex-start;
