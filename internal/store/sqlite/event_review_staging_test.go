@@ -1299,6 +1299,67 @@ func TestStageEventReviewEvidenceRejectsSeparatedProposedEndpointsBeforeClusterC
 	}
 }
 
+func TestStageEventReviewEvidenceRescheduledImportCreatesTerminalSuccessor(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+
+	sourceID := insertStoreTestSource(t, db)
+	const source = "Store test source"
+	const url = "https://source.example.test/listing"
+	listing := func(start time.Time) string {
+		return importReviewResolutionPayload(t, source, url, "", "supporting", "Fixture gig",
+			"Leadmill", "leadmill", start, start.Add(2*time.Hour), "fixture")
+	}
+	stage := func(fingerprint, payload string) seedstore.StageEventReviewEvidenceResult {
+		t.Helper()
+		result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
+			RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: mustCreateImportRun(t, st, fingerprint)},
+			SourceID:            sourceID,
+			SourceName:          source,
+			SourceURL:           url,
+			SourceAuthority:     seedstore.SourceAuthoritySupporting,
+			ConflictType:        seedstore.EventReviewConflictTypeImportReview,
+			ConflictReason:      seedstore.EventReviewConflictReasonIngestCandidate,
+			SourceIdentityKeys:  []string{"uid:fixture"},
+			EvidenceFingerprint: fingerprint,
+			StagingKey:          eventReviewTestStagingKey(fingerprint),
+			StagingKeyVersion:   1,
+			Payload:             payload,
+		})
+		if err != nil {
+			t.Fatalf("stage %s: %v", fingerprint, err)
+		}
+		return result
+	}
+	start := time.Date(2026, time.May, 10, 19, 0, 0, 0, time.UTC)
+	first := stage("original", listing(start))
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{
+		ClusterID: first.ClusterID, ExpectedVersion: first.Version,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replay := stage("original", listing(start))
+	if replay.ClusterID != first.ClusterID || !replay.Reused || replay.EvidenceID != first.EvidenceID {
+		t.Fatalf("exact replay = %#v, want original evidence", replay)
+	}
+	compatible := stage("fresh", strings.ReplaceAll(listing(start), "19:00:00Z", "20:00:00+01:00"))
+	if compatible.ClusterID != first.ClusterID || !compatible.Created || compatible.CanonicalEventID == nil {
+		t.Fatalf("compatible import = %#v, want fresh evidence on resolved cluster", compatible)
+	}
+	incomplete := stage("incomplete", `{"candidate_external_id":"fixture"}`)
+	if incomplete.ClusterID != first.ClusterID || !incomplete.Created {
+		t.Fatalf("incomplete import = %#v, want reuse without a known conflict", incomplete)
+	}
+	moved := stage("rescheduled", listing(start.AddDate(0, 1, 10)))
+	if !moved.ClusterCreated || !moved.Attached || moved.ClusterStatus != seedstore.EventReviewClusterStatusOpen ||
+		moved.PreviousClusterID == nil || *moved.PreviousClusterID != first.ClusterID ||
+		moved.CanonicalEventID == nil || *moved.CanonicalEventID != *compatible.CanonicalEventID {
+		t.Fatalf("rescheduled import = %#v, want open successor with original canonical event", moved)
+	}
+	assertEventReviewClusterState(t, db, first.ClusterID, string(seedstore.EventReviewClusterStatusResolved), first.Version+1, nil)
+}
+
 func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)

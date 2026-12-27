@@ -1191,6 +1191,12 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	if err != nil {
 		return result, err
 	}
+	if !existingFound && input.EventID == nil && runRef.Kind == seedstore.EventReviewRunKindImport {
+		terminalOutcomeMatches, err = terminalImportStartMatchesTx(ctx, tx, terminalCluster.ID, input)
+		if err != nil {
+			return result, err
+		}
+	}
 	existingMaterialMatches := existingFound && terminalEventReviewEvidenceMaterialMatchesInput(existingEvidence, input, terminalCluster, terminalResolution)
 	exactReplay := existingMaterialMatches && terminalOutcomeMatches
 	compatibleFresh := !existingFound && terminalOutcomeMatches
