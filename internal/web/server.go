@@ -1963,6 +1963,7 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			reason := "admin source identity choice cleared"
 			if selected {
 				reason = "admin source identity choice"
+				delete(selectedSourceIdentityChoices, key)
 			}
 			choices = append(choices, store.EventReviewSourceIdentityChoiceInput{
 				SourceID:          row.SourceID,
@@ -1970,6 +1971,10 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 				Selected:          selected,
 				SelectionReason:   reason,
 			})
+		}
+		if len(selectedSourceIdentityChoices) > 0 {
+			http.Error(w, "unknown source identity choice", http.StatusBadRequest)
+			return
 		}
 		if err := s.eventReviewStore.SetEventReviewSourceIdentityChoices(r.Context(), store.SetEventReviewSourceIdentityChoicesInput{
 			ClusterID:       clusterID,
