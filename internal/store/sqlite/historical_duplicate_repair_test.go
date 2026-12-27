@@ -729,7 +729,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		if stagingKey == "" {
 			t.Fatal("staging key is empty")
 		}
-		cluster, ok, err := loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx, db, stagingKey)
+		cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, db, stagingKey, historicalDuplicateRepairStagingKeyVersion)
 		if err != nil {
 			t.Fatalf("load review cluster: %v", err)
 		}
@@ -1247,7 +1247,7 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 		t.Fatal("staging key is empty")
 	}
 
-	cluster, ok, err := loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx, db, stagingKey)
+	cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, db, stagingKey, historicalDuplicateRepairStagingKeyVersion)
 	if err != nil {
 		t.Fatalf("load event review cluster by staging key: %v", err)
 	}

@@ -222,13 +222,6 @@ func syncGenreDefaultsTx(ctx context.Context, tx interface {
 	return nil
 }
 
-func backfillEventGenresTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}) error {
-	return recomputeAllEventGenresTx(ctx, tx, time.Now().UTC())
-}
-
 func recomputeAllEventGenresTx(ctx context.Context, tx interface {
 	execer
 	queryer
