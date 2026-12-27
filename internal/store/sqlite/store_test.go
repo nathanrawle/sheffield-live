@@ -2262,3 +2262,14 @@ func mustCount(t *testing.T, db *sql.DB, table string) int {
 	}
 	return count
 }
+
+func mustCountWhere(t *testing.T, db *sql.DB, table, where string, args ...any) int {
+	t.Helper()
+
+	row := db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+where, args...)
+	var count int
+	if err := row.Scan(&count); err != nil {
+		t.Fatalf("count %s where %s: %v", table, where, err)
+	}
+	return count
+}
