@@ -26,14 +26,6 @@ func main() {
 	}
 }
 
-func run() error {
-	logger, err := logging.NewLoggerFromEnv(os.Stderr)
-	if err != nil {
-		return err
-	}
-	return runWithLogger(logger)
-}
-
 func runWithLogger(logger *slog.Logger) error {
 	logger = logging.EnsureLogger(logger)
 
