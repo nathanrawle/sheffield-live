@@ -1,8 +1,6 @@
 package store
 
 import (
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -1058,23 +1056,6 @@ type EventReviewSupersedeInput struct {
 
 func NormalizeEventReviewSeparationEndpointValue(value string) string {
 	return strings.TrimSpace(value)
-}
-
-func NormalizeEventReviewSeparationEndpointKey(kind EventReviewSeparationEndpointKind, value string) (string, error) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return "", errors.New("event review separation endpoint value is required")
-	}
-	switch kind {
-	case EventReviewSeparationEndpointKindEvent:
-		return "event:" + trimmed, nil
-	case EventReviewSeparationEndpointKindEvidence:
-		return "evidence:" + trimmed, nil
-	case EventReviewSeparationEndpointKindIdentityKey:
-		return "identity:" + trimmed, nil
-	default:
-		return "", fmt.Errorf("unsupported event review separation endpoint kind %q", kind)
-	}
 }
 
 func EventReviewSeparationEventEndpointKey(eventID int64) string {
