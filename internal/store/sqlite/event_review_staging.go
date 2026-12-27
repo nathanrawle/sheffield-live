@@ -1024,8 +1024,8 @@ func normalizeStageEventReviewEvidenceInput(input seedstore.StageEventReviewEvid
 	input.ConflictReason = strings.TrimSpace(input.ConflictReason)
 	input.EvidenceFingerprint = strings.TrimSpace(input.EvidenceFingerprint)
 	input.WeakEvidenceReason = strings.TrimSpace(input.WeakEvidenceReason)
-	input.SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.SourceIdentityKeys)
-	input.ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.ExactIdentityKeys)
+	input.SourceIdentityKeys = uniqueNonEmptyStrings(input.SourceIdentityKeys)
+	input.ExactIdentityKeys = uniqueNonEmptyStrings(input.ExactIdentityKeys)
 	return input
 }
 
@@ -1043,27 +1043,6 @@ func eventReviewObservationScopeForRunRef(runRef seedstore.EventReviewRunRef) se
 		}
 	}
 	return ""
-}
-
-func normalizeStageEventReviewIdentityKeys(keys []string) []string {
-	if len(keys) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(keys))
-	out := make([]string, 0, len(keys))
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func loadEventReviewEvidenceByFingerprintTx(ctx context.Context, q queryer, fingerprint string) (eventReviewEvidenceMaterial, bool, error) {
