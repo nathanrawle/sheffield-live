@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -1264,6 +1265,17 @@ func seedHistoricalDuplicateResolutionFixture(t *testing.T, db *sql.DB) historic
 
 	canonicalID := mustEventIDBySlug(t, db, "historical-duplicate-canonical")
 	loserID := mustEventIDBySlug(t, db, "historical-duplicate-loser")
+	return historicalDuplicateResolutionFixture{
+		clusterID:   seedHistoricalDuplicateCluster(t, db, canonicalID, loserID),
+		canonicalID: canonicalID,
+		loserID:     loserID,
+		sourceID:    sourceID,
+	}
+}
+
+func seedHistoricalDuplicateCluster(t *testing.T, db *sql.DB, canonicalID, loserID int64) int64 {
+	t.Helper()
+
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &canonicalID)
 	if _, err := db.Exec(`
 		UPDATE event_review_clusters
@@ -1278,12 +1290,7 @@ func seedHistoricalDuplicateResolutionFixture(t *testing.T, db *sql.DB) historic
 	if _, err := insertEventReviewLiveAction(t, db, clusterID, loserID, string(seedstore.EventReviewLiveActionKindWithholdDuplicate), "withhold loser", time.Date(2026, time.May, 15, 11, 1, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("seed withhold live action: %v", err)
 	}
-	return historicalDuplicateResolutionFixture{
-		clusterID:   clusterID,
-		canonicalID: canonicalID,
-		loserID:     loserID,
-		sourceID:    sourceID,
-	}
+	return clusterID
 }
 
 type importReviewResolutionFixture struct {
@@ -1300,6 +1307,60 @@ type importReviewResolutionFixture struct {
 	calendarURL  string
 	sourceName   string
 	expectedSlug string
+}
+
+func TestOpenAfterWithholdingResolvedImportListing(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	fixture := seedImportReviewResolutionFixture(t, st.db)
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{
+		ClusterID: fixture.clusterID, ExpectedVersion: 1,
+	}); err != nil {
+		t.Fatalf("publish import listing: %v", err)
+	}
+	importedID := mustEventIDBySlug(t, st.db, fixture.expectedSlug)
+	before, ok, err := st.LoadEventReviewCluster(ctx, fixture.clusterID)
+	if err != nil || !ok || before.Resolution == nil {
+		t.Fatalf("load import resolution: found=%v err=%v", ok, err)
+	}
+
+	survivorID := historicalDuplicateRepairInsertReviewedEvent(t, st.db, fixture.sourceID, "survivor", fixture.title, fixture.start)
+	duplicateID := seedHistoricalDuplicateCluster(t, st.db, survivorID, importedID)
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{
+		ClusterID: duplicateID, ExpectedVersion: 1,
+	}); err != nil {
+		t.Fatalf("resolve historical duplicate: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen after withholding import: %v", err)
+	}
+	defer reopened.Close()
+	state, target, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, reopened.db, fixture.expectedSlug)
+	if state != string(domain.PublicationStateWithheld) || !target.Valid || target.Int64 != survivorID {
+		t.Fatalf("import state=%q target=%v, want withheld to %d", state, target, survivorID)
+	}
+	after, ok, err := reopened.LoadEventReviewCluster(ctx, fixture.clusterID)
+	if err != nil || !ok || after.Resolution == nil {
+		t.Fatalf("reload import resolution: found=%v err=%v", ok, err)
+	}
+	if id := after.Summary.CanonicalEventID; id == nil || *id != importedID {
+		t.Fatalf("original review no longer points to imported event %d", importedID)
+	}
+	if after.Resolution.SnapshotRaw != before.Resolution.SnapshotRaw {
+		t.Fatal("original import resolution snapshot changed")
+	}
+	assertEventReviewClusterState(t, reopened.db, duplicateID, string(seedstore.EventReviewClusterStatusResolved), 2, nil)
 }
 
 func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
