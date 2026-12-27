@@ -2776,12 +2776,6 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		ConflictType:     summary.ConflictType,
 		ConflictReason:   summary.ConflictReason,
 	}
-	type materialResult struct {
-		material importReviewCandidateMaterial
-		err      error
-		loaded   bool
-	}
-	materialByEvidenceID := make(map[int64]materialResult, len(hardTargetEvidenceIDs))
 	out := make([]seedstore.EventReviewImportExistingEventTarget, len(targets))
 	copy(out, targets)
 	now := time.Now().UTC()
@@ -2790,19 +2784,14 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		if !ok {
 			continue
 		}
-		result := materialByEvidenceID[evidenceID]
-		if !result.loaded {
-			result.loaded = true
-			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
-			materialByEvidenceID[evidenceID] = result
-		}
-		if result.err != nil {
-			if isImportReviewCandidateMaterializationError(result.err) {
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
+		if err != nil {
+			if isImportReviewCandidateMaterializationError(err) {
 				continue
 			}
-			return nil, result.err
+			return nil, err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, result.material.Event, row, s.sourceMetadata)
+		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
