@@ -358,13 +358,6 @@ func (s *Store) ListVenueRooms(ctx context.Context) ([]domain.VenueRoom, error) 
 	return loadVenueRooms(ctx, s.db)
 }
 
-func (s *Store) ListVenueRoomsForVenue(ctx context.Context, venueSlug string) ([]domain.VenueRoom, error) {
-	if s == nil || s.db == nil {
-		return nil, errors.New("sqlite store is not open")
-	}
-	return loadVenueRoomsForVenue(ctx, s.db, venueSlug)
-}
-
 func (s *Store) LoadVenueRoomBySlug(ctx context.Context, venueSlug, roomSlug string) (domain.VenueRoom, bool, error) {
 	if s == nil || s.db == nil {
 		return domain.VenueRoom{}, false, errors.New("sqlite store is not open")
@@ -461,37 +454,6 @@ func (s *Store) UpdateProvisionalVenueRoom(ctx context.Context, input seedstore.
 		return err
 	}
 	return tx.Commit()
-}
-
-func loadVenueRoomsForVenue(ctx context.Context, q queryer, venueSlug string) ([]domain.VenueRoom, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT v.slug, r.slug, r.name, r.sort_order, r.validation_state, r.origin
-		FROM venue_rooms r
-		JOIN venues v ON v.id = r.venue_id
-		WHERE v.slug = ?
-		ORDER BY r.sort_order, r.slug
-	`, strings.TrimSpace(venueSlug))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var rooms []domain.VenueRoom
-	for rows.Next() {
-		var room domain.VenueRoom
-		var validationState string
-		var origin string
-		if err := rows.Scan(&room.VenueSlug, &room.Slug, &room.Name, &room.SortOrder, &validationState, &origin); err != nil {
-			return nil, err
-		}
-		room.ValidationState = normalizedValidationState(domain.ValidationState(validationState))
-		room.Origin = domain.Origin(origin)
-		rooms = append(rooms, room)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return rooms, nil
 }
 
 func replaceReviewCandidateRoomsTx(ctx context.Context, tx execer, candidateID int64, rooms []domain.VenueRoom) error {

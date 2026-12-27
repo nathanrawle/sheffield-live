@@ -79,7 +79,6 @@ type VenueAdminStore interface {
 
 type RoomAdminStore interface {
 	ListVenueRooms(ctx context.Context) ([]domain.VenueRoom, error)
-	ListVenueRoomsForVenue(ctx context.Context, venueSlug string) ([]domain.VenueRoom, error)
 	LoadVenueRoomBySlug(ctx context.Context, venueSlug, roomSlug string) (domain.VenueRoom, bool, error)
 	ValidateVenueRoom(ctx context.Context, venueSlug, roomSlug string) error
 	UpdateProvisionalVenueRoom(ctx context.Context, input store.RoomUpdateInput) error
