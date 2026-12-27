@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const EventReviewExpectedVersion = 1
-
 const EventReviewEvidenceRevisionAlgorithmVersion = 1
 
 type EventReviewClusterStatus string
@@ -20,15 +18,6 @@ const (
 	EventReviewClusterStatusDiscarded  EventReviewClusterStatus = "discarded"
 	EventReviewClusterStatusSuperseded EventReviewClusterStatus = "superseded"
 )
-
-func (s EventReviewClusterStatus) Valid() bool {
-	switch s {
-	case EventReviewClusterStatusOpen, EventReviewClusterStatusResolved, EventReviewClusterStatusDiscarded, EventReviewClusterStatusSuperseded:
-		return true
-	default:
-		return false
-	}
-}
 
 type EventReviewCluster struct {
 	ID                    int64
@@ -43,27 +32,6 @@ type EventReviewCluster struct {
 	ConflictReason        string
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
-}
-
-type EventReviewEvidence struct {
-	ID                  int64
-	SourceID            int64
-	EventID             *int64
-	EvidenceFingerprint string
-	FingerprintVersion  int
-	Payload             string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-}
-
-type EventReviewClusterEvidence struct {
-	ID         int64
-	ClusterID  int64
-	EvidenceID int64
-	Active     bool
-	LinkedAt   time.Time
-	UnlinkedAt *time.Time
-	LinkReason string
 }
 
 type EventReviewIdentityKeyKind string
@@ -84,15 +52,6 @@ func (k EventReviewIdentityKeyKind) Valid() bool {
 	}
 }
 
-type EventReviewIdentityKey struct {
-	ID              int64
-	IdentityKeyHash string
-	KeyKind         EventReviewIdentityKeyKind
-	KeyVersion      int
-	NormalizedKey   string
-	CreatedAt       time.Time
-}
-
 type EventReviewEvidenceIdentityKeyRole string
 
 const (
@@ -100,32 +59,6 @@ const (
 	EventReviewEvidenceIdentityKeyRoleDerived  EventReviewEvidenceIdentityKeyRole = "derived"
 	EventReviewEvidenceIdentityKeyRoleExact    EventReviewEvidenceIdentityKeyRole = "exact"
 )
-
-func (r EventReviewEvidenceIdentityKeyRole) Valid() bool {
-	switch r {
-	case EventReviewEvidenceIdentityKeyRoleObserved, EventReviewEvidenceIdentityKeyRoleDerived, EventReviewEvidenceIdentityKeyRoleExact:
-		return true
-	default:
-		return false
-	}
-}
-
-type EventReviewEvidenceIdentityKey struct {
-	ID            int64
-	EvidenceID    int64
-	IdentityKeyID int64
-	SourceID      *int64
-	Role          EventReviewEvidenceIdentityKeyRole
-}
-
-type EventReviewClusterIdentityKey struct {
-	ID            int64
-	ClusterID     int64
-	IdentityKeyID int64
-	Active        bool
-	LinkedAt      time.Time
-	UnlinkedAt    *time.Time
-}
 
 type EventReviewChoiceKind string
 
@@ -856,28 +789,6 @@ type EventReviewHistoricalDuplicateEventReadiness struct {
 	BlockingReasons   []string
 }
 
-type EventReviewCanonicalChoice struct {
-	ID         int64
-	ClusterID  int64
-	FieldName  string
-	ChoiceKind EventReviewChoiceKind
-	EventID    *int64
-	EvidenceID *int64
-	Value      string
-	UpdatedAt  time.Time
-}
-
-type EventReviewDraftChoice struct {
-	ID         int64
-	ClusterID  int64
-	FieldName  string
-	ChoiceKind EventReviewChoiceKind
-	EventID    *int64
-	EvidenceID *int64
-	Value      string
-	UpdatedAt  time.Time
-}
-
 type EventReviewLiveActionKind string
 
 const (
@@ -892,16 +803,6 @@ func (k EventReviewLiveActionKind) Valid() bool {
 	default:
 		return false
 	}
-}
-
-type EventReviewLiveAction struct {
-	ID        int64
-	ClusterID int64
-	EventID   int64
-	Action    EventReviewLiveActionKind
-	Reason    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
 }
 
 type EventReviewSourceIdentityChoice struct {
@@ -922,15 +823,6 @@ const (
 	EventReviewSeparationEndpointKindIdentityKey EventReviewSeparationEndpointKind = "identity_key"
 )
 
-func (k EventReviewSeparationEndpointKind) Valid() bool {
-	switch k {
-	case EventReviewSeparationEndpointKindEvent, EventReviewSeparationEndpointKindEvidence, EventReviewSeparationEndpointKindIdentityKey:
-		return true
-	default:
-		return false
-	}
-}
-
 type EventReviewSeparationEndpoint struct {
 	Kind             EventReviewSeparationEndpointKind
 	Key              string
@@ -940,16 +832,6 @@ type EventReviewSeparationEndpoint struct {
 	CanonicalEventID *int64
 }
 
-type EventReviewSeparation struct {
-	ID        int64
-	EndpointA EventReviewSeparationEndpoint
-	EndpointB EventReviewSeparationEndpoint
-	Active    bool
-	Reason    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
 type EventReviewResolutionStatus string
 
 const (
@@ -957,25 +839,6 @@ const (
 	EventReviewResolutionStatusDiscarded  EventReviewResolutionStatus = "discarded"
 	EventReviewResolutionStatusSuperseded EventReviewResolutionStatus = "superseded"
 )
-
-func (s EventReviewResolutionStatus) Valid() bool {
-	switch s {
-	case EventReviewResolutionStatusResolved, EventReviewResolutionStatusDiscarded, EventReviewResolutionStatusSuperseded:
-		return true
-	default:
-		return false
-	}
-}
-
-type EventReviewResolution struct {
-	ID            int64
-	ClusterID     int64
-	Status        EventReviewResolutionStatus
-	Snapshot      string
-	DiscardReason string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
 
 type EventReviewResolutionInput struct {
 	ClusterID       int64
@@ -1054,10 +917,6 @@ type EventReviewDiscardInput struct {
 type EventReviewSupersedeInput struct {
 	EventReviewResolutionInput
 	SupersededByClusterID int64
-}
-
-func NormalizeEventReviewSeparationEndpointValue(value string) string {
-	return strings.TrimSpace(value)
 }
 
 func NormalizeEventReviewSeparationEndpointKey(kind EventReviewSeparationEndpointKind, value string) (string, error) {
