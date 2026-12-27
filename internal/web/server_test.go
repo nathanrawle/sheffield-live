@@ -2094,7 +2094,7 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 	assertContains(t, body, "Save source identity choices")
 	assertContains(t, body, `name="action" value="save_source_identity_choices"`)
 	assertContains(t, body, `name="source_identity_choice" value="11|source-alpha" checked`)
-	assertContains(t, body, `name="source_identity_choice" value="12|source-bravo"`)
+	assertContains(t, body, `<input type="checkbox" name="source_identity_choice" value="12|source-bravo">`)
 	assertContains(t, body, "admin source identity choice")
 	assertContains(t, body, "admin source identity choice cleared")
 	assertContains(t, body, "15 May 2026 10:55")
@@ -2629,7 +2629,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	redirectBody := redirectRR.Body.String()
 	assertContains(t, redirectBody, "Source identity choices saved.")
 	assertContains(t, redirectBody, `name="source_identity_choice" value="21|source-alpha" checked`)
-	assertContains(t, redirectBody, `name="source_identity_choice" value="22|source-bravo"`)
+	assertContains(t, redirectBody, `<input type="checkbox" name="source_identity_choice" value="22|source-bravo">`)
 	assertContains(t, redirectBody, "15 May 2026 10:55")
 	if store.detail.Summary.Version != 6 {
 		t.Fatalf("detail version = %d, want 6", store.detail.Summary.Version)
