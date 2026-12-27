@@ -30,9 +30,12 @@ func TestRepairHistoricalDuplicateEventsDryRunDoesNotMutate(t *testing.T) {
 		loserName:  "Dry Run Duplicate",
 	})
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{})
 	if err != nil {
 		t.Fatalf("dry-run repair: %v", err)
+	}
+	if got, want := report.WindowMinutes, 75; got != want {
+		t.Fatalf("window_minutes = %d, want %d", got, want)
 	}
 	if !report.DryRun || report.Applied {
 		t.Fatalf("dry-run/applied = %v/%v, want true/false", report.DryRun, report.Applied)
@@ -84,7 +87,7 @@ func TestRepairHistoricalDuplicateEventsSkipsSeparatedFalsePositiveCluster(t *te
 		t.Fatalf("insert event separation: %v", err)
 	}
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("apply repair: %v", err)
 	}
@@ -122,7 +125,7 @@ func TestRepairHistoricalDuplicateEventsDryRunNormalizesWithheldStateAndExcludes
 		t.Fatalf("prepare normalization candidate: %v", err)
 	}
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{})
 	if err != nil {
 		t.Fatalf("dry-run repair: %v", err)
 	}
@@ -203,7 +206,7 @@ func TestRepairHistoricalDuplicateEventsAppliesCanonicalChainNormalizationAndIsI
 		t.Fatalf("prepare normalization candidate: %v", err)
 	}
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("apply repair: %v", err)
 	}
@@ -250,7 +253,7 @@ func TestRepairHistoricalDuplicateEventsAppliesCanonicalChainNormalizationAndIsI
 		t.Fatalf("slug alias repair run id = %d, want %d", aliasRepairRunID, repairRunID.Int64)
 	}
 
-	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("second apply repair: %v", err)
 	}
@@ -295,7 +298,7 @@ func TestRepairHistoricalDuplicateEventsRejectsInvalidCanonicalRefs(t *testing.T
 			t.Fatalf("prepare missing canonical: %v", err)
 		}
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -343,7 +346,7 @@ func TestRepairHistoricalDuplicateEventsRejectsInvalidCanonicalRefs(t *testing.T
 			t.Fatalf("prepare self reference: %v", err)
 		}
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -389,7 +392,7 @@ func TestRepairHistoricalDuplicateEventsRejectsInvalidCanonicalRefs(t *testing.T
 			t.Fatalf("prepare withheld final canonical: %v", err)
 		}
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -430,7 +433,7 @@ func TestRepairHistoricalDuplicateEventsMatchesUnicodeDashAndTokenBoundaries(t *
 			loserName:  "Unicode Dash Target — Part Two",
 		})
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -471,7 +474,7 @@ func TestRepairHistoricalDuplicateEventsMatchesUnicodeDashAndTokenBoundaries(t *
 					loserName:  tc.loser,
 				})
 
-				report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+				report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 				if err != nil {
 					t.Fatalf("apply repair: %v", err)
 				}
@@ -499,7 +502,7 @@ func TestRepairHistoricalDuplicateEventsMatchesUnicodeDashAndTokenBoundaries(t *
 			loserName:  "PINS plus Gia Ford & Gelder",
 		})
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -547,7 +550,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, fixture.targetID, "uid:authoritative-canonical", true)
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, fixture.loserID, "uid:reviewed-support", false)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -622,7 +625,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		thirdID := historicalDuplicateRepairInsertReviewedEvent(t, db, sourceID, "reviewed-loser-support-other", "Reviewed Loser Support Other", fixture.start.Add(4*time.Hour))
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, thirdID, "reviewed-loser-support", false)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -666,7 +669,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, fixture.targetID, "uid:authoritative-target", true)
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, fixture.loserID, "uid:authoritative-loser", true)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -706,7 +709,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, otherID, "url:https://example.com/events/prefilled-authoritative-canonical", false)
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, fixture.loserID, "https://example.com/events/prefilled-authoritative-canonical?utm_source=repair", true)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -764,7 +767,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		thirdID := historicalDuplicateRepairInsertReviewedEvent(t, db, sourceID, "ambiguous-authoritative-other", "Ambiguous Authoritative Other", fixture.start.Add(4*time.Hour))
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, thirdID, "ambiguous-authoritative", false)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -805,7 +808,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		thirdID := historicalDuplicateRepairInsertReviewedEvent(t, db, sourceID, "third-event-authoritative-other", "Third Event Authoritative Other", fixture.start.Add(4*time.Hour))
 		historicalDuplicateRepairInsertSourceLink(t, db, sourceID, thirdID, "url:https://example.com/events/third-event-authoritative", false)
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -849,7 +852,7 @@ func TestRepairHistoricalDuplicateEventsDryRunReportsEventReviewCreateWithoutWri
 	})
 	mustActivateExactIdentity(t, db, fixture.loserID, fixture.loserSlug, fixture.loserName, "leadmill", fixture.start)
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{})
 	if err != nil {
 		t.Fatalf("dry-run repair: %v", err)
 	}
@@ -889,7 +892,7 @@ func TestRepairHistoricalDuplicateEventsAppliesExactDuplicateAndIsIdempotent(t *
 	})
 	mustActivateExactIdentity(t, db, fixture.loserID, fixture.loserSlug, "Exact Duplicate Target", "leadmill", fixture.start)
 
-	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("apply repair: %v", err)
 	}
@@ -944,7 +947,7 @@ func TestRepairHistoricalDuplicateEventsAppliesExactDuplicateAndIsIdempotent(t *
 		t.Fatalf("loser exact identity deactivated reason = %q, want %q", rows[0].DeactivatedReason, "historical duplicate listing")
 	}
 
-	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("second apply repair: %v", err)
 	}
@@ -1055,7 +1058,7 @@ func TestRepairHistoricalDuplicateEventsCreatesFreshRepairRunPerApplyInvocation(
 		targetName: "Fresh Repair Run One",
 		loserName:  "Fresh Repair Run One",
 	})
-	firstReport, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	firstReport, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("first apply repair: %v", err)
 	}
@@ -1071,7 +1074,7 @@ func TestRepairHistoricalDuplicateEventsCreatesFreshRepairRunPerApplyInvocation(
 		targetName: "Fresh Repair Run Two",
 		loserName:  "Fresh Repair Run Two",
 	})
-	secondReport, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	secondReport, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("second apply repair: %v", err)
 	}
@@ -1107,7 +1110,7 @@ func TestRepairHistoricalDuplicateEventsClassifiesNearWindowEvidence(t *testing.
 			targetChecked: time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC),
 		})
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -1155,7 +1158,7 @@ func TestRepairHistoricalDuplicateEventsClassifiesNearWindowEvidence(t *testing.
 			publication: domain.PublicationStateProvisional,
 		})
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -1202,7 +1205,7 @@ func TestRepairHistoricalDuplicateEventsClassifiesNearWindowEvidence(t *testing.
 			targetStart: time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC),
 		})
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -1232,7 +1235,7 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 	})
 	mustActivateExactIdentity(t, db, fixture.loserID, fixture.loserSlug, fixture.loserName, "leadmill", fixture.start)
 
-	first, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	first, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("first apply repair: %v", err)
 	}
@@ -1430,7 +1433,7 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 		t.Fatalf("loser payload review state = %q", loserPayload.ReviewState)
 	}
 
-	dryRun, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{NearWindow: historicalDuplicateRepairMaxWindow})
+	dryRun, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{})
 	if err != nil {
 		t.Fatalf("dry-run reuse repair: %v", err)
 	}
@@ -1447,7 +1450,7 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 		t.Fatalf("event_review_clusters rows after dry-run = %d, want %d", got, want)
 	}
 
-	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("second apply repair: %v", err)
 	}
@@ -1487,7 +1490,7 @@ func TestRepairHistoricalDuplicateEventsReusesTerminalEventReviewCluster(t *test
 	})
 	mustActivateExactIdentity(t, db, fixture.loserID, fixture.loserSlug, fixture.loserName, "leadmill", fixture.start)
 
-	first, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	first, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("first apply repair: %v", err)
 	}
@@ -1517,7 +1520,7 @@ func TestRepairHistoricalDuplicateEventsReusesTerminalEventReviewCluster(t *test
 	}
 	insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
 
-	terminalDryRun, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{NearWindow: historicalDuplicateRepairMaxWindow})
+	terminalDryRun, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{})
 	if err != nil {
 		t.Fatalf("dry-run terminal reuse repair: %v", err)
 	}
@@ -1531,7 +1534,7 @@ func TestRepairHistoricalDuplicateEventsReusesTerminalEventReviewCluster(t *test
 		t.Fatalf("repair_runs rows after terminal dry-run = %d, want %d", got, want)
 	}
 
-	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+	second, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 	if err != nil {
 		t.Fatalf("second apply repair: %v", err)
 	}
@@ -1633,7 +1636,7 @@ func TestRepairHistoricalDuplicateEventsReviewsConflictAndVariantOnlyClusters(t 
 			defer db.Close()
 
 			fixture := tc.setup(t, db, st, sourceID)
-			report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+			report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 			if err != nil {
 				t.Fatalf("apply repair: %v", err)
 			}
@@ -1732,7 +1735,7 @@ func TestRepairHistoricalDuplicateEventsRejectsConflictClustersToReview(t *testi
 			t.Fatalf("insert slug alias conflict: %v", err)
 		}
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
@@ -1775,7 +1778,7 @@ func TestRepairHistoricalDuplicateEventsRejectsConflictClustersToReview(t *testi
 			t.Fatalf("insert loser source link: %v", err)
 		}
 
-		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true, NearWindow: historicalDuplicateRepairMaxWindow})
+		report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
 		if err != nil {
 			t.Fatalf("apply repair: %v", err)
 		}
