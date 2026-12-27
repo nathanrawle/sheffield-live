@@ -43,11 +43,7 @@ func (p eventPresenter) Board(events []domain.Event, filters EventFilters, now t
 	start, end := eventWindowBounds(today, filters.Window)
 	board := EventBoard{Filters: filters, DateRange: eventDateRange(start, end)}
 	for _, event := range sortEventsForDisplay(upcomingEvents(events, now, p.loc)) {
-		day := localDayStart(event.Start, p.loc)
-		if day.Before(today) {
-			// A show still running after midnight belongs on today's board.
-			day = today
-		}
+		day := eventDisplayDay(event.Start, today)
 		if day.Before(start) {
 			continue
 		}
@@ -66,7 +62,7 @@ func (p eventPresenter) Board(events []domain.Event, filters EventFilters, now t
 					id = "tomorrow"
 				}
 			}
-			board.Sections = append(board.Sections, EventSection{ID: id, Title: dateSectionTitle(day, now, p.loc), Date: day})
+			board.Sections = append(board.Sections, EventSection{ID: id, Title: dateSectionTitle(day, today, "Tonight"), Date: day})
 		}
 		section := &board.Sections[len(board.Sections)-1]
 		section.Events = append(section.Events, p.Card(event, eventCardLocationFull))
