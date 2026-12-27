@@ -18,14 +18,7 @@ type Config struct {
 	Format string
 }
 
-func ConfigFromEnv() Config {
-	return ConfigFromGetter(os.Getenv)
-}
-
 func ConfigFromGetter(getenv func(string) string) Config {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
 	return Config{
 		Level:  getenv("LOG_LEVEL"),
 		Format: getenv("LOG_FORMAT"),
@@ -33,7 +26,7 @@ func ConfigFromGetter(getenv func(string) string) Config {
 }
 
 func NewLoggerFromEnv(w io.Writer) (*slog.Logger, error) {
-	return NewLogger(w, ConfigFromEnv())
+	return NewLogger(w, ConfigFromGetter(os.Getenv))
 }
 
 func NopLogger() *slog.Logger {
@@ -48,10 +41,6 @@ func EnsureLogger(logger *slog.Logger) *slog.Logger {
 }
 
 func NewLogger(w io.Writer, cfg Config) (*slog.Logger, error) {
-	if w == nil {
-		w = io.Discard
-	}
-
 	level, err := parseLevel(cfg.Level)
 	if err != nil {
 		return nil, err
