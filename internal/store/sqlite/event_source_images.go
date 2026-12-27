@@ -73,16 +73,6 @@ func (s *Store) EventSourceImagesByEventSlug(ctx context.Context, slug string) (
 	return images, nil
 }
 
-func replaceEventSourceImagesTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, primary reviewGroupAuthoritativeLink, candidates []review.Candidate, now time.Time) error {
-	if err := deleteEventSourceImagesForEventTx(ctx, tx, eventID); err != nil {
-		return err
-	}
-	return upsertEventSourceImagesTx(ctx, tx, eventID, primary, candidates, now)
-}
-
 func upsertEventSourceImagesTx(ctx context.Context, tx interface {
 	execer
 	queryer
