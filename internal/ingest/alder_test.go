@@ -279,27 +279,14 @@ func TestParseAlderEventDetailPageAcceptsEventbriteFestival(t *testing.T) {
 
 func TestParseAlderEventDetailPageAcceptsFatsomaGigs(t *testing.T) {
 	pageURL := "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale"
-	result := ParseAlderEventDetailPage(pageURL, alderFatsomaFixture(t, map[string]any{
-		"type": "events",
-		"id":   "event-1",
-		"attributes": map[string]any{
-			"name":                 "Bad Luck Crowd / Indigo Run / Tom Hale",
-			"description":          `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`,
-			"starts-at":            "2026-05-29T19:45:00+01:00",
-			"ends-at":              "2026-05-29T23:00:00+01:00",
-			"announcement-message": "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th.",
-		},
-		"relationships": map[string]any{
-			"categories": map[string]any{
-				"data": []any{
-					map[string]any{"type": "categories", "id": "category-1"},
-				},
-			},
-			"location": map[string]any{
-				"data": map[string]any{"type": "locations", "id": "location-1"},
-			},
-		},
-	}, map[string]any{
+	event := alderFatsomaEventNode(
+		"Bad Luck Crowd / Indigo Run / Tom Hale",
+		`<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`,
+		"2026-05-29T19:45:00+01:00",
+		"2026-05-29T23:00:00+01:00",
+		"Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th.",
+	)
+	result := ParseAlderEventDetailPage(pageURL, alderFatsomaFixture(t, event, map[string]any{
 		"type": "categories",
 		"id":   "category-1",
 		"attributes": map[string]any{
@@ -347,25 +334,12 @@ func TestParseAlderEventDetailPageAcceptsFatsomaGigs(t *testing.T) {
 
 func TestParseAlderEventDetailPageAcceptsTicketpassLiveMusic(t *testing.T) {
 	pageURL := "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder"
-	result := ParseAlderEventDetailPage(pageURL, alderTicketpassFixture(t, map[string]any{
-		"component": "CustomWebsite/MarketingEventPage",
-		"props": map[string]any{
-			"event": map[string]any{
-				"name":        "SHRUB x Worm Boys @ Alder",
-				"description": "<p>Double bill of garden themed bands for your live music viewing pleasure down at the lovely Alder.</p><p>Doors: 7.30pm</p><p>Worm Boys: 8pm</p><p>Shrub: 8.50pm</p>",
-				"eventDates": []any{
-					map[string]any{
-						"startTime": "2026-05-21T18:30:00.000000Z",
-						"endTime":   "2026-05-21T21:30:00.000000Z",
-					},
-				},
-				"venue": map[string]any{
-					"name":    "Alder",
-					"address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK",
-				},
-			},
-		},
-	}))
+	result := ParseAlderEventDetailPage(pageURL, alderTicketpassFixture(t, alderTicketpassEventPage(
+		"SHRUB x Worm Boys @ Alder",
+		"<p>Double bill of garden themed bands for your live music viewing pleasure down at the lovely Alder.</p><p>Doors: 7.30pm</p><p>Worm Boys: 8pm</p><p>Shrub: 8.50pm</p>",
+		"2026-05-21T18:30:00.000000Z",
+		"2026-05-21T21:30:00.000000Z",
+	)))
 
 	if got, want := len(result.Errors), 0; got != want {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -457,6 +431,30 @@ func TestParseAlderEventDetailPageAcceptsMissingEndTime(t *testing.T) {
 }
 
 func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
+	ambiguous := alderEventbriteNode(
+		"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
+		"Kelham Pride 26 @ Alder",
+		"A live music festival with bands and bangers.",
+		"Alder / Somewhere Else",
+		"Percy Street, #Unit 111, Neepsend, S3 8BT",
+		"2026-06-20T17:00:00+01:00",
+		"2026-06-21T01:00:00+01:00",
+	)
+	offsite := alderEventbriteNode(
+		"https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
+		"Alder Street Arts Live Music Night",
+		"A live music gig with bands.",
+		"Alder",
+		"1 Alder Street, Sheffield S3 8BT",
+		"2026-06-20T17:00:00+01:00",
+		"2026-06-20T22:00:00+01:00",
+	)
+	offsite["@type"] = "Event"
+	for _, node := range []map[string]any{ambiguous, offsite} {
+		location := node["location"].(map[string]any)
+		delete(location["address"].(map[string]any), "@type")
+	}
+
 	tests := []struct {
 		name       string
 		pageURL    string
@@ -490,69 +488,26 @@ func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
 			wantReason: "non-music event",
 		},
 		{
-			name:    "ambiguous venue",
-			pageURL: "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
-			body: alderEventbriteFixture(t, map[string]any{
-				"@context":    "https://schema.org",
-				"@type":       "Festival",
-				"name":        "Kelham Pride 26 @ Alder",
-				"description": "A live music festival with bands and bangers.",
-				"url":         "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				"location": map[string]any{
-					"@type": "Place",
-					"name":  "Alder / Somewhere Else",
-					"address": map[string]any{
-						"streetAddress": "Percy Street, #Unit 111, Neepsend, S3 8BT",
-					},
-				},
-				"startDate": "2026-06-20T17:00:00+01:00",
-				"endDate":   "2026-06-21T01:00:00+01:00",
-			}),
+			name:       "ambiguous venue",
+			pageURL:    "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
+			body:       alderEventbriteFixture(t, ambiguous),
 			wantReason: "unsupported venue",
 		},
 		{
-			name:    "offsite alder address",
-			pageURL: "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
-			body: alderEventbriteFixture(t, map[string]any{
-				"@context":    "https://schema.org",
-				"@type":       "Event",
-				"name":        "Alder Street Arts Live Music Night",
-				"description": "A live music gig with bands.",
-				"url":         "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
-				"location": map[string]any{
-					"@type": "Place",
-					"name":  "Alder",
-					"address": map[string]any{
-						"streetAddress": "1 Alder Street, Sheffield S3 8BT",
-					},
-				},
-				"startDate": "2026-06-20T17:00:00+01:00",
-				"endDate":   "2026-06-20T22:00:00+01:00",
-			}),
+			name:       "offsite alder address",
+			pageURL:    "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
+			body:       alderEventbriteFixture(t, offsite),
 			wantReason: "unsupported venue",
 		},
 		{
 			name:    "missing start time",
 			pageURL: "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-			body: alderTicketpassFixture(t, map[string]any{
-				"component": "CustomWebsite/MarketingEventPage",
-				"props": map[string]any{
-					"event": map[string]any{
-						"name":        "SHRUB x Worm Boys @ Alder",
-						"description": "<p>Double bill of bands for your live music viewing pleasure.</p>",
-						"eventDates": []any{
-							map[string]any{
-								"startTime": "",
-								"endTime":   "2026-05-21T21:30:00.000000Z",
-							},
-						},
-						"venue": map[string]any{
-							"name":    "Alder",
-							"address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK",
-						},
-					},
-				},
-			}),
+			body: alderTicketpassFixture(t, alderTicketpassEventPage(
+				"SHRUB x Worm Boys @ Alder",
+				"<p>Double bill of bands for your live music viewing pleasure.</p>",
+				"",
+				"2026-05-21T21:30:00.000000Z",
+			)),
 			wantReason: "missing event start time",
 		},
 	}
