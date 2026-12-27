@@ -156,7 +156,6 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 	switch cfg.PageMode {
 	case pageProcessLinkedICS:
 		report.Links = pageParse.Links
-		report.Totals.Links = len(report.Links)
 		roomEvidence := roomEvidenceForSourcePage(cfg, pageURL, pageResult.Body)
 		if len(report.Links) == 0 {
 			report.Errors = append(report.Errors, "no ICS links found")
@@ -227,7 +226,6 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		}
 	case pageProcessLinkedDetailPages:
 		report.Links = pageParse.Links
-		report.Totals.Links = len(report.Links)
 		if len(report.Links) == 0 {
 			report.Errors = append(report.Errors, "no detail page links found")
 			return finishReport(ctx, st, report, importStatusFailed)
@@ -411,9 +409,6 @@ func isEmptySkiddleResponse(cfg sourceConfig, snapshot *SnapshotReport) bool {
 }
 
 func copyCalendarCandidateImages(ctx context.Context, st Store, opts Options, calendar *CalendarReport) {
-	if calendar == nil || len(calendar.Candidates) == 0 {
-		return
-	}
 	candidates, warnings := copyCandidateImages(ctx, st, opts.ImageFetcher, opts.ImageStorage, calendar.Candidates)
 	calendar.Candidates = candidates
 	calendar.Warnings = append(calendar.Warnings, warnings...)
@@ -448,7 +443,6 @@ func finishReport(ctx context.Context, st Store, report Report, status string) (
 	}
 	report.Status = status
 	report.FinishedAt = formatTime(finishedAt)
-	report = recalculateReportTotals(report)
 	if status == importStatusFailed {
 		return report, ErrRunFailed
 	}
@@ -502,17 +496,15 @@ func notesForReport(report Report) string {
 		summary += fmt.Sprintf(" unavailable_pages=%d", report.Totals.UnavailablePages)
 		details = append(details, skiddleUnavailable)
 	}
-	details = append(details, calendarErrorNotes(report.Calendars, 3)...)
+	details = append(details, calendarErrorNotes(report.Calendars)...)
 	if len(details) == 0 {
 		return summary
 	}
 	return summary + "; " + strings.Join(details, "; ")
 }
 
-func calendarErrorNotes(calendars []CalendarReport, limit int) []string {
-	if limit <= 0 {
-		return nil
-	}
+func calendarErrorNotes(calendars []CalendarReport) []string {
+	const limit = 3
 	details := make([]string, 0, min(limit+1, len(calendars)))
 	more := 0
 	for _, calendar := range calendars {
@@ -604,12 +596,8 @@ func allAvailableListingsFiltered(calendars []CalendarReport, cfg sourceConfig) 
 }
 
 func noUsableListingsMessage(cfg sourceConfig) string {
-	switch cfg.PageMode {
-	case pageProcessLinkedICS:
+	if cfg.PageMode == pageProcessLinkedICS {
 		return "no ICS calendars parsed successfully"
-	case pageProcessSourcePage:
-		return "no listings parsed successfully"
-	default:
-		return "no listings parsed successfully"
 	}
+	return "no listings parsed successfully"
 }
