@@ -921,20 +921,6 @@ func TestAdminReviewRendersTerminalEventReviewDetailWithoutDiscardForm(t *testin
 	clusterID := int64(51)
 	stagingKey := "repair-queue-terminal"
 	store := &eventReviewOnlyStoreStub{
-		readOnlyStoreStub: readOnlyStoreStub{},
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                clusterID,
-				Status:            store.EventReviewClusterStatusResolved,
-				Version:           2,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 1,
-				ConflictType:      "type-b",
-				ConflictReason:    "reason-b",
-				EvidenceCount:     0,
-				UpdatedAt:         openTime,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                clusterID,
@@ -1718,10 +1704,9 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 	blockedUpdatedAt := fixtureLocalTime(2026, time.May, 15, 11, 10)
 
 	tests := []struct {
-		name           string
-		selectedReady  *store.EventReviewImportSelectedCandidateReadiness
-		wantContains   []string
-		wantNotContain []string
+		name          string
+		selectedReady *store.EventReviewImportSelectedCandidateReadiness
+		wantContains  []string
 	}{
 		{
 			name: "ready",
@@ -1858,9 +1843,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			body := renderPath(t, server, "/admin/event-review/76")
 			for _, want := range tc.wantContains {
 				assertContains(t, body, want)
-			}
-			for _, want := range tc.wantNotContain {
-				assertNotContains(t, body, want)
 			}
 		})
 	}
@@ -2800,12 +2782,6 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidFormsAndStoreErr
 			}
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 
-			if tc.form == nil {
-				tc.form = url.Values{}
-			}
-			if tc.form.Get("expected_version") == "" {
-				tc.form.Set("expected_version", "5")
-			}
 			tc.form.Set("csrf_token", csrfToken)
 
 			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(tc.form.Encode()))
