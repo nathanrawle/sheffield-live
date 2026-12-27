@@ -948,13 +948,7 @@ func historicalDuplicateRepairCandidates(cluster historicalDuplicateCluster, tar
 			Title:           event.record.Event.Name,
 			VenueSlug:       event.record.Event.VenueSlug,
 			StartAt:         formatRFC3339UTC(event.record.Event.Start),
-		}
-		if i == targetIndex {
-			candidate.EvidenceTier = "canonical"
-		} else if targetIndex >= 0 && targetIndex < len(cluster.events) {
-			candidate.EvidenceTier = historicalDuplicateRepairPairEvidenceTier(cluster.events[targetIndex], event, window)
-		} else {
-			candidate.EvidenceTier = historicalDuplicateRepairBestClusterEvidenceTier(event, cluster.events, window)
+			EvidenceTier:    historicalDuplicateRepairEvidenceTierForEvent(cluster, i, targetIndex, window),
 		}
 		candidates = append(candidates, candidate)
 	}
@@ -1778,16 +1772,13 @@ func historicalDuplicateRepairEvidenceSnapshotFromEvent(eventID int64, event dom
 }
 
 func historicalDuplicateRepairEvidenceTierForEvent(cluster historicalDuplicateCluster, index, canonicalIndex int, window time.Duration) string {
-	if canonicalIndex >= 0 && index == canonicalIndex {
+	if index == canonicalIndex {
 		return "canonical"
 	}
-	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) && index >= 0 && index < len(cluster.events) {
+	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) {
 		return historicalDuplicateRepairPairEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
 	}
-	if index >= 0 && index < len(cluster.events) {
-		return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
-	}
-	return ""
+	return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
 }
 
 func historicalDuplicateRepairCleanTitle(value string) string {
