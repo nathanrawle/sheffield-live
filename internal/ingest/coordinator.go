@@ -93,7 +93,7 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 	if catalog == nil {
 		return Report{}, errors.New("catalog is nil")
 	}
-	cfg, err := catalog.configForSource(opts.Source)
+	cfg, err := catalog.ConfigForSource(opts.Source)
 	if err != nil {
 		return Report{}, err
 	}
