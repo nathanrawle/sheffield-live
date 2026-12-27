@@ -2749,7 +2749,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	venueAreas := venueAreaMap(venues)
 	presenter := newEventPresenter(venueNames, venueAreas, s.localLocation)
 	events = filterEventsByVenue(events, filters.Venue)
-	events = filterEventsByArea(events, venues, filters.Area)
+	events = filterEventsByArea(events, venueAreas, filters.Area)
 	data := PageData{
 		SiteName:        "Sheffield Live",
 		PageTitle:       "Events",
@@ -3072,14 +3072,10 @@ func filterEventsByRoom(events []domain.Event, roomSlug string) []domain.Event {
 	return out
 }
 
-func filterEventsByArea(events []domain.Event, venues []domain.Venue, area string) []domain.Event {
+func filterEventsByArea(events []domain.Event, areasBySlug map[string]string, area string) []domain.Event {
 	area = strings.TrimSpace(area)
 	if area == "" {
 		return events
-	}
-	areasBySlug := make(map[string]string, len(venues))
-	for _, venue := range venues {
-		areasBySlug[venue.Slug] = strings.TrimSpace(venue.Neighbourhood)
 	}
 	out := make([]domain.Event, 0, len(events))
 	for _, event := range events {
