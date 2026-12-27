@@ -85,19 +85,17 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 		return nil, skip, nil
 	}
 
-	venueValue := strings.TrimSpace(fields["Venue"])
-	_, venueDisplay, venueRaw, ok := universityPerformanceVenuesVenueEvidence(venueValue)
+	venueRaw := strings.TrimSpace(fields["Venue"])
+	venueSlug, multiple, ok := universityPerformanceVenuesVenueSlugFromText(venueRaw)
 	if !ok {
-		switch {
-		case venueValue == "":
-			skip.Reason = "unsupported venue"
-		case universityPerformanceVenuesVenueHasMultipleKnownSlugs(venueValue):
+		if multiple {
 			skip.Reason = "ambiguous venue"
-		default:
+		} else {
 			skip.Reason = "unsupported venue"
 		}
 		return nil, skip, nil
 	}
+	venueDisplay := universityPerformanceVenuesVenueDisplayForSlug(venueSlug)
 
 	if !universityPerformanceVenuesHasMusicSignal(title, raw) {
 		skip.Reason = "non-music event"
@@ -163,19 +161,6 @@ func universityPerformanceVenuesPageTitle(raw []byte) string {
 		}
 	}
 	return ""
-}
-
-func universityPerformanceVenuesVenueEvidence(value string) (string, string, string, bool) {
-	slug, _, ok := universityPerformanceVenuesVenueSlugFromText(value)
-	if !ok {
-		return "", "", "", false
-	}
-	return slug, universityPerformanceVenuesVenueDisplayForSlug(slug), value, true
-}
-
-func universityPerformanceVenuesVenueHasMultipleKnownSlugs(value string) bool {
-	_, multiple, _ := universityPerformanceVenuesVenueSlugFromText(value)
-	return multiple
 }
 
 func universityPerformanceVenuesVenueSlugFromText(value string) (string, bool, bool) {
@@ -484,7 +469,7 @@ func universityPerformanceVenuesTicketURL(pageURL string, raw []byte) string {
 		if href == "" {
 			continue
 		}
-		text := strings.ToLower(strings.Join(strings.Fields(universityPerformanceVenuesAnchorText(string(match[2]))), " "))
+		text := strings.ToLower(strings.Join(strings.Fields(semanticInlineText(string(match[2]))), " "))
 		if !strings.Contains(text, "book now") && !strings.Contains(text, "buy tickets") && !strings.Contains(text, "tickets") {
 			continue
 		}
@@ -502,8 +487,4 @@ func universityPerformanceVenuesTicketURL(pageURL string, raw []byte) string {
 		}
 	}
 	return ""
-}
-
-func universityPerformanceVenuesAnchorText(raw string) string {
-	return semanticInlineText(raw)
 }

@@ -72,7 +72,7 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 			pageURL:        "https://performancevenues.group.shef.ac.uk/event/man-in-the-mirror/",
 			title:          "Man in the Mirror",
 			dates:          "Friday 7th August, 2026",
-			venue:          "Octagon Centre",
+			venue:          "  The Octagon Centre  ",
 			times:          "7:30 pm",
 			cost:           "£35.75",
 			description:    "Join us for a thrilling tribute concert and live music.",
@@ -124,7 +124,7 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 				if got, want := candidate.Location, tc.wantLocations[i]; got != want {
 					t.Fatalf("candidate %d location = %q, want %q", i, got, want)
 				}
-				if got, want := candidate.LocationRaw, tc.wantLocations[i]; got != want {
+				if got, want := candidate.LocationRaw, strings.TrimSpace(tc.venue); got != want {
 					t.Fatalf("candidate %d location raw = %q, want %q", i, got, want)
 				}
 				if got, want := candidate.StartAt, tc.wantStarts[i]; got != want {
