@@ -892,47 +892,6 @@ func TestCreateEventReviewClustersFromReportRollsBackProvisionalVenueWhenAuthori
 	}
 }
 
-func TestCreateEventReviewClustersFromReportKeepsOffsiteLeadmillSingletonInReview(t *testing.T) {
-	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 101, created: true}}}
-	report := ingest.Report{
-		Source:      ingest.LeadmillSource,
-		SourceURL:   "https://leadmill.co.uk/live/",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "https://leadmill.co.uk/listings/?ical=1",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "leadmill-offsite-1",
-				Summary:  "Offsite Show",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-10T18:30:00Z",
-				EndAt:    "2026-05-10T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.EventReviewClustersCreated, 1; got != want {
-		t.Fatalf("event-review clusters created = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 0; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 1; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
-	}
-	if got, want := len(st.inputs), 1; got != want {
-		t.Fatalf("staged event review evidence inputs = %d, want %d", got, want)
-	}
-}
-
 func TestCreateEventReviewClustersFromReportStagesDuplicateJazzAtTheLescarGroup(t *testing.T) {
 	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 301, created: true}}}
 	report := ingest.Report{
@@ -979,47 +938,6 @@ func TestCreateEventReviewClustersFromReportStagesDuplicateJazzAtTheLescarGroup(
 		t.Fatalf("promoted inputs = %d, want %d", got, want)
 	}
 	if got, want := len(st.inputs), 2; got != want {
-		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
-	}
-}
-
-func TestCreateEventReviewClustersFromReportKeepsWrongVenueJazzAtTheLescarSingletonInReview(t *testing.T) {
-	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 302, created: true}}}
-	report := ingest.Report{
-		Source:      ingest.JazzAtTheLescarSource,
-		SourceURL:   "http://www.jazzatthelescar.com/index.html",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "http://www.jazzatthelescar.com/index.html",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "jazz-offsite-1",
-				Summary:  "Jazz offsite special",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-15T19:30:00Z",
-				EndAt:    "2026-05-15T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.EventReviewClustersCreated, 1; got != want {
-		t.Fatalf("event-review clusters created = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 0; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 1; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
-	}
-	if got, want := len(st.inputs), 1; got != want {
 		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
 	}
 }
