@@ -15,7 +15,6 @@ import (
 )
 
 const YellowArchSource = "yellow-arch"
-const yellowArchSource = YellowArchSource
 const CafeNo9Source = "cafe-no-9"
 const JazzAtTheLescarSource = "jazz-at-the-lescar"
 const TheGreystonesSource = "the-greystones"

@@ -709,7 +709,7 @@ func TestReviewClustersFromAlderReportUsesOwnedVenueAuthority(t *testing.T) {
 	if got, want := len(clusters), 1; got != want {
 		t.Fatalf("clusters = %d, want %d", got, want)
 	}
-	if got, want := clusters[0].Candidates[0].VenueSlug, alderVenueNameSlug(); got != want {
+	if got, want := clusters[0].Candidates[0].VenueSlug, "alder"; got != want {
 		t.Fatalf("venue slug = %q, want %q", got, want)
 	}
 	if got, want := clusters[0].AuthoritativeSourceName, "Alder manual ingest"; got != want {
@@ -952,8 +952,4 @@ func alderTicketpassEventPage(title, description, startAt, endAt string) map[str
 			},
 		},
 	}
-}
-
-func alderVenueNameSlug() string {
-	return "alder"
 }
