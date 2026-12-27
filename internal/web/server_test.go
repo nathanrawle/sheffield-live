@@ -2105,11 +2105,13 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 
 func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNonImportClusters(t *testing.T) {
 	tests := []struct {
-		name   string
-		detail store.EventReviewClusterDetail
+		name          string
+		wantSourceKey string
+		detail        store.EventReviewClusterDetail
 	}{
 		{
-			name: "terminal cluster",
+			name:          "terminal cluster",
+			wantSourceKey: "source-alpha",
 			detail: store.EventReviewClusterDetail{
 				Summary: store.EventReviewClusterSummary{
 					ID:             87,
@@ -2117,6 +2119,17 @@ func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNon
 					Version:        4,
 					ConflictType:   store.EventReviewConflictTypeImportReview,
 					ConflictReason: store.EventReviewConflictReasonIngestCandidate,
+					EvidenceCount:  1,
+				},
+				ImportReadiness: &store.EventReviewImportReadiness{
+					CandidateCount: 1,
+					CandidateIdentityStatuses: []store.EventReviewImportCandidateIdentityStatus{{
+						EvidenceID: 501,
+						SourceID:   11,
+						SourceKeys: []store.EventReviewImportCandidateSourceIdentityStatus{
+							{SourceID: 11, SourceIdentityKey: "source-alpha"},
+						},
+					}},
 				},
 			},
 		},
@@ -2142,6 +2155,10 @@ func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNon
 			}
 
 			body := renderPath(t, server, "/admin/event-review/"+strconvFormatInt(tc.detail.Summary.ID))
+			if tc.wantSourceKey != "" {
+				assertContains(t, body, "Import review readiness")
+				assertContains(t, body, tc.wantSourceKey)
+			}
 			assertNotContains(t, body, "Save source identity choices")
 			assertNotContains(t, body, `name="action" value="save_source_identity_choices"`)
 		})
