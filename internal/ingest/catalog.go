@@ -695,13 +695,6 @@ func defaultCatalogDir() string {
 	}
 }
 
-func SetDefaultCatalog(catalog *Catalog) {
-	defaultCatalogState.mu.Lock()
-	defer defaultCatalogState.mu.Unlock()
-	defaultCatalogState.catalog = catalog
-	defaultCatalogState.err = nil
-}
-
 func LoadRepoCatalog() (*Catalog, error) {
 	return LoadCatalog(defaultCatalogDir())
 }
@@ -748,14 +741,6 @@ func OwnedVenueSlugForSource(source string) string {
 	return cfg.ownedVenueSlug()
 }
 
-func OwnedVenueSlugsForSource(source string) []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.OwnedVenueSlugsForSource(source)
-}
-
 func ReviewStageSourceNameForSource(source string) string {
 	cfg, err := configForSource(source)
 	if err != nil {
@@ -780,68 +765,4 @@ func OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
 		return ""
 	}
 	return catalog.ownedVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.OwnedVenueSlugsForReviewStageSourceName(sourceName)
-}
-
-func NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.nonAuthoritativeSingletonVenueSlug()
-}
-
-func NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func GuardedNearMatchDisabledForSource(source string) bool {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return false
-	}
-	return catalog.guardedNearMatchDisabledForSource(source)
-}
-
-func GuardedNearMatchWindowForSource(source string) time.Duration {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return 75 * time.Minute
-	}
-	return catalog.guardedNearMatchWindowForSource(source)
-}
-
-func GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return false
-	}
-	return catalog.guardedNearMatchDisabledForReviewStageSourceName(sourceName)
-}
-
-func GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return 75 * time.Minute
-	}
-	return catalog.guardedNearMatchWindowForReviewStageSourceName(sourceName)
-}
-
-func ListingsURLForSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.ListingsURLForSourceName(sourceName)
 }
