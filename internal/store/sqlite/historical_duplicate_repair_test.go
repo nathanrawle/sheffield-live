@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1310,14 +1311,12 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 	if err != nil || !ok {
 		t.Fatalf("load target record: ok=%v err=%v", ok, err)
 	}
-	loserRecord, ok, err := loadEventRecordByIDTx(ctx, db, fixture.loserID)
-	if err != nil || !ok {
+	if _, ok, err := loadEventRecordByIDTx(ctx, db, fixture.loserID); err != nil || !ok {
 		t.Fatalf("load loser record: ok=%v err=%v", ok, err)
 	}
-	targetSourceKeys := historicalDuplicateRepairSourceIdentityKeys(targetRecord.Event)
-	targetExactKeys := historicalDuplicateRepairExactIdentityKeys(targetRecord.Event)
-	loserSourceKeys := historicalDuplicateRepairSourceIdentityKeys(loserRecord.Event)
-	loserExactKeys := historicalDuplicateRepairExactIdentityKeys(loserRecord.Event)
+	sourceKeys := []string{"url:https://example.test/store-test"}
+	targetExactKeys := []string{"exact:v1:6f6c5157b0de0304d3a88c5043988b0c4fd9fc5a21a4e0e33c19c9c932867911"}
+	loserExactKeys := []string{"exact:v1:45657b6249eccd6c6b76a7e034bc6e0f90294eab12a1bc76c9e531a1358374f5"}
 	evidenceByEventID := map[int64]seedstore.EventReviewClusterEvidenceSummary{}
 	for _, evidence := range detail.Evidence {
 		if evidence.EventID == nil {
@@ -1346,7 +1345,7 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 		EventID:             int64Ptr(fixture.targetID),
 		EvidenceFingerprint: "historical-duplicate-event:" + fmt.Sprint(fixture.targetID),
 		Payload:             targetEvidence.Payload,
-		SourceIdentityKeys:  targetSourceKeys,
+		SourceIdentityKeys:  sourceKeys,
 		ExactIdentityKeys:   targetExactKeys,
 		WeakEvidence:        false,
 	})
@@ -1392,10 +1391,10 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 	if targetPayload.ReviewState != "reviewed" {
 		t.Fatalf("canonical payload review state = %q", targetPayload.ReviewState)
 	}
-	if got, want := strings.Join(targetPayload.SourceIdentityKeys, ","), strings.Join(targetSourceKeys, ","); got != want {
+	if got, want := targetPayload.SourceIdentityKeys, sourceKeys; !slices.Equal(got, want) {
 		t.Fatalf("canonical source identity keys = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(targetPayload.ExactIdentityKeys, ","), strings.Join(targetExactKeys, ","); got != want {
+	if got, want := targetPayload.ExactIdentityKeys, targetExactKeys; !slices.Equal(got, want) {
 		t.Fatalf("canonical exact identity keys = %q, want %q", got, want)
 	}
 	loserEvidence, ok := evidenceByEventID[fixture.loserID]
@@ -1420,10 +1419,10 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 	if loserPayload.Role != "loser" || loserPayload.Source.Authority != string(seedstore.SourceAuthoritySupporting) {
 		t.Fatalf("loser payload authority/role = %#v", loserPayload)
 	}
-	if got, want := strings.Join(loserPayload.SourceIdentityKeys, ","), strings.Join(loserSourceKeys, ","); got != want {
+	if got, want := loserPayload.SourceIdentityKeys, sourceKeys; !slices.Equal(got, want) {
 		t.Fatalf("loser source identity keys = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(loserPayload.ExactIdentityKeys, ","), strings.Join(loserExactKeys, ","); got != want {
+	if got, want := loserPayload.ExactIdentityKeys, loserExactKeys; !slices.Equal(got, want) {
 		t.Fatalf("loser exact identity keys = %q, want %q", got, want)
 	}
 	if loserPayload.ReviewState != "provisional" {
