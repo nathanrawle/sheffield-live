@@ -298,9 +298,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"eventTitle": func(event domain.Event, venueNames map[string]string) string {
 			return publicEventTitle(event, venueNames)
 		},
-		"eventCardMeta": func(event domain.Event, venueNames map[string]string) string {
-			return publicEventCardMeta(event, venueNames)
-		},
 		"eventDetailMeta": publicEventDetailMeta,
 		"snapshotCountLabel": func(count int) string {
 			if count == 1 {
@@ -472,28 +469,6 @@ func publicEventTitle(event domain.Event, venueNames map[string]string) string {
 		title = stripPublicEventVenueSuffix(title, venueName)
 	}
 	return titleCasePublicShoutingTitle(title)
-}
-
-func publicEventCardMeta(event domain.Event, venueNames map[string]string) string {
-	parts := []string{}
-	if venueName := publicEventVenueName(event, venueNames); venueName != "" {
-		parts = append(parts, venueName)
-	}
-	if meta := publicEventDetailMeta(event); meta != "" {
-		parts = append(parts, meta)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func publicEventVenueName(event domain.Event, venueNames map[string]string) string {
-	venueName := normalizePublicText(publicVenueName(venueNames, event.VenueSlug))
-	if venueName == "" {
-		return ""
-	}
-	if room := normalizePublicText(eventRoomText(event)); room != "" {
-		return fmt.Sprintf("%s (%s)", venueName, room)
-	}
-	return venueName
 }
 
 func publicEventDetailMeta(event domain.Event) string {
