@@ -1314,7 +1314,6 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		wantDesc   bool
 		wantReplay int64
 		wantLatest bool
-		wantErr    bool
 	}{
 		{name: "bare live all sources", args: nil, wantCmd: ingestCommandLive, wantAll: true, wantStage: true},
 		{name: "single source live", args: []string{"-source", ingest.LeadmillSource}, wantCmd: ingestCommandLive, wantSource: ingest.LeadmillSource, wantSet: true, wantStage: true},
@@ -1340,12 +1339,6 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := parseIngestArgs(tc.args)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected parse error")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("parse args: %v", err)
 			}
