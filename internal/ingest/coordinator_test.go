@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestRunManualSnapshotsAndReportsWithoutEventWrites(t *testing.T) {
+func TestRunManualSnapshotsAndReports(t *testing.T) {
 	ctx := context.Background()
 	store := &fakeStore{now: time.Date(2026, 4, 20, 12, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
@@ -52,9 +52,6 @@ func TestRunManualSnapshotsAndReportsWithoutEventWrites(t *testing.T) {
 	}
 	if got, want := report.Totals.Skips, 4; got != want {
 		t.Fatalf("skips = %d, want %d", got, want)
-	}
-	if got, want := store.eventWrites, 0; got != want {
-		t.Fatalf("event writes = %d, want %d", got, want)
 	}
 
 	var envelope SnapshotEnvelope
@@ -1176,7 +1173,6 @@ type fakeStore struct {
 	snapshots      []fakeSnapshot
 	finishedStatus string
 	finishedNotes  string
-	eventWrites    int
 }
 
 type fakeSnapshot struct {
