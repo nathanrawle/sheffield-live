@@ -127,6 +127,7 @@ func TestStageEventReviewEvidencePersistsImportConflictMetadata(t *testing.T) {
 	if conflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
 		t.Fatalf("conflict_reason = %q, want %q", conflictReason, seedstore.EventReviewConflictReasonIngestCandidate)
 	}
+	assertActiveEventReviewLinkReason(t, db, result.ClusterID, result.EvidenceID, "staged evidence")
 }
 
 func TestStageEventReviewEvidenceRecordsImportClusterObservations(t *testing.T) {
@@ -2990,6 +2991,23 @@ func TestStageEventReviewEvidenceResolvedClusterCreatesLineageCluster(t *testing
 	}
 	if conflictReason != "resolved lineage conflict reason" {
 		t.Fatalf("conflict_reason = %q, want %q", conflictReason, "resolved lineage conflict reason")
+	}
+	assertActiveEventReviewLinkReason(t, db, result.ClusterID, result.EvidenceID, "staged from resolved lineage")
+}
+
+func assertActiveEventReviewLinkReason(t *testing.T, db *sql.DB, clusterID, evidenceID int64, want string) {
+	t.Helper()
+
+	var got string
+	if err := db.QueryRow(`
+		SELECT link_reason
+		FROM event_review_cluster_evidence
+		WHERE cluster_id = ? AND evidence_id = ? AND active = 1
+	`, clusterID, evidenceID).Scan(&got); err != nil {
+		t.Fatalf("load evidence link reason: %v", err)
+	}
+	if got != want {
+		t.Fatalf("link_reason = %q, want %q", got, want)
 	}
 }
 

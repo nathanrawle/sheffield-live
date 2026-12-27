@@ -412,70 +412,16 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		return result, nil
 	}
 
+	var previousClusterID, canonicalEventID *int64
+	conflictType, conflictReason := stageInput.ConflictType, stageInput.ConflictReason
+	linkReason := "staged evidence"
 	if resolvedCluster != nil {
-		previousClusterID := resolvedCluster.ID
-		newClusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, stagingKeyPtr(stageInput.StagingKey), stageInput.StagingKeyVersion, &previousClusterID, resolvedCluster.CanonicalEventID, resolvedCluster.ConflictType, resolvedCluster.ConflictReason, now)
-		if err != nil {
-			return result, err
-		}
-		cluster, ok, err := loadEventReviewClusterTx(ctx, tx, newClusterID)
-		if err != nil {
-			return result, err
-		}
-		if !ok {
-			return result, fmt.Errorf("event review cluster %d not found after create", newClusterID)
-		}
-		if evidenceID == 0 {
-			evidenceID, evidenceCreated, err = upsertEventReviewEvidenceTx(ctx, tx, stageInput, now)
-			if err != nil {
-				return result, err
-			}
-			result.EvidenceID = evidenceID
-			result.Created = evidenceCreated
-			result.Reused = !evidenceCreated
-		}
-		if err := linkEventReviewEvidenceIdentityKeysTx(ctx, tx, evidenceID, stageInput.SourceID, identityRows); err != nil {
-			return result, err
-		}
-		if err := fillEventReviewEvidenceEventIDTx(ctx, tx, evidenceID, stageInput.EventID, now); err != nil {
-			return result, err
-		}
-		if err := linkEventReviewEvidenceToClusterTx(ctx, tx, cluster.ID, evidenceID, "staged from resolved lineage", now); err != nil {
-			return result, err
-		}
-		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, stageInput.RunRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonStaged, now); err != nil {
-			return result, err
-		}
-		if err := linkEventReviewIdentityKeysToClusterTx(ctx, tx, cluster.ID, identityRows, now); err != nil {
-			return result, err
-		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, stageInput.RunRef, cluster.ID, now); err != nil {
-			return result, err
-		}
-		if err := recordEventReviewClusterObservationsForStageInputTx(ctx, tx, scope, stageInput, cluster.ID, now); err != nil {
-			return result, err
-		}
-		if err := touchOpenEventReviewClusterTx(ctx, tx, cluster.ID, cluster.Version, now); err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
-			return result, err
-		}
-		result.ClusterID = cluster.ID
-		result.Version = cluster.Version
-		result.ClusterCreated = true
-		result.Attached = true
-		result.PreviousClusterID = cluster.PreviousClusterID
-		result.CanonicalEventID = cluster.CanonicalEventID
-		result.ConflictType = cluster.ConflictType
-		result.ConflictReason = cluster.ConflictReason
-		if err := tx.Commit(); err != nil {
-			return result, err
-		}
-		return result, nil
+		previousClusterID = &resolvedCluster.ID
+		canonicalEventID = resolvedCluster.CanonicalEventID
+		conflictType, conflictReason = resolvedCluster.ConflictType, resolvedCluster.ConflictReason
+		linkReason = "staged from resolved lineage"
 	}
-
-	clusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, stagingKeyPtr(stageInput.StagingKey), stageInput.StagingKeyVersion, nil, nil, stageInput.ConflictType, stageInput.ConflictReason, now)
+	clusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, stagingKeyPtr(stageInput.StagingKey), stageInput.StagingKeyVersion, previousClusterID, canonicalEventID, conflictType, conflictReason, now)
 	if err != nil {
 		return result, err
 	}
@@ -501,7 +447,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	if err := fillEventReviewEvidenceEventIDTx(ctx, tx, evidenceID, stageInput.EventID, now); err != nil {
 		return result, err
 	}
-	if err := linkEventReviewEvidenceToClusterTx(ctx, tx, cluster.ID, evidenceID, "staged evidence", now); err != nil {
+	if err := linkEventReviewEvidenceToClusterTx(ctx, tx, cluster.ID, evidenceID, linkReason, now); err != nil {
 		return result, err
 	}
 	if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, stageInput.RunRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonStaged, now); err != nil {
@@ -526,6 +472,8 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	result.Version = cluster.Version
 	result.ClusterCreated = true
 	result.Attached = true
+	result.PreviousClusterID = cluster.PreviousClusterID
+	result.CanonicalEventID = cluster.CanonicalEventID
 	result.ConflictType = cluster.ConflictType
 	result.ConflictReason = cluster.ConflictReason
 	if err := tx.Commit(); err != nil {
