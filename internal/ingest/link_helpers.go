@@ -15,6 +15,21 @@ var (
 )
 
 func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func(*url.URL) bool) ([]string, error) {
+	return extractAnchorLinks(baseURL, body, limit, func(base *url.URL, href string) (string, bool) {
+		resolved, ok := resolveSameHostURL(base, html.UnescapeString(href))
+		if !ok {
+			return "", false
+		}
+		resolved.Fragment = ""
+		resolved.RawFragment = ""
+		if predicate != nil && !predicate(resolved) {
+			return "", false
+		}
+		return resolved.String(), true
+	})
+}
+
+func extractAnchorLinks(baseURL string, body []byte, limit int, resolve func(*url.URL, string) (string, bool)) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -22,11 +37,12 @@ func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func
 	if err != nil {
 		return nil, err
 	}
+	matches := htmlAnchorTagPattern.FindAll(body, -1)
 	seen := make(map[string]bool)
-	links := make([]string, 0, limit)
-	for _, match := range htmlAnchorTagPattern.FindAll(body, -1) {
+	links := make([]string, 0, min(limit, len(matches)))
+	for _, match := range matches {
 		attrs := parseHTMLAttributes(string(match))
-		resolved, ok := sameHostLinkURL(parsedBase, attrs["href"], predicate)
+		resolved, ok := resolve(parsedBase, attrs["href"])
 		if !ok || seen[resolved] {
 			continue
 		}
@@ -39,25 +55,20 @@ func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func
 	return links, nil
 }
 
-func sameHostLinkURL(base *url.URL, raw string, predicate func(*url.URL) bool) (string, bool) {
-	raw = strings.TrimSpace(html.UnescapeString(raw))
+func resolveSameHostURL(base *url.URL, raw string) (*url.URL, bool) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", false
+		return nil, false
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	resolved := base.ResolveReference(parsed)
 	if sameHostKey(resolved.Host) != sameHostKey(base.Host) {
-		return "", false
+		return nil, false
 	}
-	resolved.Fragment = ""
-	resolved.RawFragment = ""
-	if predicate != nil && !predicate(resolved) {
-		return "", false
-	}
-	return resolved.String(), true
+	return resolved, true
 }
 
 var fatsomaEventPathPattern = regexp.MustCompile(`^/e/[^/?#]+/[^/?#]+/?$`)

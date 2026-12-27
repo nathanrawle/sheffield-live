@@ -10,6 +10,7 @@ import (
 func TestExtractSameHostLinks(t *testing.T) {
 	body := []byte(`
 		<a href="/events/one?ref=home#tickets">One</a>
+		<a href="/events/one?ref=two&amp;amp;id=3">Variant</a>
 		<a href="https://example.test/events/two">Two</a>
 		<a href="https://other.test/events/skip">Other</a>
 		<a href="/news/skip">News</a>
@@ -25,6 +26,7 @@ func TestExtractSameHostLinks(t *testing.T) {
 
 	want := []string{
 		"https://www.example.test/events/one?ref=home",
+		"https://www.example.test/events/one?ref=two&id=3",
 		"https://example.test/events/two",
 	}
 	if !reflect.DeepEqual(got, want) {
