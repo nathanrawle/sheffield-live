@@ -1942,11 +1942,7 @@ func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "6")
 	form.Set("action", "resolve_import_selected_candidate")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/92", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/92", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2021,11 +2017,7 @@ func TestAdminEventReviewDetailRejectsIneligibleSelectedImportCandidateResolutio
 			form.Set("csrf_token", csrfToken)
 			form.Set("expected_version", "6")
 			form.Set("action", "resolve_import_selected_candidate")
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/93", strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/93", form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -2201,11 +2193,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNewListing(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_import_new_listing")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/73", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/73", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2290,11 +2278,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewSupportingSource(t *testing.T)
 	form.Set("target_event_id", "88")
 	form.Set("target_basis", "exact_identity")
 	form.Add("source_identity_key", "source-key")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/74", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/74", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2373,11 +2357,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNearTitleSeparate(t *testing.T
 	form.Set("evidence_id", "304")
 	form.Set("target_event_id", "89")
 	form.Add("source_identity_key", "near-source-key")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/76", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/76", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2446,11 +2426,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImport(t *testing.T) {
 	form.Set("expected_version", "8")
 	form.Set("action", "resolve_import_authoritative")
 	form.Set("evidence_id", "305")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/77", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/77", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2519,11 +2495,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImportWithExpectedTarget(t *t
 	form.Set("evidence_id", "306")
 	form.Set("expected_target_event_id", "909")
 	form.Add("source_identity_key", "uid:authoritative-update")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/78", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/78", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2591,11 +2563,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	form.Set("expected_version", "5")
 	form.Set("action", "save_source_identity_choices")
 	form.Add("source_identity_choice", "21|source-alpha")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/89", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2698,11 +2666,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t
 	form.Set("expected_version", "6")
 	form.Set("action", "save_source_identity_choices")
 	form.Add("source_identity_choice", "31|source-alpha")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/90?source_identity_choice=32%7Csource-bravo", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/90?source_identity_choice=32%7Csource-bravo", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2808,11 +2772,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidFormsAndStoreErr
 			}
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/89", tc.form, cookie)
 
 			if rr.Code != tc.wantCode {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, tc.wantCode, rr.Body.String())
@@ -2870,11 +2830,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidCSRF(t *testing.
 		"action":                 {"save_source_identity_choices"},
 		"source_identity_choice": {"21|source-alpha"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/89", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -3105,11 +3061,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 	form.Set("expected_version", "3")
 	form.Set("action", "discard")
 	form.Set("discard_reason", "duplicate staging cluster")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3169,11 +3121,7 @@ func TestAdminEventReviewDiscardRejectsInvalidForms(t *testing.T) {
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != tc.status {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, tc.status, rr.Body.String())
@@ -3204,11 +3152,7 @@ func TestAdminEventReviewDiscardRejectsInvalidCSRF(t *testing.T) {
 		"action":           {"discard"},
 		"discard_reason":   {"reason"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -3255,11 +3199,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 	form.Set("expected_version", "3")
 	form.Set("action", "supersede")
 	form.Set("superseded_by_cluster_id", "99")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3328,11 +3268,7 @@ func TestAdminEventReviewSupersedeRejectsInvalidFormsAndCSRF(t *testing.T) {
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3363,11 +3299,7 @@ func TestAdminEventReviewSupersedeRejectsInvalidCSRF(t *testing.T) {
 		"action":                   {"supersede"},
 		"superseded_by_cluster_id": {"99"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -3406,11 +3338,7 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 		"action":                   {"supersede"},
 		"superseded_by_cluster_id": {"41"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3473,11 +3401,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "3")
 	form.Set("action", "resolve_live_actions")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3550,11 +3474,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateKeepSeparatePostsAndRedirects
 	form.Set("action", "resolve_historical_duplicate_keep_separate")
 	form.Add("kept_event_id", "88")
 	form.Add("kept_event_id", "90")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3625,11 +3545,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 	form.Set("historical_action_88", "keep_separate")
 	form.Add("historical_event_id", "90")
 	form.Set("historical_action_90", "withhold_duplicate")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3695,11 +3611,7 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_title_repair")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3783,11 +3695,7 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 	form.Set("slug_conflict_event_id", "91")
 	form.Set("draft_title", "Updated Title")
 	form.Set("draft_slug", "title-repair-current-renamed")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/42", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/42", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3853,11 +3761,7 @@ func TestAdminEventReviewResolveLiveActionsRejectsTitleRepairCluster(t *testing.
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_live_actions")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3921,11 +3825,7 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3970,11 +3870,7 @@ func TestAdminEventReviewResolveRejectsInvalidCSRF(t *testing.T) {
 		"expected_version": {"3"},
 		"action":           {"resolve_live_actions"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -8586,6 +8482,15 @@ func requestPath(t *testing.T, server http.Handler, method, path string, body io
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}
+	rr := httptest.NewRecorder()
+	server.ServeHTTP(rr, req)
+	return rr
+}
+
+func postReviewForm(server http.Handler, path string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
 	rr := httptest.NewRecorder()
 	server.ServeHTTP(rr, req)
 	return rr
