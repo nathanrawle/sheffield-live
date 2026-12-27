@@ -606,7 +606,7 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 			return repairRunID, nil
 		}
 		startedAt := time.Now().UTC()
-		runID, createErr := s.createHistoricalDuplicateRepairRun(ctx, startedAt, descriptionRepairRunStartNotes())
+		runID, createErr := createHistoricalDuplicateRepairRunTx(ctx, s.db, startedAt, descriptionRepairRunStartNotes())
 		if createErr != nil {
 			return 0, createErr
 		}
@@ -622,7 +622,7 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 		if err != nil {
 			status = eventTitleRepairRunStatusCompletedWithErrors
 		}
-		if finishErr := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, descriptionRepairRunFinishNotes(status)); finishErr != nil && err == nil {
+		if finishErr := finishHistoricalDuplicateRepairRunTx(ctx, s.db, repairRunID, status, descriptionRepairRunFinishNotes(status)); finishErr != nil && err == nil {
 			err = finishErr
 		}
 	}()

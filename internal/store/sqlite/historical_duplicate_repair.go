@@ -170,7 +170,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 	if opts.Apply {
 		startedAt := time.Now().UTC()
 		repairRunNotes = historicalDuplicateRepairRunNotes(startedAt, window)
-		repairRunID, err = s.createHistoricalDuplicateRepairRun(ctx, startedAt, repairRunNotes)
+		repairRunID, err = createHistoricalDuplicateRepairRunTx(ctx, s.db, startedAt, repairRunNotes)
 		if err != nil {
 			return report, err
 		}
@@ -277,7 +277,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 		if report.Failed > 0 {
 			status = historicalDuplicateRepairRunStatusCompletedWithErrors
 		}
-		if err := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, repairRunNotes); err != nil {
+		if err := finishHistoricalDuplicateRepairRunTx(ctx, s.db, repairRunID, status, repairRunNotes); err != nil {
 			return report, err
 		}
 	}
@@ -1068,68 +1068,6 @@ func historicalDuplicateRepairClusterHasRepeatMarker(cluster historicalDuplicate
 
 func historicalDuplicateRepairRunNotes(startedAt time.Time, window time.Duration) string {
 	return fmt.Sprintf("%s started_at=%s window=%dm", historicalDuplicateRepairNotes, formatRFC3339UTC(startedAt), int(window/time.Minute))
-}
-
-func (s *Store) createHistoricalDuplicateRepairRun(ctx context.Context, startedAt time.Time, notes string) (int64, error) {
-	if s == nil || s.db == nil {
-		return 0, errors.New("sqlite store is not open")
-	}
-	if startedAt.IsZero() {
-		return 0, errors.New("repair run started time is required")
-	}
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
-		return 0, errors.New("repair run notes are required")
-	}
-
-	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO repair_runs (
-			started_at,
-			status,
-			notes
-		) VALUES (?, ?, ?)
-	`, formatRFC3339UTC(startedAt), historicalDuplicateRepairRunStatusRunning, notes)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func (s *Store) finishHistoricalDuplicateRepairRun(ctx context.Context, repairRunID int64, status, notes string) error {
-	if s == nil || s.db == nil {
-		return errors.New("sqlite store is not open")
-	}
-	if repairRunID <= 0 {
-		return errors.New("repair run ID is required")
-	}
-	status = strings.TrimSpace(status)
-	if status == "" {
-		return errors.New("repair run status is required")
-	}
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
-		return errors.New("repair run notes are required")
-	}
-
-	finishedAt := time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE repair_runs
-		SET finished_at = ?,
-			status = ?,
-			notes = ?
-		WHERE id = ?
-	`, formatRFC3339UTC(finishedAt), status, notes, repairRunID)
-	if err != nil {
-		return err
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return fmt.Errorf("repair run %d not found", repairRunID)
-	}
-	return nil
 }
 
 func finishHistoricalDuplicateRepairRunTx(ctx context.Context, tx execer, repairRunID int64, status, notes string) error {
