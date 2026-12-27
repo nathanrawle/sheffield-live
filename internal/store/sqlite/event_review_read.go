@@ -623,106 +623,18 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 }
 
 type eventReviewResolutionSnapshotParsed struct {
-	RepairRunID                   *int64                                                          `json:"repair_run_id,omitempty"`
-	SupersededByClusterID         *int64                                                          `json:"superseded_by_cluster_id,omitempty"`
-	CanonicalEventID              *int64                                                          `json:"canonical_event_id,omitempty"`
-	AppliedAutoResolution         *eventReviewResolutionAppliedAutoResolutionSnapshotView         `json:"applied_auto_resolution,omitempty"`
-	AppliedImportListing          *eventReviewResolutionAppliedImportListingSnapshotView          `json:"applied_import_listing,omitempty"`
-	AppliedSupportingSource       *eventReviewResolutionAppliedSupportingSourceSnapshotView       `json:"applied_supporting_source,omitempty"`
-	AppliedAuthoritativeImport    *eventReviewResolutionAppliedAuthoritativeImportSnapshotView    `json:"applied_authoritative_import,omitempty"`
-	AppliedSeparations            []eventReviewResolutionAppliedSeparationSnapshotView            `json:"applied_separations,omitempty"`
-	AppliedTitleRepair            *eventReviewResolutionAppliedTitleRepairSnapshotView            `json:"applied_title_repair,omitempty"`
-	AppliedTitleSlugConflict      *eventReviewResolutionAppliedTitleSlugConflictSnapshotView      `json:"applied_title_slug_conflict,omitempty"`
-	AppliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshotView `json:"applied_historical_keep_separate,omitempty"`
-	AppliedLiveActions            []eventReviewResolutionAppliedLiveActionSnapshotView            `json:"applied_live_actions,omitempty"`
-}
-
-type eventReviewResolutionAppliedAutoResolutionSnapshotView struct {
-	EventID       int64  `json:"event_id"`
-	EventSlug     string `json:"event_slug,omitempty"`
-	Result        string `json:"result,omitempty"`
-	SourceID      int64  `json:"source_id,omitempty"`
-	SourceName    string `json:"source_name,omitempty"`
-	SourceURL     string `json:"source_url,omitempty"`
-	EvidenceCount int    `json:"evidence_count,omitempty"`
-}
-
-type eventReviewResolutionAppliedImportListingSnapshotView struct {
-	EventID    int64  `json:"event_id"`
-	EventSlug  string `json:"event_slug,omitempty"`
-	Title      string `json:"title,omitempty"`
-	VenueSlug  string `json:"venue_slug,omitempty"`
-	VenueName  string `json:"venue_name,omitempty"`
-	StartAt    string `json:"start_at,omitempty"`
-	SourceID   int64  `json:"source_id,omitempty"`
-	SourceName string `json:"source_name,omitempty"`
-	SourceURL  string `json:"source_url,omitempty"`
-	EvidenceID int64  `json:"evidence_id,omitempty"`
-}
-
-type eventReviewResolutionAppliedSupportingSourceSnapshotView struct {
-	EventID        int64                                  `json:"event_id"`
-	EventSlug      string                                 `json:"event_slug,omitempty"`
-	Title          string                                 `json:"title,omitempty"`
-	SourceID       int64                                  `json:"source_id,omitempty"`
-	SourceName     string                                 `json:"source_name,omitempty"`
-	SourceURL      string                                 `json:"source_url,omitempty"`
-	EvidenceID     int64                                  `json:"evidence_id,omitempty"`
-	TargetBasis    seedstore.EventReviewImportTargetBasis `json:"target_basis,omitempty"`
-	PromotedReview bool                                   `json:"promoted_review,omitempty"`
-}
-
-type eventReviewResolutionAppliedSeparationSnapshotView struct {
-	SeparationID int64  `json:"separation_id,omitempty"`
-	EndpointAKey string `json:"endpoint_a_key,omitempty"`
-	EndpointBKey string `json:"endpoint_b_key,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-}
-
-type eventReviewResolutionAppliedAuthoritativeImportSnapshotView struct {
-	EventID    int64  `json:"event_id"`
-	EventSlug  string `json:"event_slug,omitempty"`
-	Title      string `json:"title,omitempty"`
-	SourceID   int64  `json:"source_id,omitempty"`
-	SourceName string `json:"source_name,omitempty"`
-	SourceURL  string `json:"source_url,omitempty"`
-	EvidenceID int64  `json:"evidence_id,omitempty"`
-	Result     string `json:"result,omitempty"`
-}
-
-type eventReviewResolutionAppliedLiveActionSnapshotView struct {
-	EventID   int64                               `json:"event_id"`
-	EventSlug string                              `json:"event_slug,omitempty"`
-	Action    seedstore.EventReviewLiveActionKind `json:"action"`
-	Reason    string                              `json:"reason,omitempty"`
-}
-
-type eventReviewResolutionAppliedHistoricalKeepSeparateSnapshotView struct {
-	KeptEvents []eventReviewResolutionKeptHistoricalDuplicateEventSnapshotView `json:"kept_events,omitempty"`
-}
-
-type eventReviewResolutionKeptHistoricalDuplicateEventSnapshotView struct {
-	EventID   int64  `json:"event_id"`
-	EventSlug string `json:"event_slug,omitempty"`
-}
-
-type eventReviewResolutionAppliedTitleRepairSnapshotView struct {
-	EventID  int64  `json:"event_id"`
-	OldTitle string `json:"old_title,omitempty"`
-	NewTitle string `json:"new_title,omitempty"`
-	OldSlug  string `json:"old_slug,omitempty"`
-	NewSlug  string `json:"new_slug,omitempty"`
-}
-
-type eventReviewResolutionAppliedTitleSlugConflictSnapshotView struct {
-	Mode                seedstore.EventReviewTitleRepairSlugConflictMode `json:"mode"`
-	OldCanonicalEventID int64                                            `json:"old_canonical_event_id,omitempty"`
-	SlugConflictEventID int64                                            `json:"slug_conflict_event_id,omitempty"`
-	SurvivingEventID    int64                                            `json:"surviving_event_id,omitempty"`
-	OldTitle            string                                           `json:"old_title,omitempty"`
-	NewTitle            string                                           `json:"new_title,omitempty"`
-	OldSlug             string                                           `json:"old_slug,omitempty"`
-	NewSlug             string                                           `json:"new_slug,omitempty"`
+	RepairRunID                   *int64                                                      `json:"repair_run_id,omitempty"`
+	SupersededByClusterID         *int64                                                      `json:"superseded_by_cluster_id,omitempty"`
+	CanonicalEventID              *int64                                                      `json:"canonical_event_id,omitempty"`
+	AppliedAutoResolution         *eventReviewResolutionAppliedAutoResolutionSnapshot         `json:"applied_auto_resolution,omitempty"`
+	AppliedImportListing          *eventReviewResolutionAppliedImportListingSnapshot          `json:"applied_import_listing,omitempty"`
+	AppliedSupportingSource       *eventReviewResolutionAppliedSupportingSourceSnapshot       `json:"applied_supporting_source,omitempty"`
+	AppliedAuthoritativeImport    *eventReviewResolutionAppliedAuthoritativeImportSnapshot    `json:"applied_authoritative_import,omitempty"`
+	AppliedSeparations            []eventReviewResolutionAppliedSeparationSnapshot            `json:"applied_separations,omitempty"`
+	AppliedTitleRepair            *eventReviewResolutionAppliedTitleRepairSnapshot            `json:"applied_title_repair,omitempty"`
+	AppliedTitleSlugConflict      *eventReviewResolutionAppliedTitleSlugConflictSnapshot      `json:"applied_title_slug_conflict,omitempty"`
+	AppliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot `json:"applied_historical_keep_separate,omitempty"`
+	AppliedLiveActions            []eventReviewResolutionAppliedLiveActionSnapshot            `json:"applied_live_actions,omitempty"`
 }
 
 func scanEventReviewClusterSummaryRow(scanner interface {
