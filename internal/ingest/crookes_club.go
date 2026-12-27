@@ -504,7 +504,7 @@ func crookesClubStartAt(dateLine, yearText, timeText string) (time.Time, error) 
 		return time.Time{}, fmt.Errorf("missing year in %q", dateLine)
 	}
 
-	tm, err := crookesClubParseClock(timeText)
+	tm, err := parseClock(timeText)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -517,23 +517,6 @@ func crookesClubStartAt(dateLine, yearText, timeText string) (time.Time, error) 
 		}
 	}
 	return time.Time{}, fmt.Errorf("parse date %q with month %q", dateLine, month)
-}
-
-func crookesClubNormalizeClock(value string) string {
-	value = strings.ToLower(crookesClubCleanText(value))
-	value = strings.ReplaceAll(value, " ", "")
-	return value
-}
-
-func crookesClubParseClock(value string) (time.Time, error) {
-	normalized := crookesClubNormalizeClock(value)
-	for _, layout := range []string{"3:04pm", "3pm", "15:04"} {
-		tm, err := time.ParseInLocation(layout, normalized, crookesClubLondonLocation())
-		if err == nil {
-			return tm, nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("parse time %q", value)
 }
 
 func crookesClubLondonLocation() *time.Location {
