@@ -3002,60 +3002,6 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 	}
 }
 
-func TestRunWithArgsAllSourcesRunsInRegistryOrder(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	var stdout bytes.Buffer
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		order = append(order, opts.Source)
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-			Links:       []string{},
-			Calendars:   []ingest.CalendarReport{},
-			Totals:      ingest.ReportTotals{},
-		}, nil
-	}
-
-	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("all-sources run: %v", err)
-	}
-
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
-		t.Fatalf("run order = %#v, want %#v", got, want)
-	}
-
-	var got batchManualIngestReport
-	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
-		t.Fatalf("decode batch output: %v", err)
-	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
-		t.Fatalf("results = %d, want %d", gotCount, wantCount)
-	}
-	for i, source := range ingest.RegisteredSourceKeys() {
-		if got.Results[i].Source != source {
-			t.Fatalf("result %d source = %q, want %q", i, got.Results[i].Source, source)
-		}
-	}
-}
-
 func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
@@ -3766,7 +3712,10 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
 		t.Fatalf("results = %d, want %d", gotCount, wantCount)
 	}
-	for _, result := range got.Results {
+	for i, result := range got.Results {
+		if want := ingest.RegisteredSourceKeys()[i]; result.Source != want {
+			t.Fatalf("result %d source = %q, want %q", i, result.Source, want)
+		}
 		if result.EventReviewClusters == nil {
 			t.Fatalf("review stage missing for source %q", result.Source)
 		}
