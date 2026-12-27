@@ -213,7 +213,6 @@ type StageEventReviewEvidenceResult struct {
 	AutoResolved         bool
 	AutoResolvedResult   string
 	CanonicalEventSlug   string
-	RetryableConflict    bool
 }
 
 type StageRepairEventReviewEvidenceInput struct {
