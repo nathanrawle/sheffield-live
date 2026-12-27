@@ -724,14 +724,6 @@ func DefaultCatalog() (*Catalog, error) {
 	return catalog, err
 }
 
-func RegisteredSourceKeys() []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.registeredSourceKeys()
-}
-
 func configForSource(source string) (sourceConfig, error) {
 	catalog, err := DefaultCatalog()
 	if err != nil {
@@ -740,46 +732,12 @@ func configForSource(source string) (sourceConfig, error) {
 	return catalog.configForSource(source)
 }
 
-func OwnedVenueSlugForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.ownedVenueSlug()
-}
-
 func OwnedVenueSlugsForSource(source string) []string {
 	catalog, err := DefaultCatalog()
 	if err != nil {
 		return nil
 	}
 	return catalog.OwnedVenueSlugsForSource(source)
-}
-
-func ReviewStageSourceNameForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		source = strings.TrimSpace(source)
-		if source == "" {
-			return reviewStageDefaultSourceName
-		}
-		return source + " manual ingest"
-	}
-	if strings.TrimSpace(cfg.ReviewStageSourceName) != "" {
-		return cfg.ReviewStageSourceName
-	}
-	if strings.TrimSpace(cfg.Key) == "" || cfg.Key == DefaultSource {
-		return reviewStageDefaultSourceName
-	}
-	return cfg.Key + " manual ingest"
-}
-
-func OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.ownedVenueSlugForReviewStageSourceName(sourceName)
 }
 
 func OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
