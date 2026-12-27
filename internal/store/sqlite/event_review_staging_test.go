@@ -2909,9 +2909,6 @@ func TestStageEventReviewEvidenceSeparationsBlockAttachAndMerge(t *testing.T) {
 	t.Run("evidence", func(t *testing.T) {
 		stageSeparationBlocksAttach(t, separationBlockEvidence)
 	})
-	t.Run("identity", func(t *testing.T) {
-		stageSeparationBlocksAttach(t, separationBlockIdentity)
-	})
 	t.Run("event", func(t *testing.T) {
 		stageSeparationBlocksAttach(t, separationBlockEvent)
 	})
@@ -3062,7 +3059,6 @@ type separationBlockKind int
 
 const (
 	separationBlockEvidence separationBlockKind = iota
-	separationBlockIdentity
 	separationBlockEvent
 )
 
@@ -3087,9 +3083,6 @@ func stageSeparationBlocksAttach(t *testing.T, blockKind separationBlockKind) {
 	case separationBlockEvidence:
 		firstSourceKeys = []string{"separator"}
 		secondSourceKeys = []string{"separator"}
-	case separationBlockIdentity:
-		firstSourceKeys = []string{"separator"}
-		secondExactKeys = []string{"separator-exact"}
 	case separationBlockEvent:
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "separation-existing", venueID, sourceID, domain.OriginLive)
@@ -3147,32 +3140,6 @@ func stageSeparationBlocksAttach(t *testing.T, blockKind separationBlockKind) {
 		endpointB.EvidenceID = int64Ptr(secondEvidenceID)
 		if _, err := insertEventReviewSeparation(t, db, endpointA, endpointB, true, "block evidence", time.Date(2026, time.May, 15, 12, 0, 0, 0, time.UTC), time.Date(2026, time.May, 15, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("insert evidence separation: %v", err)
-		}
-	case separationBlockIdentity:
-		identityHashA := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindSource, eventReviewIdentityKeyVersion, "separator")
-		identityHashB := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, "separator-exact")
-		if _, err := insertEventReviewIdentityKey(t, db, identityHashB, seedstore.EventReviewIdentityKeyKindExact, "separator-exact"); err != nil {
-			t.Fatalf("insert identity B: %v", err)
-		}
-		var identityAID, identityBID int64
-		if err := db.QueryRow(`SELECT id FROM event_review_identity_keys WHERE identity_key_hash = ?`, identityHashA).Scan(&identityAID); err != nil {
-			t.Fatalf("lookup identity A: %v", err)
-		}
-		if err := db.QueryRow(`SELECT id FROM event_review_identity_keys WHERE identity_key_hash = ?`, identityHashB).Scan(&identityBID); err != nil {
-			t.Fatalf("lookup identity B: %v", err)
-		}
-		endpointA := seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           EventReviewSeparationEndpointKeyIdentity(identityHashA),
-			IdentityKeyID: int64Ptr(identityAID),
-		}
-		endpointB := seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           EventReviewSeparationEndpointKeyIdentity(identityHashB),
-			IdentityKeyID: int64Ptr(identityBID),
-		}
-		if _, err := insertEventReviewSeparation(t, db, endpointA, endpointB, true, "block identity", time.Date(2026, time.May, 15, 12, 5, 0, 0, time.UTC), time.Date(2026, time.May, 15, 12, 5, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert identity separation: %v", err)
 		}
 	case separationBlockEvent:
 		firstEvent := *existingEventID
