@@ -167,28 +167,10 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		detailCandidates := make([]EventCandidate, 0)
 		for _, link := range report.Links {
 			calendar := CalendarReport{URL: link}
-			icsSourceID, err := st.EnsureSource(ctx, cfg.CalendarSourceName, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "ensure source: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
+			icsResult, ok := report.fetchLinkedSnapshot(ctx, st, fetcher, &calendar, cfg.CalendarSourceName, "ICS")
+			if !ok {
 				continue
 			}
-
-			icsResult, err := fetcher.Fetch(ctx, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-
-			snapshot, err := createSnapshot(ctx, st, runID, icsSourceID, icsResult)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "snapshot ICS: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-			calendar.Snapshot = &snapshot
-			report.Totals.Snapshots++
 
 			if icsResult.Truncated {
 				calendar.Errors = append(calendar.Errors, "ICS response was truncated")
@@ -236,28 +218,10 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		for _, link := range report.Links {
 			calendar := CalendarReport{URL: link}
 			detailSourceName := firstNonEmpty(cfg.LinkedPageSourceName, cfg.Name)
-			detailSourceID, err := st.EnsureSource(ctx, detailSourceName, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "ensure source: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
+			detailResult, ok := report.fetchLinkedSnapshot(ctx, st, fetcher, &calendar, detailSourceName, "detail page")
+			if !ok {
 				continue
 			}
-
-			detailResult, err := fetcher.Fetch(ctx, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-
-			snapshot, err := createSnapshot(ctx, st, runID, detailSourceID, detailResult)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "snapshot detail page: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-			calendar.Snapshot = &snapshot
-			report.Totals.Snapshots++
 
 			if report.skipLinkedPage(cfg, calendar) {
 				continue
@@ -301,28 +265,10 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		for i := 0; i < len(report.Links); i++ {
 			link := report.Links[i]
 			calendar := CalendarReport{URL: link}
-			pageSourceID, err := st.EnsureSource(ctx, cfg.Name, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "ensure source: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
+			pageResult, ok := report.fetchLinkedSnapshot(ctx, st, fetcher, &calendar, cfg.Name, "source page")
+			if !ok {
 				continue
 			}
-
-			pageResult, err := fetcher.Fetch(ctx, link)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-
-			snapshot, err := createSnapshot(ctx, st, runID, pageSourceID, pageResult)
-			if err != nil {
-				calendar.Errors = append(calendar.Errors, "snapshot source page: "+err.Error())
-				report.Calendars = append(report.Calendars, calendar)
-				continue
-			}
-			calendar.Snapshot = &snapshot
-			report.Totals.Snapshots++
 
 			if pageResult.Truncated {
 				calendar.Errors = append(calendar.Errors, "source page response was truncated")
@@ -374,6 +320,30 @@ func RunManualWithCatalog(ctx context.Context, st Store, fetcher Fetcher, catalo
 		status = importStatusFailed
 	}
 	return finishReport(ctx, st, report, status)
+}
+
+func (report *Report) fetchLinkedSnapshot(ctx context.Context, st Store, fetcher Fetcher, calendar *CalendarReport, sourceName, label string) (FetchResult, bool) {
+	fail := func(message string) (FetchResult, bool) {
+		calendar.Errors = append(calendar.Errors, message)
+		report.Calendars = append(report.Calendars, *calendar)
+		return FetchResult{}, false
+	}
+
+	sourceID, err := st.EnsureSource(ctx, sourceName, calendar.URL)
+	if err != nil {
+		return fail("ensure source: " + err.Error())
+	}
+	result, err := fetcher.Fetch(ctx, calendar.URL)
+	if err != nil {
+		return fail(err.Error())
+	}
+	snapshot, err := createSnapshot(ctx, st, report.ImportRunID, sourceID, result)
+	if err != nil {
+		return fail("snapshot " + label + ": " + err.Error())
+	}
+	calendar.Snapshot = &snapshot
+	report.Totals.Snapshots++
+	return result, true
 }
 
 const skiddleUnavailable = "Skiddle ticket page unavailable (empty HTTP 202)"
