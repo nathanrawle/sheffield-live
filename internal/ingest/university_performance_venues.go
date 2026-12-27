@@ -143,11 +143,6 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 		candidates = append(candidates, candidate)
 	}
 
-	if len(candidates) == 0 {
-		skip.Reason = "missing event date"
-		return nil, skip, nil
-	}
-
 	return candidates, ParseSkip{}, nil
 }
 
@@ -298,9 +293,6 @@ func universityPerformanceVenuesParseDates(value string) ([]time.Time, string, e
 		if part.err != nil {
 			return nil, "", part.err
 		}
-		if part.day == 0 {
-			continue
-		}
 		parts = append(parts, part)
 	}
 
@@ -338,9 +330,6 @@ func universityPerformanceVenuesParseDates(value string) ([]time.Time, string, e
 		yearValue := globalYear.Year()
 		if part.year != 0 {
 			yearValue = part.year
-		}
-		if part.month == 0 {
-			return nil, "missing event date", nil
 		}
 		date, err := time.ParseInLocation("2 January 2006", fmt.Sprintf("%d %s %d", part.day, part.month.String(), yearValue), loc)
 		if err != nil {
@@ -413,9 +402,6 @@ func universityPerformanceVenuesParseDateChunk(chunk string) universityPerforman
 
 func universityPerformanceVenuesParseMonth(value string) (time.Month, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" {
-		return 0, fmt.Errorf("missing month")
-	}
 	for _, layout := range []string{"January", "Jan"} {
 		parsed, err := time.Parse(layout, strings.Title(value))
 		if err == nil {
@@ -456,12 +442,8 @@ func universityPerformanceVenuesParseClock(value string) (int, int, bool) {
 		return 0, 0, false
 	}
 	normalized := strings.ToLower(strings.Join(strings.Fields(match), " "))
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return 0, 0, false
-	}
 	for _, layout := range []string{"3:04 pm", "3:04pm", "3 pm", "3pm", "15:04"} {
-		parsed, err := time.ParseInLocation(layout, normalized, loc)
+		parsed, err := time.Parse(layout, normalized)
 		if err == nil {
 			return parsed.Hour(), parsed.Minute(), true
 		}
@@ -477,9 +459,6 @@ func universityPerformanceVenuesTicketURL(pageURL string, raw []byte) string {
 
 	matches := universityPerformanceVenuesAnchorPattern.FindAllSubmatch(raw, -1)
 	for _, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
 		href := strings.TrimSpace(html.UnescapeString(string(match[1])))
 		if href == "" {
 			continue
