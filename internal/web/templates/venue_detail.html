@@ -34,26 +34,19 @@
     <div class="venue-timeline" data-venue-timeline>
       {{range $sectionIndex, $section := .VenueTimelineSections}}
       {{if .Events}}
-        {{range $index, $event := .Events}}
-        <div class="venue-timeline-item{{if eq $index 0}} venue-timeline-day-start{{end}} {{venueTimelineToneClass $sectionIndex}}" data-venue-day="{{$sectionIndex}}">
-          {{if eq $index 0}}
-          <span class="venue-day-marker">
-            <span class="venue-day-pill">
-              <span class="venue-day-title">{{venueTimelineTitle $section $.Now}}</span>
-              {{with venueTimelineMeta $section}}<span class="venue-day-meta">{{.}}</span>{{end}}
+        <div class="venue-timeline-day {{venueTimelineToneClass $sectionIndex}}" data-venue-day>
+          {{range $index, $event := .Events}}
+          <div class="venue-timeline-item">
+            <span class="venue-day-marker{{if $index}} venue-day-marker-spacer{{end}}"{{if $index}} aria-hidden="true"{{end}}>
+              <span class="venue-day-pill">
+                <span class="venue-day-title">{{venueTimelineTitle $section $.Now}}</span>
+                {{with venueTimelineMeta $section}}<span class="venue-day-meta">{{.}}</span>{{end}}
+              </span>
             </span>
-          </span>
-          {{else}}
-          <span class="venue-day-marker venue-day-marker-spacer" aria-hidden="true">
-            <span class="venue-day-pill">
-              <span class="venue-day-title">{{venueTimelineTitle $section $.Now}}</span>
-              {{with venueTimelineMeta $section}}<span class="venue-day-meta">{{.}}</span>{{end}}
-            </span>
-          </span>
+            {{template "event_card.html" $event}}
+          </div>
           {{end}}
-          {{template "event_card.html" $event}}
         </div>
-        {{end}}
       {{end}}
       {{else}}
       <p class="empty-state">No upcoming shows listed for this venue.</p>
