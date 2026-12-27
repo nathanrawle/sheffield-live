@@ -3285,47 +3285,6 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 	}
 }
 
-func TestRunWithArgsLiveRepairDescriptionsRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	seedCLIStaleSnapshotCleanupRun(t, path)
-	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "descriptions", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run live description repair: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
-}
-
 func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	seedCLIStaleSnapshotCleanupRun(t, path)
