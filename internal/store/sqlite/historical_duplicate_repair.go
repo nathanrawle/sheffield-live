@@ -496,7 +496,7 @@ func (s *Store) normalizeHistoricalDuplicateRepairWithheldStateTx(ctx context.Co
 	if rowsAffected != 1 {
 		return fmt.Errorf("event %d not found", eventID)
 	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, eventID, repairRunID, now); err != nil {
+	if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, eventID, "historical duplicate listing", repairRunID, now); err != nil {
 		return err
 	}
 	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now); err != nil {
@@ -1363,7 +1363,7 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 		`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
 			return "", err
 		}
-		if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
+		if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now); err != nil {
 			return "", err
 		}
 		if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
@@ -1403,7 +1403,7 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 	`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
 		return "", err
 	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
+	if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now); err != nil {
 		return "", err
 	}
 	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
@@ -1457,20 +1457,6 @@ func historicalDuplicateRepairCanonicalEventIDFromDB(ctx context.Context, q quer
 		return canonicalID.Int64
 	}
 	return 0
-}
-
-func historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx context.Context, tx interface {
-	execer
-	queryer
-}, loserID int64, repairRunID int64, now time.Time) error {
-	rows, err := loadActiveExactIdentityRowsByEventTx(ctx, tx, loserID)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now)
 }
 
 func historicalDuplicateRepairEnsureSlugAliasTx(ctx context.Context, tx interface {
