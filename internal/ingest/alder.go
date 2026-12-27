@@ -192,42 +192,11 @@ func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSki
 		endText := ticketJSONString(attrs["ends-at"])
 
 		locationName, locationAddress := alderFatsomaLocation(included, event)
-		location, locationRaw, ok := alderVenueEvidence(locationName, locationAddress)
-		if !ok {
-			skip.Reason = "unsupported venue"
-			return EventCandidate{}, skip, nil
-		}
-
-		startAt, err := parseTicketDateTime(startText)
-		if err != nil {
-			return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder start time for %q: %w", title, err)
-		}
-		endAt, err := ticketOptionalEndAt(title, endText)
-		if err != nil {
-			return EventCandidate{}, ParseSkip{}, err
-		}
-
 		description := alderNormalizedDescription(ticketJSONString(attrs["description"]))
 		announcement := ticketNormalizedText(ticketJSONString(attrs["announcement-message"]))
 		category := alderFatsomaCategoryName(included, event)
-		musicText := strings.Join([]string{title, description, announcement, category}, "\n")
-		if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
-			skip.Filtered = true
-			skip.Reason = "non-music event"
-			return EventCandidate{}, skip, nil
-		}
-
-		return EventCandidate{
-			UID:         pageURL,
-			Summary:     title,
-			Description: description,
-			Location:    location,
-			LocationRaw: locationRaw,
-			URL:         pageURL,
-			Status:      "Listed",
-			StartAt:     formatTime(startAt),
-			EndAt:       endAt,
-		}, ParseSkip{}, nil
+		return alderListedCandidate(pageURL, title, description, startText, endText,
+			locationName, locationAddress, announcement, category)
 	}
 
 	return EventCandidate{}, ParseSkip{}, fmt.Errorf("no Alder Fatsoma event data found")
@@ -271,6 +240,15 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 	venue, _ := event["venue"].(map[string]any)
 	locationName := ticketJSONString(venue["name"])
 	locationAddress := ticketJSONString(venue["address"])
+	description := alderNormalizedDescription(ticketJSONString(event["description"]))
+	return alderListedCandidate(pageURL, title, description, startText, endText,
+		locationName, locationAddress, ticketNormalizedText(locationName))
+}
+
+func alderListedCandidate(pageURL, title, description, startText, endText,
+	locationName, locationAddress string, extraSignals ...string,
+) (EventCandidate, ParseSkip, error) {
+	skip := ParseSkip{UID: pageURL, Summary: title}
 	location, locationRaw, ok := alderVenueEvidence(locationName, locationAddress)
 	if !ok {
 		skip.Reason = "unsupported venue"
@@ -286,8 +264,7 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		return EventCandidate{}, ParseSkip{}, err
 	}
 
-	description := alderNormalizedDescription(ticketJSONString(event["description"]))
-	musicText := strings.Join([]string{title, description, ticketNormalizedText(locationName)}, "\n")
+	musicText := strings.Join(append([]string{title, description}, extraSignals...), "\n")
 	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
 		skip.Filtered = true
 		skip.Reason = "non-music event"
