@@ -24,7 +24,10 @@ var (
 	universityPerformanceVenuesDateChunkPattern     = regexp.MustCompile(`(?i)^(?:(?:mon(?:day)?|tues(?:day)?|wednes(?:day)?|thurs(?:day)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?(?:\s+([A-Za-z]+))?|([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s*(20\d{2}))?$`)
 	universityPerformanceVenuesTimePattern          = regexp.MustCompile(`(?i)\b(\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|\d{2}:\d{2})\b`)
 	universityPerformanceVenuesMusicPositivePattern = regexp.MustCompile(`(?i)\b(?:gigs?|concerts?|music|musical|choir|orchestra|ensemble|recital|recitals|band|bands|trio|duo|quartet|quintet|folk|jazz|rock|pop|indie|metal|electronic|blues|soul|funk|reggae|sevdah|album|tribute|gig|symphony|strings?|wind orchestra|chamber choir|pop/jazz|classical)\b`)
-	universityPerformanceVenuesNonMusicPattern      = regexp.MustCompile(`(?i)\b(?:film|screening|q\s*&\s*a|theatre|theater|comedy|talk|lecture|workshop|ceremony|award|conference|panel|discussion|poetry|play|homo|fundraiser|quiz|private hire|hire)\b`)
+	universityPerformanceVenuesIncidentalPattern    = regexp.MustCompile(`(?i)\b(?:award[- ]winning|will play)\b`)
+	universityPerformanceVenuesTalkPattern          = regexp.MustCompile(`(?i)\btalk\b`)
+	universityPerformanceVenuesConcertPattern       = regexp.MustCompile(`(?i)\b(?:concerts?|gigs?|recitals?)\b`)
+	universityPerformanceVenuesNonMusicPattern      = regexp.MustCompile(`(?i)\b(?:film|screening|q\s*&\s*a|theatre|theater|comedy|lecture|workshop|ceremony|award|conference|panel|discussion|poetry|play|homo|fundraiser|quiz|private hire|hire)\b`)
 )
 
 func university_performance_venues_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
@@ -259,11 +262,18 @@ func universityPerformanceVenuesVenueParts(value string) []string {
 }
 
 func universityPerformanceVenuesHasMusicSignal(title string, raw []byte) bool {
-	text := strings.ToLower(title + "\n" + universityPerformanceVenuesMusicSignalText(raw))
-	if universityPerformanceVenuesNonMusicPattern.MatchString(text) {
+	text := title + "\n" + universityPerformanceVenuesMusicSignalText(raw)
+	text = universityPerformanceVenuesIncidentalPattern.ReplaceAllString(text, " ")
+	if !universityPerformanceVenuesMusicPositivePattern.MatchString(text) ||
+		universityPerformanceVenuesNonMusicPattern.MatchString(text) {
 		return false
 	}
-	return universityPerformanceVenuesMusicPositivePattern.MatchString(text)
+	// A talk can accompany a concert, but a billed talk may itself be about music.
+	if universityPerformanceVenuesTalkPattern.MatchString(text) {
+		return universityPerformanceVenuesConcertPattern.MatchString(title) &&
+			!universityPerformanceVenuesTalkPattern.MatchString(title)
+	}
+	return true
 }
 
 func universityPerformanceVenuesMusicSignalText(raw []byte) string {
