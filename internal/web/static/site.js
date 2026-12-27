@@ -5,20 +5,7 @@
   }
 
   const narrowQuery = window.matchMedia("(max-width: 700px)");
-  let fullRenderScheduled = false;
-  let mobileRenderScheduled = false;
-
-  function venueDayGroups() {
-    const groups = new Map();
-    timeline.querySelectorAll("[data-venue-day]").forEach((item) => {
-      const key = item.dataset.venueDay;
-      if (!groups.has(key)) {
-        groups.set(key, []);
-      }
-      groups.get(key).push(item);
-    });
-    return Array.from(groups.values());
-  }
+  let renderScheduled = false;
 
   function rowsForItems(items) {
     return items.reduce((rows, item) => {
@@ -55,13 +42,13 @@
     const timelineRect = timeline.getBoundingClientRect();
     const chevronWidth = 15;
 
-    venueDayGroups().forEach((items) => {
-      const rows = rowsForItems(items);
+    timeline.querySelectorAll("[data-venue-day]").forEach((day) => {
+      const rows = rowsForItems(Array.from(day.querySelectorAll(".venue-timeline-item")));
       if (rows.length < 2) {
         return;
       }
 
-      const styles = getComputedStyle(items[0]);
+      const styles = getComputedStyle(day);
       const color = styles.getPropertyValue("--venue-day-accent-muted").trim() || styles.getPropertyValue("--venue-day-accent").trim();
 
       rows.forEach((row, rowIndex) => {
@@ -96,85 +83,19 @@
     });
   }
 
-  function mobileMarker() {
-    let marker = document.querySelector(".venue-mobile-day-marker");
-    if (marker) {
-      return marker;
-    }
-
-    marker = document.createElement("div");
-    marker.className = "venue-mobile-day-marker";
-    marker.setAttribute("aria-hidden", "true");
-    marker.innerHTML = `
-      <span class="venue-day-pill">
-        <span class="venue-day-title"></span>
-        <span class="venue-day-meta"></span>
-      </span>`;
-    document.body.append(marker);
-    return marker;
-  }
-
-  function renderMobileMarker() {
-    const marker = mobileMarker();
-    if (!narrowQuery.matches) {
-      marker.classList.remove("is-visible");
-      return;
-    }
-
-    const headerBottom = document.querySelector(".topbar")?.getBoundingClientRect().bottom || 0;
-    const activeY = headerBottom + 16;
-    const activeGroup = venueDayGroups().find((items) => {
-      const firstRect = items[0].getBoundingClientRect();
-      const lastRect = items[items.length - 1].getBoundingClientRect();
-      return firstRect.top <= activeY && lastRect.bottom > activeY;
-    });
-
-    if (!activeGroup) {
-      marker.classList.remove("is-visible");
-      return;
-    }
-
-    const source = activeGroup[0];
-    const title = source.querySelector(".venue-day-title")?.textContent || "";
-    const meta = source.querySelector(".venue-day-meta")?.textContent || "";
-    const accent = getComputedStyle(source).getPropertyValue("--venue-day-accent").trim();
-
-    marker.querySelector(".venue-day-title").textContent = title;
-    marker.querySelector(".venue-day-meta").textContent = meta;
-    marker.style.setProperty("--venue-mobile-day-accent", accent);
-    marker.classList.add("is-visible");
-  }
-
-  function render() {
-    renderChevrons();
-    renderMobileMarker();
-  }
-
   function scheduleRender() {
-    if (fullRenderScheduled) {
+    if (renderScheduled) {
       return;
     }
-    fullRenderScheduled = true;
+    renderScheduled = true;
     window.requestAnimationFrame(() => {
-      fullRenderScheduled = false;
-      render();
+      renderScheduled = false;
+      renderChevrons();
     });
   }
 
-  function scheduleMobileMarkerRender() {
-    if (mobileRenderScheduled) {
-      return;
-    }
-    mobileRenderScheduled = true;
-    window.requestAnimationFrame(() => {
-      mobileRenderScheduled = false;
-      renderMobileMarker();
-    });
-  }
-
-  render();
+  renderChevrons();
   window.addEventListener("resize", scheduleRender);
-  window.addEventListener("scroll", scheduleMobileMarkerRender, { passive: true });
   if (narrowQuery.addEventListener) {
     narrowQuery.addEventListener("change", scheduleRender);
   } else {

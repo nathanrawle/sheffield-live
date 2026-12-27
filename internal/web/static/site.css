@@ -398,14 +398,25 @@ a:focus-visible {
   align-items: start;
 }
 
+/* Wide layouts share rows across dates. On mobile each day bounds its sticky heading. */
+.venue-timeline-day {
+  display: contents;
+}
+
+.venue-timeline-day,
 .venue-timeline-item {
-  position: relative;
-  display: grid;
-  gap: 0.45rem;
   min-width: 0;
   padding-left: 0.9rem;
-  --venue-day-accent: var(--border);
-  --venue-day-accent-muted: var(--muted);
+}
+
+.venue-timeline-day,
+.venue-timeline-item:first-child {
+  box-shadow: inset 2px 0 var(--venue-day-accent);
+}
+
+.venue-timeline-item {
+  display: grid;
+  gap: 0.45rem;
 }
 
 .venue-day-tone-0 {
@@ -426,22 +437,6 @@ a:focus-visible {
 .venue-day-tone-3 {
   --venue-day-accent: #c35a17;
   --venue-day-accent-muted: #8f694e;
-}
-
-.venue-timeline-day-start {
-  position: relative;
-  padding-left: 0.9rem;
-}
-
-.venue-timeline-day-start::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--venue-day-accent);
-  content: "";
 }
 
 .venue-day-marker {
@@ -509,18 +504,6 @@ a:focus-visible {
 .venue-day-chevron-in::before {
   left: 0;
   transform: translateY(-50%) rotate(225deg);
-}
-
-.venue-mobile-day-marker {
-  display: none;
-}
-
-.venue-mobile-day-marker .venue-day-pill {
-  padding: 0.25rem 0.45rem 0.3rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgba(244, 247, 244, 0.96);
-  box-shadow: 0 0.4rem 1.2rem rgba(23, 33, 29, 0.12);
 }
 
 .venue-list {
@@ -1532,23 +1515,30 @@ a:focus-visible {
 }
 
 @media (max-width: 700px) {
-  .venue-timeline {
+  .venue-timeline,
+  .venue-timeline-day {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .venue-day-chevron {
-    display: none;
+  .venue-timeline-day {
+    display: grid;
+    gap: 0.75rem;
   }
 
-  .venue-mobile-day-marker.is-visible {
-    position: fixed;
-    top: 4.75rem;
-    left: 1rem;
-    z-index: 9;
-    display: block;
-    padding-left: 0.65rem;
-    border-left: 2px solid var(--venue-mobile-day-accent, var(--border));
-    pointer-events: none;
+  .venue-timeline-item {
+    display: contents;
+  }
+
+  .venue-day-marker {
+    position: sticky;
+    top: 4rem;
+    z-index: 5;
+    background: var(--bg);
+  }
+
+  .venue-day-marker-spacer,
+  .venue-day-chevron {
+    display: none;
   }
 }
 
@@ -1587,9 +1577,5 @@ a:focus-visible {
   .event-list,
   .event-list.compact {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .venue-mobile-day-marker.is-visible {
-    top: 6.25rem;
   }
 }

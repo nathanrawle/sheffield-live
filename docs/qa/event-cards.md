@@ -30,3 +30,40 @@ Open the [local app](../commands.md) with a mix of short and long titles, poster
 ```
 
 After refreshing ingests, check a listing that has gained a real poster. The card should use the copied image and keep its height.
+
+## Venue dates on mobile
+
+Use a venue with several dates, including a date with multiple shows.
+
+1. Scroll both ways at 320, 375 and 700 px. Each date should stay under the site header through its last show, then move out of the way.
+2. Resize to 701 px or wider. Check that cards can share rows across dates and that arrows connect rows for the same date.
+
+Run this in the browser console at a mobile width. It scrolls to the point where the previous date used to cover the next one. Expect `Date is clear`.
+
+```js
+(async () => {
+  await document.fonts.ready
+  const days = document.querySelectorAll(".venue-day-marker:not(.venue-day-marker-spacer)")
+  const next = days[1]
+  if (!next || innerWidth > 700) throw Error("Use a narrow venue page with at least two dates")
+  const rect = element => element.getBoundingClientRect()
+  const frame = () => new Promise(requestAnimationFrame)
+  const start = scrollY
+  try {
+    scrollTo(0, 0)
+    scrollBy(0, rect(next).top - 100)
+    await frame()
+    await frame()
+    const heading = next.querySelector(".venue-day-pill")
+    const { top, bottom } = rect(heading)
+    if (Math.abs(top - 100) > 10) throw Error("Use a taller listing or a shorter viewport")
+    for (const pill of document.querySelectorAll(".venue-day-pill")) {
+      if (pill === heading || getComputedStyle(pill).visibility === "hidden") continue
+      if (rect(pill).top < bottom && rect(pill).bottom > top) throw Error("Overlapping venue dates")
+    }
+    return "Date is clear"
+  } finally {
+    scrollTo(0, start)
+  }
+})()
+```

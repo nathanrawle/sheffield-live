@@ -7248,12 +7248,32 @@ func TestVenueDetailEventCardsShowDates(t *testing.T) {
 		"20:00",
 	})
 	assertContains(t, body, `data-venue-timeline`)
-	assertContains(t, body, `class="venue-timeline-item venue-timeline-day-start venue-day-tone-0" data-venue-day="0"`)
-	assertContains(t, body, `class="venue-timeline-item venue-timeline-day-start venue-day-tone-1" data-venue-day="1"`)
+	assertContains(t, body, `class="venue-timeline-day venue-day-tone-0" data-venue-day`)
+	assertContains(t, body, `class="venue-timeline-day venue-day-tone-1" data-venue-day`)
 	assertNotContains(t, body, "Past Leadmill")
 	assertNotContains(t, body, "Nothing Listed")
 	assertNotContains(t, body, "19 Apr 2026 · 20:00")
 	assertNotContains(t, body, `class="event-venue"`)
+}
+
+func TestVenueDetailGroupsShowsUnderOneDatePerDay(t *testing.T) {
+	venue := domain.Venue{Slug: "club", Name: "Club"}
+	start := fixtureLocalTime(2026, time.December, 30, 18, 0)
+	server := mustClockedServer(t, store.NewStore([]domain.Venue{venue}, []domain.Event{
+		{Slug: "early", Name: "Early", VenueSlug: venue.Slug, Start: start},
+		{Slug: "late", Name: "Late", VenueSlug: venue.Slug, Start: start.Add(2 * time.Hour)},
+		{Slug: "nye", Name: "The End Is Nye", VenueSlug: venue.Slug, Start: start.AddDate(0, 0, 1)},
+	}))
+
+	body := renderPath(t, server, "/venues/club")
+	if got := strings.Count(body, "data-venue-day"); got != 2 {
+		t.Fatalf("got %d day groups for three shows on two dates", got)
+	}
+	assertInOrder(t, body, []string{
+		"data-venue-day", "Wednesday", "30 Dec - 2 shows", `href="/events/early"`,
+		`class="venue-day-marker venue-day-marker-spacer" aria-hidden="true"`, `href="/events/late"`,
+		"data-venue-day", "Thursday", "31 Dec - 1 show", `href="/events/nye"`,
+	})
 }
 
 func TestVenueDetailShowsOngoingPriorDayEventsInTodaySection(t *testing.T) {
