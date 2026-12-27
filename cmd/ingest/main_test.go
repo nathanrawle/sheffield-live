@@ -1493,7 +1493,7 @@ func TestRunWithArgsRepairEventTitlesDryRunDoesNotMutate(t *testing.T) {
 	defer db.Close()
 	dirty := "Late Junction - Yellow Arch Studios"
 	startAt := "2026-05-10T18:30:00Z"
-	dirtySlug := mustLiveEventSlugForCLI(t, dirty, "yellow-arch", startAt)
+	dirtySlug := "live-late-junction-yellow-arch-studios-yellow-arch-20260510183000"
 	insertCLIEvent(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt)
 
 	originalReplay := replayImportRun
@@ -4479,38 +4479,6 @@ func cliYellowArchTitleRepairReport(startAt, summary string) ingest.Report {
 			}},
 		}},
 	}
-}
-
-func mustLiveEventSlugForCLI(t *testing.T, name, venueSlug, startAt string) string {
-	t.Helper()
-
-	start, err := time.Parse(time.RFC3339, startAt)
-	if err != nil {
-		t.Fatalf("parse start: %v", err)
-	}
-	return "live-" + cliSlugFromText(name) + "-" + cliSlugFromText(venueSlug) + "-" + start.UTC().Format("20060102150405")
-}
-
-func cliSlugFromText(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var builder strings.Builder
-	wroteDash := false
-	for _, r := range value {
-		switch {
-		case r >= 'a' && r <= 'z':
-			builder.WriteRune(r)
-			wroteDash = false
-		case r >= '0' && r <= '9':
-			builder.WriteRune(r)
-			wroteDash = false
-		default:
-			if builder.Len() > 0 && !wroteDash {
-				builder.WriteByte('-')
-				wroteDash = true
-			}
-		}
-	}
-	return strings.Trim(builder.String(), "-")
 }
 
 func insertCLIEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt string) {
