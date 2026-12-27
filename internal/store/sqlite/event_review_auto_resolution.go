@@ -410,22 +410,8 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
 		return nil, err
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), targetRecord.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
+	if err := closeAutoResolvedEventReviewClusterTx(ctx, tx, cluster, targetRecord.ID, now); err != nil {
 		return nil, err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if rowsAffected != 1 {
-		return nil, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return &eventReviewClusterAutoResolutionResult{
 		Result:             "canonical_exact_match",
@@ -644,22 +630,8 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
 		return nil, err
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), record.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
+	if err := closeAutoResolvedEventReviewClusterTx(ctx, tx, cluster, record.ID, now); err != nil {
 		return nil, err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if rowsAffected != 1 {
-		return nil, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return &eventReviewClusterAutoResolutionResult{
 		Result:             "unanimous_duplicate",
@@ -669,6 +641,27 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 		Version:            cluster.Version + 1,
 		Applied:            appliedSnapshot,
 	}, nil
+}
+
+func closeAutoResolvedEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, canonicalEventID int64, now time.Time) error {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE event_review_clusters
+		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
+		WHERE id = ?
+			AND version = ?
+			AND status = ?
+	`, string(seedstore.EventReviewClusterStatusResolved), canonicalEventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected != 1 {
+		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
+	}
+	return nil
 }
 
 func reviewFieldsForAutoResolutionCandidate(candidate review.Candidate) map[review.Field]review.Candidate {
