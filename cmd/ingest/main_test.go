@@ -2837,13 +2837,7 @@ func TestRunWithArgsCleanupStaleSnapshotsDeletesAndVacuums(t *testing.T) {
 		t.Fatalf("close raw db: %v", err)
 	}
 
-	originalNow := nowUTC
-	defer func() {
-		nowUTC = originalNow
-	}()
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "fix", "snapshots"}, &stdout, io.Discard); err != nil {
@@ -3209,21 +3203,7 @@ func TestRunWithArgsContactSuppressionRemovesContactFromDefaultUserAgent(t *test
 
 func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
+	seedCLIStaleSnapshotCleanupRun(t, path)
 
 	originalFetcher := newHTTPFetcher
 	originalRunManual := runManualImport
@@ -3269,7 +3249,7 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 		t.Fatalf("run live ingest: %v", err)
 	}
 
-	db = openRawDB(t, path)
+	db := openRawDB(t, path)
 	defer db.Close()
 	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
 		t.Fatalf("stale run snapshots = %d, want deleted", got)
@@ -3369,21 +3349,7 @@ func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing
 
 func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
+	seedCLIStaleSnapshotCleanupRun(t, path)
 
 	originalFetcher := newHTTPFetcher
 	originalRunManual := runManualImport
@@ -3437,7 +3403,7 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 		t.Fatal("event-review cluster staging disabled, want enabled")
 	}
 
-	db = openRawDB(t, path)
+	db := openRawDB(t, path)
 	defer db.Close()
 	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
 		t.Fatalf("stale run snapshots = %d, want deleted", got)
@@ -4751,10 +4717,12 @@ func seedCLIStaleSnapshotCleanupRun(t *testing.T, path string) {
 	}
 
 	db := openRawDB(t, path)
-	defer db.Close()
 	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
 	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
 	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
+	if err := db.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
 }
 
 func freezeCLINowUTC(t *testing.T, now time.Time) {
