@@ -23,17 +23,6 @@ const (
 
 type testSupportingSourceMetadata struct{}
 
-func (testSupportingSourceMetadata) OwnedVenueSlugForSource(string) string {
-	return ""
-}
-
-func (testSupportingSourceMetadata) ReviewStageSourceNameForSource(source string) string {
-	if source == "fixture-supporting" {
-		return testSupportingSourceName
-	}
-	return ""
-}
-
 func (testSupportingSourceMetadata) OwnedVenueSlugForReviewStageSourceName(string) string {
 	return ""
 }
@@ -50,14 +39,6 @@ func (testSupportingSourceMetadata) NonAuthoritativeSingletonVenueSlugForReviewS
 		return "leadmill"
 	}
 	return ""
-}
-
-func (testSupportingSourceMetadata) GuardedNearMatchDisabledForSource(string) bool {
-	return false
-}
-
-func (testSupportingSourceMetadata) GuardedNearMatchWindowForSource(string) time.Duration {
-	return 0
 }
 
 func (testSupportingSourceMetadata) GuardedNearMatchDisabledForReviewStageSourceName(string) bool {
