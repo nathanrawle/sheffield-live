@@ -203,13 +203,8 @@ type StageEventReviewEvidenceResult struct {
 	Attached             bool
 	ClusterCreated       bool
 	ClusterReused        bool
-	MergedClusterIDs     []int64
 	SupersededClusterIDs []int64
 	SkippedClusterIDs    []int64
-	PreviousClusterID    *int64
-	CanonicalEventID     *int64
-	ConflictType         string
-	ConflictReason       string
 	AutoResolved         bool
 	AutoResolvedResult   string
 	CanonicalEventSlug   string

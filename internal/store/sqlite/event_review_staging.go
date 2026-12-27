@@ -113,10 +113,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 			result.ClusterCreated = terminalEvidenceResult.ClusterCreated
 			result.ClusterReused = terminalEvidenceResult.ClusterReused
 			result.Attached = terminalEvidenceResult.Attached
-			result.PreviousClusterID = terminalEvidenceResult.PreviousClusterID
-			result.CanonicalEventID = terminalEvidenceResult.CanonicalEventID
-			result.ConflictType = terminalEvidenceResult.ConflictType
-			result.ConflictReason = terminalEvidenceResult.ConflictReason
 			result.AutoResolved = terminalEvidenceResult.AutoResolved
 			result.AutoResolvedResult = terminalEvidenceResult.AutoResolvedResult
 			result.CanonicalEventSlug = terminalEvidenceResult.CanonicalEventSlug
@@ -257,20 +253,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 				}
 				return result, err
 			}
-			if survivor.PreviousClusterID == nil {
-				previousClusterID := resolvedCluster.ID
-				survivor.PreviousClusterID = &previousClusterID
-			}
-			if survivor.CanonicalEventID == nil && resolvedCluster.CanonicalEventID != nil {
-				canonicalEventID := *resolvedCluster.CanonicalEventID
-				survivor.CanonicalEventID = &canonicalEventID
-			}
-			if strings.TrimSpace(survivor.ConflictType) == "" {
-				survivor.ConflictType = resolvedCluster.ConflictType
-			}
-			if strings.TrimSpace(survivor.ConflictReason) == "" {
-				survivor.ConflictReason = resolvedCluster.ConflictReason
-			}
 		}
 		if conflictType := strings.TrimSpace(stageInput.ConflictType); conflictType != "" || strings.TrimSpace(stageInput.ConflictReason) != "" {
 			conflictReason := strings.TrimSpace(stageInput.ConflictReason)
@@ -279,12 +261,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 					result.RetryableConflict = true
 				}
 				return result, err
-			}
-			if strings.TrimSpace(survivor.ConflictType) == "" {
-				survivor.ConflictType = conflictType
-			}
-			if strings.TrimSpace(survivor.ConflictReason) == "" {
-				survivor.ConflictReason = conflictReason
 			}
 		}
 		needsAttach, err := clusterNeedsEventReviewAttachmentTx(ctx, tx, survivor.ID, evidenceID, identityRows)
@@ -312,7 +288,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		if err := linkEventReviewIdentityKeysToClusterTx(ctx, tx, survivor.ID, identityRows, now); err != nil {
 			return result, err
 		}
-		merged, mergedIDs, superseded, skippedIDs, err := mergeEventReviewClustersIfNeededTx(ctx, tx, survivor, survivorEndpoints, openClusters, evidenceEndpoints, now)
+		merged, superseded, skippedIDs, err := mergeEventReviewClustersIfNeededTx(ctx, tx, survivor, survivorEndpoints, openClusters, evidenceEndpoints, now)
 		if err != nil {
 			if isRetryableEventReviewStagingConflict(err) {
 				result.RetryableConflict = true
@@ -323,11 +299,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		result.ClusterID = survivor.ID
 		result.Version = survivor.Version
 		result.ClusterReused = true
-		result.PreviousClusterID = survivor.PreviousClusterID
-		result.CanonicalEventID = survivor.CanonicalEventID
-		result.ConflictType = survivor.ConflictType
-		result.ConflictReason = survivor.ConflictReason
-		result.MergedClusterIDs = mergedIDs
 		result.SupersededClusterIDs = superseded
 		result.SkippedClusterIDs = append(result.SkippedClusterIDs, skipped...)
 		result.SkippedClusterIDs = append(result.SkippedClusterIDs, skippedIDs...)
@@ -384,10 +355,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		result.ClusterCreated = terminalEvidenceResult.ClusterCreated
 		result.ClusterReused = terminalEvidenceResult.ClusterReused
 		result.Attached = terminalEvidenceResult.Attached
-		result.PreviousClusterID = terminalEvidenceResult.PreviousClusterID
-		result.CanonicalEventID = terminalEvidenceResult.CanonicalEventID
-		result.ConflictType = terminalEvidenceResult.ConflictType
-		result.ConflictReason = terminalEvidenceResult.ConflictReason
 		result.AutoResolved = terminalEvidenceResult.AutoResolved
 		result.AutoResolvedResult = terminalEvidenceResult.AutoResolvedResult
 		result.CanonicalEventSlug = terminalEvidenceResult.CanonicalEventSlug
@@ -465,10 +432,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		result.Version = cluster.Version
 		result.ClusterCreated = true
 		result.Attached = true
-		result.PreviousClusterID = cluster.PreviousClusterID
-		result.CanonicalEventID = cluster.CanonicalEventID
-		result.ConflictType = cluster.ConflictType
-		result.ConflictReason = cluster.ConflictReason
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
@@ -526,8 +489,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	result.Version = cluster.Version
 	result.ClusterCreated = true
 	result.Attached = true
-	result.ConflictType = cluster.ConflictType
-	result.ConflictReason = cluster.ConflictReason
 	if err := tx.Commit(); err != nil {
 		return result, err
 	}
@@ -1168,14 +1129,10 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	queryer
 }, runRef seedstore.EventReviewRunRef, terminalCluster seedstore.EventReviewCluster, input seedstore.StageEventReviewEvidenceInput, now time.Time) (seedstore.StageEventReviewEvidenceResult, error) {
 	result := seedstore.StageEventReviewEvidenceResult{
-		ClusterID:         terminalCluster.ID,
-		ClusterStatus:     terminalCluster.Status,
-		Version:           terminalCluster.Version,
-		ClusterReused:     true,
-		PreviousClusterID: terminalCluster.PreviousClusterID,
-		CanonicalEventID:  terminalCluster.CanonicalEventID,
-		ConflictType:      terminalCluster.ConflictType,
-		ConflictReason:    terminalCluster.ConflictReason,
+		ClusterID:     terminalCluster.ID,
+		ClusterStatus: terminalCluster.Status,
+		Version:       terminalCluster.Version,
+		ClusterReused: true,
 	}
 
 	existingEvidence, existingFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, input.EvidenceFingerprint)
@@ -1302,10 +1259,6 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	result.Version = successorCluster.Version
 	result.ClusterCreated = successorCreated
 	result.ClusterReused = !successorCreated
-	result.PreviousClusterID = successorCluster.PreviousClusterID
-	result.CanonicalEventID = successorCluster.CanonicalEventID
-	result.ConflictType = successorCluster.ConflictType
-	result.ConflictReason = successorCluster.ConflictReason
 	result.Attached = true
 	return result, nil
 }
@@ -2102,12 +2055,11 @@ func backfillOpenEventReviewClusterConflictMetadataTx(ctx context.Context, tx in
 func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, survivor *seedstore.EventReviewCluster, survivorEndpoints eventReviewClusterEndpointSet, openClusters []seedstore.EventReviewCluster, evidenceEndpoints eventReviewClusterEndpointSet, now time.Time) (bool, []int64, []int64, []int64, error) {
+}, survivor *seedstore.EventReviewCluster, survivorEndpoints eventReviewClusterEndpointSet, openClusters []seedstore.EventReviewCluster, evidenceEndpoints eventReviewClusterEndpointSet, now time.Time) (bool, []int64, []int64, error) {
 	if survivor == nil {
-		return false, nil, nil, nil, nil
+		return false, nil, nil, nil
 	}
 	merged := false
-	var mergedIDs []int64
 	var supersededIDs []int64
 	var skippedIDs []int64
 
@@ -2119,11 +2071,11 @@ func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 
 		endpoints, err := loadEventReviewClusterEndpointsTx(ctx, tx, cluster.ID)
 		if err != nil {
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		conflict, err := hasActiveEventReviewSeparationAmongKeysTx(ctx, tx, unionEventReviewEndpointSets(evidenceEndpoints, survivorEndpoints, endpoints))
 		if err != nil {
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		if conflict {
 			skippedIDs = append(skippedIDs, cluster.ID)
@@ -2131,28 +2083,27 @@ func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 		}
 		if err := touchOpenEventReviewClusterTx(ctx, tx, cluster.ID, cluster.Version, now); err != nil {
 			if isRetryableEventReviewStagingConflict(err) {
-				return merged, mergedIDs, supersededIDs, skippedIDs, err
+				return merged, supersededIDs, skippedIDs, err
 			}
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		if err := moveActiveEventReviewEvidenceLinksTx(ctx, tx, cluster.ID, survivor.ID, now); err != nil {
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		if err := moveActiveEventReviewIdentityLinksTx(ctx, tx, cluster.ID, survivor.ID, now); err != nil {
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		if err := supersedeEventReviewClusterTx(ctx, tx, cluster, survivor.ID, now); err != nil {
 			if strings.Contains(err.Error(), "rejected") {
-				return merged, mergedIDs, supersededIDs, skippedIDs, fmt.Errorf("event review cluster %d version conflict", cluster.ID)
+				return merged, supersededIDs, skippedIDs, fmt.Errorf("event review cluster %d version conflict", cluster.ID)
 			}
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
+			return merged, supersededIDs, skippedIDs, err
 		}
 		merged = true
-		mergedIDs = append(mergedIDs, cluster.ID)
 		supersededIDs = append(supersededIDs, cluster.ID)
 		survivorEndpoints = unionEventReviewEndpointSets(survivorEndpoints, endpoints)
 	}
-	return merged, mergedIDs, supersededIDs, skippedIDs, nil
+	return merged, supersededIDs, skippedIDs, nil
 }
 
 func pruneOpenEventReviewClusterChoicesTx(ctx context.Context, tx interface {
