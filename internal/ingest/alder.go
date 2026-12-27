@@ -137,7 +137,10 @@ var (
 )
 
 func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip, error) {
-	node, err := ticketJSONLDEventForPage(page, raw)
+	isEventType := func(value any) bool {
+		return ticketJSONLDNodeHasEventType(value) || alderEventbriteNonMusicType(page, value)
+	}
+	node, err := ticketJSONLDEventForPageWithTypes(page, raw, isEventType)
 	if err != nil {
 		return EventCandidate{}, ParseSkip{}, err
 	}
@@ -153,12 +156,28 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 	organizer := alderJSONLDOrganizerText(node["organizer"])
 	musicText := strings.Join([]string{candidate.Summary, candidate.Description, performers, organizer}, "\n")
 	music := yellowArchNodeHasType(node["@type"], "MusicEvent") || alderHasMusicSignal(musicText)
-	if !music || alderHasNonMusicSignal(musicText) {
+	if alderEventbriteNonMusicType(page, node["@type"]) || !music || alderHasNonMusicSignal(musicText) {
 		skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Reason: "non-music event", Filtered: true}
 		return EventCandidate{}, skip, nil
 	}
 
 	return candidate, ParseSkip{}, nil
+}
+
+func alderEventbriteNonMusicType(page *url.URL, value any) bool {
+	host := sameHostKey(page.Hostname())
+	if host != "eventbrite.com" && host != "eventbrite.co.uk" {
+		return false
+	}
+	for _, kind := range []string{
+		"TheaterEvent", "ComedyEvent", "VisualArtsEvent", "FoodEvent", "BusinessEvent",
+		"LiteraryEvent", "DanceEvent", "ScreeningEvent", "SaleEvent",
+	} {
+		if yellowArchNodeHasType(value, kind) {
+			return true
+		}
+	}
+	return false
 }
 
 func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {

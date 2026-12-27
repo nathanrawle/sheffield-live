@@ -110,6 +110,10 @@ func skiddlePerformanceStart(raw []byte, doors time.Time, endAt string) (time.Ti
 }
 
 func ticketJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error) {
+	return ticketJSONLDEventForPageWithTypes(page, raw, ticketJSONLDNodeHasEventType)
+}
+
+func ticketJSONLDEventForPageWithTypes(page *url.URL, raw []byte, isEventType func(any) bool) (map[string]any, error) {
 	var nodes []map[string]any
 	var decodeErr error
 	for _, match := range yellowArchJSONLDPattern.FindAllSubmatch(raw, -1) {
@@ -125,7 +129,7 @@ func ticketJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error)
 				continue
 			}
 		}
-		ticketCollectJSONLDEventNodes(payload, &nodes)
+		ticketCollectJSONLDEventNodes(payload, &nodes, isEventType)
 	}
 	if len(nodes) == 0 {
 		return nil, decodeErr
@@ -150,17 +154,17 @@ func ticketJSONLDEventForPage(page *url.URL, raw []byte) (map[string]any, error)
 	return nil, fmt.Errorf("no schema.org event matches the ticket page")
 }
 
-func ticketCollectJSONLDEventNodes(value any, nodes *[]map[string]any) {
+func ticketCollectJSONLDEventNodes(value any, nodes *[]map[string]any, isEventType func(any) bool) {
 	switch typed := value.(type) {
 	case []any:
 		for _, item := range typed {
-			ticketCollectJSONLDEventNodes(item, nodes)
+			ticketCollectJSONLDEventNodes(item, nodes, isEventType)
 		}
 	case map[string]any:
 		if graph, ok := typed["@graph"]; ok {
-			ticketCollectJSONLDEventNodes(graph, nodes)
+			ticketCollectJSONLDEventNodes(graph, nodes, isEventType)
 		}
-		if ticketJSONLDNodeHasEventType(typed["@type"]) {
+		if isEventType(typed["@type"]) {
 			*nodes = append(*nodes, typed)
 		}
 	}

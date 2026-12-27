@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -77,6 +78,15 @@ func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
 	for _, tc := range []struct{ kind, title, description string }{
 		{"EducationEvent", "Print a Tote Bag Using Styrofoam", "Design your own band merchandise."},
 		{"SocialEvent", "Paint my Partner", "Paint your partner's portrait."},
+		{"TheaterEvent", "Opening night", "Featuring a live band."},
+		{"ComedyEvent", "Open mic", "Followed by a DJ."},
+		{"VisualArtsEvent", "Portraits", "Portraits of touring artists."},
+		{"FoodEvent", "Tasting", "With live music."},
+		{"BusinessEvent", "Networking", "Meet band managers."},
+		{"LiteraryEvent", "Book launch", "A tour diary."},
+		{"DanceEvent", "Salsa", "With a live band."},
+		{"ScreeningEvent", "Premiere", "A concert recording."},
+		{"SaleEvent", "Record sale", "Band merchandise."},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			const page = "https://www.eventbrite.com/e/painting-tickets-123"
@@ -91,6 +101,21 @@ func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
 				t.Fatalf("unexpected skip %+v", skip)
 			}
 		})
+	}
+}
+
+func TestAlderEventbriteSubtypeScope(t *testing.T) {
+	page := &url.URL{Scheme: "https", Host: "www.eventbrite.com", Path: "/e/open-mic-123"}
+	node := alderEventbriteNode(page.String(), "Open mic", "Live band", "Alder", "Unit 111, Percy Street, S3 8BT", "2027-02-09T18:30:00Z", "")
+	node["@type"] = "ComedyEvent"
+	if got, err := ticketJSONLDEventForPage(page, alderEventbriteFixture(t, node)); err != nil || got != nil {
+		t.Fatalf("shared selector returned node %+v, err %v", got, err)
+	}
+
+	node["@type"] = []string{"Event", "ComedyEvent"}
+	result := ParseAlderEventDetailPage(page.String(), alderEventbriteFixture(t, node))
+	if len(result.Skips) != 1 || !result.Skips[0].Filtered || result.Skips[0].Reason != "non-music event" {
+		t.Fatalf("expected explicit subtype to override music text, got %+v", result)
 	}
 }
 
@@ -169,6 +194,8 @@ func TestParseAlderEventbriteRequiresMatchingEventData(t *testing.T) {
 		[]byte(`<script type="application/ld+json">{"@type": "EducationEvent",</script>`),
 		alderEventbriteFixture(t, map[string]any{"@type": "WebPage", "name": "Paint a tote bag"}),
 		alderEventbriteFixture(t, badDate),
+		alderEventbriteFixture(t, map[string]any{"@type": "UnknownEvent", "url": page}),
+		alderEventbriteFixture(t, map[string]any{"@type": "ComedyEvent", "url": page + "4"}),
 		alderEventbriteFixture(t, alderEventbriteNode(page+"4", "Other gig", "Live music", "Alder", "Percy Street, Unit 111, S3 8BT", "2027-02-09T18:30:00+00:00", "")),
 	} {
 		result := ParseAlderEventDetailPage(page, body)
@@ -576,6 +603,37 @@ func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
 				t.Fatalf("filtered = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestRunManualAlderFiltersNonMusicEventbriteListing(t *testing.T) {
+	const listing = "https://linktr.ee/alderbar"
+	const art = "https://www.eventbrite.co.uk/e/portraits-123"
+	const gig = "https://www.eventbrite.co.uk/e/gig-456"
+	const address = "Unit 111, Percy Street, S3 8BT"
+	now := time.Date(2026, 5, 25, 18, 0, 0, 0, time.UTC)
+	page := func(link string, body []byte) FetchResult {
+		return FetchResult{URL: link, FinalURL: link, StatusCode: 200, Status: "200 OK", ContentType: "text/html", Body: body, CapturedAt: now}
+	}
+	portraits := alderEventbriteNode(art, "Portraits", "Touring artists", "Alder", address, "2027-02-09T18:30:00Z", "")
+	portraits["@type"] = []string{"Thing", "VisualArtsEvent"}
+	band := alderEventbriteNode(gig, "Local band", "Live music", "Alder", address, "2027-02-10T19:00:00Z", "")
+	band["@type"] = "MusicEvent"
+	fetcher := fakeFetcher{results: map[string]FetchResult{
+		listing: page(listing, alderLinktreeFixture(art, gig)),
+		art:     page(art, alderEventbriteFixture(t, portraits)),
+		gig:     page(gig, alderEventbriteFixture(t, map[string]any{"@graph": []any{portraits, band}})),
+	}}
+
+	report, err := RunManual(context.Background(), &fakeStore{now: now}, fetcher, Options{Source: AlderSource, Limit: 10})
+	if err != nil || report.Status != importStatusSucceeded || len(report.Calendars) != 2 || report.Totals.Candidates != 1 || report.Totals.Skips != 1 {
+		t.Fatalf("status %q, totals %+v, calendars %+v, err %v", report.Status, report.Totals, report.Calendars, err)
+	}
+	if skips := report.Calendars[0].Skips; len(skips) != 1 || !skips[0].Filtered || skips[0].UID != art || skips[0].Reason != "non-music event" {
+		t.Fatalf("unexpected skips %+v", skips)
+	}
+	if got := report.Calendars[1].Candidates; len(got) != 1 || got[0].UID != gig || got[0].Summary != "Local band" {
+		t.Fatalf("unexpected candidates %+v", got)
 	}
 }
 
