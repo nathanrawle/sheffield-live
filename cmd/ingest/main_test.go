@@ -1494,7 +1494,7 @@ func TestRunWithArgsRepairEventTitlesDryRunDoesNotMutate(t *testing.T) {
 	dirty := "Late Junction - Yellow Arch Studios"
 	startAt := "2026-05-10T18:30:00Z"
 	dirtySlug := mustLiveEventSlugForCLI(t, dirty, "yellow-arch", startAt)
-	insertCLIEvent(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt)
+	insertCLIEventWithOrigin(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt, domain.OriginLive)
 
 	originalReplay := replayImportRun
 	defer func() {
@@ -4021,13 +4021,9 @@ func (s *fakeEventReviewClustersStore) FinalizeOpenEventReviewClusterRestage(_ c
 }
 
 func successfulManualReportForEventReviewClusters() ingest.Report {
-	return successfulManualReportForEventReviewClustersWithSource(ingest.DefaultSource, "https://www.sidneyandmatilda.com/")
-}
-
-func successfulManualReportForEventReviewClustersWithSource(source, sourceURL string) ingest.Report {
 	return ingest.Report{
-		Source:      source,
-		SourceURL:   sourceURL,
+		Source:      ingest.DefaultSource,
+		SourceURL:   "https://www.sidneyandmatilda.com/",
 		ImportRunID: 99,
 		Status:      "succeeded",
 		Calendars: []ingest.CalendarReport{
@@ -4116,7 +4112,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<a href="https://legacy.example.test/live-one.ics">Google Calendar ICS</a><a href="https://legacy.example.test/live-two.ics">Google Calendar ICS</a>`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4152,7 +4148,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(2 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(2*time.Minute), firstICSPayload); err != nil {
 		t.Fatalf("create ICS snapshot: %v", err)
 	}
@@ -4175,7 +4171,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(3 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(3*time.Minute), secondICSPayload); err != nil {
 		t.Fatalf("create second ICS snapshot: %v", err)
 	}
@@ -4219,7 +4215,7 @@ func seedReplayRunForCLIWithNoLinks(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<a href="/calendar.ics">Other calendar</a>`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4263,7 +4259,7 @@ func seedReplayRunForCLIYellowArch(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        readFixture(t, filepath.Join("..", "..", "internal", "ingest", "testdata", "yellow_arch.html")),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4311,7 +4307,7 @@ func seedReplayRunForCLILeadmill(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<link rel="alternate" type="text/calendar" href="https://leadmill.co.uk/listings/?ical=1">`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4342,7 +4338,7 @@ func seedReplayRunForCLILeadmill(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(2 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(2*time.Minute), icsPayload); err != nil {
 		t.Fatalf("create ICS snapshot: %v", err)
 	}
@@ -4386,7 +4382,7 @@ func seedReplayRunForCLIRepairDescriptions(t *testing.T, path string) (int64, st
 		ContentType: "text/html",
 		Body:        readFixture(t, filepath.Join("..", "..", "internal", "ingest", "testdata", "cafe9_page.html")),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4513,11 +4509,6 @@ func cliSlugFromText(value string) string {
 	return strings.Trim(builder.String(), "-")
 }
 
-func insertCLIEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt string) {
-	t.Helper()
-	insertCLIEventWithOrigin(t, db, sourceID, slug, venueSlug, name, startAt, domain.OriginLive)
-}
-
 func insertCLIEventWithOrigin(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt string, origin domain.Origin) {
 	t.Helper()
 
@@ -4598,13 +4589,9 @@ func insertCLIMediaEvent(t *testing.T, db *sql.DB, sourceID int64, slug string, 
 			origin,
 			publication_state
 		) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "CLI Media Event", formatCLITime(start), "Test", "Listed", "Existing description.", imageURL, imageSourceURL, "2026-05-01T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
+	`, slug, venueID, sourceID, "CLI Media Event", start.UTC().Format(time.RFC3339), "Test", "Listed", "Existing description.", imageURL, imageSourceURL, "2026-05-01T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
 		t.Fatalf("insert CLI media event: %v", err)
 	}
-}
-
-func formatCLITime(value time.Time) string {
-	return value.UTC().Format(time.RFC3339)
 }
 
 func insertHistoricalDuplicateCLIEvent(t *testing.T, db *sql.DB, sourceID int64, slug string, venueID int64, name, startAt string, publicationState string) int64 {
@@ -4897,13 +4884,10 @@ func writePNGChunk(t *testing.T, body *bytes.Buffer, chunkType string, data []by
 	}
 }
 
-func mustReplaySnapshotPayload(t *testing.T, result ingest.FetchResult, mutate func(*ingest.SnapshotEnvelope)) string {
+func mustReplaySnapshotPayload(t *testing.T, result ingest.FetchResult) string {
 	t.Helper()
 
 	envelope := ingest.NewSnapshotEnvelope(result)
-	if mutate != nil {
-		mutate(&envelope)
-	}
 	raw, err := json.Marshal(envelope)
 	if err != nil {
 		t.Fatalf("marshal replay snapshot payload: %v", err)
