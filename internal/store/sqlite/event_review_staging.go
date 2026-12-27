@@ -414,7 +414,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 
 	if resolvedCluster != nil {
 		previousClusterID := resolvedCluster.ID
-		newClusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, stagingKeyPtr(stageInput.StagingKey), stageInput.StagingKeyVersion, &previousClusterID, resolvedCluster.CanonicalEventID, resolvedCluster.ConflictType, resolvedCluster.ConflictReason, now)
+		newClusterID, err := createOpenEventReviewClusterTx(ctx, tx, stageInput.StagingKey, stageInput.StagingKeyVersion, &previousClusterID, resolvedCluster.CanonicalEventID, resolvedCluster.ConflictType, resolvedCluster.ConflictReason, now)
 		if err != nil {
 			return result, err
 		}
@@ -475,7 +475,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		return result, nil
 	}
 
-	clusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, stagingKeyPtr(stageInput.StagingKey), stageInput.StagingKeyVersion, nil, nil, stageInput.ConflictType, stageInput.ConflictReason, now)
+	clusterID, err := createOpenEventReviewClusterTx(ctx, tx, stageInput.StagingKey, stageInput.StagingKeyVersion, nil, nil, stageInput.ConflictType, stageInput.ConflictReason, now)
 	if err != nil {
 		return result, err
 	}
@@ -1840,24 +1840,7 @@ func unionEventReviewEndpointSets(sets ...eventReviewClusterEndpointSet) eventRe
 	return out
 }
 
-func createEventReviewClusterTx(ctx context.Context, tx execer, status seedstore.EventReviewClusterStatus, stagingKey *string, stagingKeyVersion int, previousClusterID *int64, canonicalEventID *int64, conflictType, conflictReason string, now time.Time) (int64, error) {
-	if status == seedstore.EventReviewClusterStatusOpen {
-		if stagingKey == nil || strings.TrimSpace(*stagingKey) == "" {
-			return 0, errors.New("event review cluster staging key is required")
-		}
-		if stagingKeyVersion <= 0 {
-			return 0, errors.New("event review cluster staging key version is required")
-		}
-		trimmedStagingKey := strings.TrimSpace(*stagingKey)
-		stagingKey = &trimmedStagingKey
-	} else if stagingKey != nil {
-		trimmedStagingKey := strings.TrimSpace(*stagingKey)
-		if trimmedStagingKey == "" {
-			stagingKey = nil
-		} else {
-			stagingKey = &trimmedStagingKey
-		}
-	}
+func createOpenEventReviewClusterTx(ctx context.Context, tx execer, stagingKey string, stagingKeyVersion int, previousClusterID *int64, canonicalEventID *int64, conflictType, conflictReason string, now time.Time) (int64, error) {
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO event_review_clusters (
 			status,
@@ -1872,19 +1855,11 @@ func createEventReviewClusterTx(ctx context.Context, tx execer, status seedstore
 			created_at,
 			updated_at
 		) VALUES (?, 1, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
-	`, string(status), stagingKey, stagingKeyVersion, previousClusterID, canonicalEventID, strings.TrimSpace(conflictType), strings.TrimSpace(conflictReason), formatRFC3339UTC(now), formatRFC3339UTC(now))
+	`, string(seedstore.EventReviewClusterStatusOpen), stagingKey, stagingKeyVersion, previousClusterID, canonicalEventID, strings.TrimSpace(conflictType), strings.TrimSpace(conflictReason), formatRFC3339UTC(now), formatRFC3339UTC(now))
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
-}
-
-func stagingKeyPtr(value string) *string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 func linkEventReviewEvidenceToClusterTx(ctx context.Context, tx interface {
