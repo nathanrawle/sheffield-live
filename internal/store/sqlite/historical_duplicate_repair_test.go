@@ -1348,7 +1348,6 @@ func TestRepairHistoricalDuplicateEventsStagesAndReusesEventReviewClusters(t *te
 		Payload:             targetEvidence.Payload,
 		SourceIdentityKeys:  targetSourceKeys,
 		ExactIdentityKeys:   targetExactKeys,
-		WeakEvidence:        false,
 	})
 	if targetEvidence.EvidenceFingerprint != expectedTargetFingerprint {
 		t.Fatalf("canonical fingerprint = %q, want %q", targetEvidence.EvidenceFingerprint, expectedTargetFingerprint)

@@ -189,8 +189,6 @@ type StageEventReviewEvidenceInput struct {
 	Payload             string
 	SourceIdentityKeys  []string
 	ExactIdentityKeys   []string
-	WeakEvidence        bool
-	WeakEvidenceReason  string
 }
 
 type StageEventReviewEvidenceResult struct {
@@ -217,7 +215,6 @@ type StageEventReviewEvidenceResult struct {
 }
 
 type StageRepairEventReviewEvidenceInput struct {
-	RunRef              EventReviewRunRef
 	SourceID            int64
 	SourceName          string
 	SourceURL           string
@@ -227,8 +224,6 @@ type StageRepairEventReviewEvidenceInput struct {
 	Payload             string
 	SourceIdentityKeys  []string
 	ExactIdentityKeys   []string
-	WeakEvidence        bool
-	WeakEvidenceReason  string
 }
 
 type EventReviewChoiceInput struct {

@@ -665,7 +665,7 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 	}
 	payloadBytes, _ := json.Marshal(payload)
 
-	sourceIdentityKeys, exactIdentityKeys, weakEvidence, weakReason := reviewStageClusterEvidenceIdentityKeys(cluster, candidate)
+	sourceIdentityKeys, exactIdentityKeys := reviewStageClusterEvidenceIdentityKeys(cluster, candidate)
 	fingerprintMaterialBytes, _ := json.Marshal(reviewStageEventReviewEvidenceFingerprintMaterial{
 		SourceAuthority:     string(sourceAuthority),
 		SourceURL:           sourceURL,
@@ -711,8 +711,6 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 		EvidenceFingerprint: reviewStageEventReviewEvidenceFingerprint(fingerprintMaterialBytes),
 		SourceIdentityKeys:  sourceIdentityKeys,
 		ExactIdentityKeys:   exactIdentityKeys,
-		WeakEvidence:        weakEvidence,
-		WeakEvidenceReason:  weakReason,
 	}
 }
 
@@ -742,13 +740,13 @@ func reviewStageEvidenceRooms(rooms []domain.VenueRoom) []reviewStageEvidenceRoo
 	return out
 }
 
-func reviewStageClusterEvidenceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) ([]string, []string, bool, string) {
+func reviewStageClusterEvidenceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) ([]string, []string) {
 	sourceIdentityKeys := reviewStageEventReviewSourceIdentityKeys(cluster, candidate)
 	exactIdentityKeys := reviewStageExactIdentityKeys(candidate)
 	if len(sourceIdentityKeys) == 0 && len(exactIdentityKeys) == 0 {
-		return nil, nil, true, "missing source and exact identity keys"
+		return nil, nil
 	}
-	return sourceIdentityKeys, exactIdentityKeys, false, ""
+	return sourceIdentityKeys, exactIdentityKeys
 }
 
 func reviewStageEventReviewSourceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) []string {

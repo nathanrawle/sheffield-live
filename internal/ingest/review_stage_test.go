@@ -478,9 +478,6 @@ func TestReviewStageEventReviewEvidenceInputsUseSourceIdentityKeysAndAuthorityKe
 	if got, want := inputs[0].ConflictReason, seedstore.EventReviewConflictReasonIngestCandidate; got != want {
 		t.Fatalf("conflict reason = %q, want %q", got, want)
 	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
-	}
 	if got, want := inputs[0].SourceAuthority, seedstore.SourceAuthorityAuthoritative; got != want {
 		t.Fatalf("source authority = %q, want %q", got, want)
 	}
@@ -501,9 +498,6 @@ func TestReviewStageEventReviewEvidenceInputsUseNormalizedURLIdentityKey(t *test
 	}
 	if got, want := inputs[0].SourceIdentityKeys, []string{"url:https://example.test/Event/One"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("source identity keys = %#v, want %#v", got, want)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
 	}
 }
 
@@ -538,9 +532,6 @@ func TestReviewStageUnsafeUIDWithoutEventURLDoesNotEmitSourceIdentity(t *testing
 	}
 	if got := len(inputs[0].ExactIdentityKeys); got != 1 {
 		t.Fatalf("exact identity keys = %#v, want one", inputs[0].ExactIdentityKeys)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatal("weak evidence = true, want false")
 	}
 
 	var payload map[string]any
@@ -667,9 +658,6 @@ func TestReviewStageEventReviewEvidenceInputsDeriveExactIdentityKey(t *testing.T
 	if got, want := inputs[0].ExactIdentityKeys, []string{wantKey}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("exact identity keys = %#v, want %#v", got, want)
 	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
-	}
 }
 
 func TestReviewStageEventReviewEvidenceInputsSkipExactIdentityKeyForInferredStart(t *testing.T) {
@@ -690,11 +678,11 @@ func TestReviewStageEventReviewEvidenceInputsSkipExactIdentityKeyForInferredStar
 	if got, want := len(inputs), 1; got != want {
 		t.Fatalf("inputs = %d, want %d", got, want)
 	}
+	if len(inputs[0].SourceIdentityKeys) == 0 {
+		t.Fatal("expected source identity keys for inferred start")
+	}
 	if got := inputs[0].ExactIdentityKeys; len(got) != 0 {
 		t.Fatalf("exact identity keys = %#v, want none", got)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
 	}
 }
 
@@ -782,23 +770,17 @@ func TestReviewStageEventReviewEvidenceFingerprintUsesStableCandidateMaterialFor
 		}},
 	})[0]
 
-	if len(base.SourceIdentityKeys) != 0 {
-		t.Fatalf("base source identity keys = %#v, want none", base.SourceIdentityKeys)
+	if base.SourceIdentityKeys != nil {
+		t.Fatalf("base source identity keys = %#v, want nil", base.SourceIdentityKeys)
 	}
-	if len(base.ExactIdentityKeys) != 0 {
-		t.Fatalf("base exact identity keys = %#v, want none", base.ExactIdentityKeys)
+	if base.ExactIdentityKeys != nil {
+		t.Fatalf("base exact identity keys = %#v, want nil", base.ExactIdentityKeys)
 	}
-	if len(changed.SourceIdentityKeys) != 0 {
-		t.Fatalf("changed source identity keys = %#v, want none", changed.SourceIdentityKeys)
+	if changed.SourceIdentityKeys != nil {
+		t.Fatalf("changed source identity keys = %#v, want nil", changed.SourceIdentityKeys)
 	}
-	if len(changed.ExactIdentityKeys) != 0 {
-		t.Fatalf("changed exact identity keys = %#v, want none", changed.ExactIdentityKeys)
-	}
-	if !base.WeakEvidence {
-		t.Fatal("base weak evidence = false, want true")
-	}
-	if !changed.WeakEvidence {
-		t.Fatal("changed weak evidence = false, want true")
+	if changed.ExactIdentityKeys != nil {
+		t.Fatalf("changed exact identity keys = %#v, want nil", changed.ExactIdentityKeys)
 	}
 	if got, want := base.EvidenceFingerprint == changed.EvidenceFingerprint, false; got != want {
 		t.Fatalf("fingerprint changed with candidate evidence = %v, want %v", got, want)

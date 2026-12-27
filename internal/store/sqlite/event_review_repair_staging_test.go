@@ -130,7 +130,6 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 		CanonicalEventID:  int64Ptr(firstEventID),
 		Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 			{
-				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 				SourceID:            sourceID,
 				SourceName:          "Fixture source",
 				SourceURL:           "https://example.test/repair-a",
@@ -140,11 +139,8 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 				Payload:             `{"payload":"a"}`,
 				SourceIdentityKeys:  []string{"repair-source-a", "repair-source-a"},
 				ExactIdentityKeys:   []string{"repair-exact-a"},
-				WeakEvidence:        true,
-				WeakEvidenceReason:  "weak supporting evidence",
 			},
 			{
-				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 				SourceID:            sourceID,
 				SourceName:          "Fixture source",
 				SourceURL:           "https://example.test/repair-b",
@@ -316,7 +312,6 @@ func TestStageRepairEventReviewClusterRestageReplacesOmittedRows(t *testing.T) {
 		ConflictReason:    "first pass",
 		Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 			{
-				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 				SourceID:            sourceID,
 				SourceName:          "Fixture source",
 				SourceURL:           "https://example.test/restage-a",
@@ -350,7 +345,6 @@ func TestStageRepairEventReviewClusterRestageReplacesOmittedRows(t *testing.T) {
 		ConflictReason:    "second pass",
 		Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 			{
-				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 				SourceID:            sourceID,
 				SourceName:          "Fixture source",
 				SourceURL:           "https://example.test/restage-b",
@@ -461,7 +455,6 @@ func TestStageRepairEventReviewClusterSameKeyDifferentVersionCreatesDistinctClus
 		ConflictReason: "same start time",
 		Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 			{
-				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runOne},
 				SourceID:            sourceID,
 				EvidenceFingerprint: "repair-version-a",
 			},
@@ -478,7 +471,6 @@ func TestStageRepairEventReviewClusterSameKeyDifferentVersionCreatesDistinctClus
 	secondInput := input
 	secondInput.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runTwo}
 	secondInput.StagingKeyVersion = 2
-	secondInput.Evidence[0].RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runTwo}
 	second, err := st.StageRepairEventReviewCluster(ctx, secondInput)
 	if err != nil {
 		t.Fatalf("stage version 2 cluster: %v", err)
@@ -575,7 +567,6 @@ func TestStageRepairEventReviewClusterTerminalExactReuseLinksTerminalCluster(t *
 				CanonicalEventID:  int64Ptr(eventID),
 				Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 					{
-						RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 						SourceID:            sourceID,
 						SourceName:          "Terminal exact source",
 						SourceURL:           "https://example.test/exact",
@@ -718,7 +709,6 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 				CanonicalEventID:  int64Ptr(secondEventID),
 				Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
 					{
-						RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
 						SourceID:            sourceID,
 						SourceName:          "Mutated source",
 						SourceURL:           "https://example.test/mutated",
