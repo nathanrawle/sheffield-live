@@ -3187,16 +3187,8 @@ func TestRunWithArgsContactSuppressionRemovesContactFromDefaultUserAgent(t *test
 		return fakeFetcher{}, nil
 	}
 	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
 	}
 
 	if err := runWithArgs([]string{"-db", path, "-contact", "none"}, io.Discard, io.Discard); err != nil {
@@ -3342,16 +3334,8 @@ func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing
 		return fakeFetcher{}, nil
 	}
 	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
 	}
 
 	var stdout bytes.Buffer
@@ -3581,19 +3565,11 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	var order []string
 	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		if opts.Source == ingest.YellowArchSource {
 			runID = 999999
 		}
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
 	}
 
 	err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
@@ -3642,19 +3618,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 		if opts.Source == ingest.YellowArchSource {
 			status = "failed"
 		}
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, status)
-		report := ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      status,
-			Limit:       opts.Limit,
-			Links:       []string{},
-			Calendars:   []ingest.CalendarReport{},
-			Totals:      ingest.ReportTotals{},
-		}
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, status)
+		report := cliEmptySucceededReport(opts.Source, runID, opts.Limit)
 		if opts.Source == ingest.YellowArchSource {
 			report.Status = "failed"
 			report.Errors = []string{"yellow arch failed"}
