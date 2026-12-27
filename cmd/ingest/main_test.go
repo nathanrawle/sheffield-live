@@ -1180,9 +1180,6 @@ func TestCreateEventReviewClustersFromReportReusesExistingGroupWhenOnlySourceMet
 	if got, want := countRows(t, db, "import_run_event_review_clusters"), 1; got != want {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want %d", got, want)
 	}
-	if got, want := countRows(t, db, "review_groups"), 0; got != want {
-		t.Fatalf("review_groups rows = %d, want %d", got, want)
-	}
 }
 
 func TestCreateEventReviewClustersFromReportPersistsAuthoritativeGroupMetadata(t *testing.T) {
@@ -1245,9 +1242,6 @@ func TestCreateEventReviewClustersFromReportPersistsAuthoritativeGroupMetadata(t
 	}
 	if got, want := countRows(t, db, "import_run_event_review_clusters"), 1; got != want {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want %d", got, want)
-	}
-	if got, want := countRows(t, db, "review_groups"), 0; got != want {
-		t.Fatalf("review_groups rows = %d, want %d", got, want)
 	}
 
 	var payload string
@@ -1625,7 +1619,7 @@ func TestRunWithArgsRepairDescriptionsUpdatesOnlyDescriptions(t *testing.T) {
 		}
 	}
 
-	for _, table := range []string{"review_groups", "review_candidates", "review_draft_choices", "import_run_review_groups"} {
+	for _, table := range []string{"event_review_clusters", "event_review_evidence", "event_review_draft_choices", "import_run_event_review_clusters"} {
 		if got := countRows(t, db, table); got != 0 {
 			t.Fatalf("%s rows = %d, want 0", table, got)
 		}
@@ -1967,9 +1961,6 @@ func TestRunWithArgsReplayDoesNotRequireUserAgent(t *testing.T) {
 	if got := countRows(t, db, "import_run_event_review_clusters"); got != 1 {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want 1", got)
 	}
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 }
 
 func TestRunWithArgsReplayLatestFinishedFailedRunErrors(t *testing.T) {
@@ -2102,8 +2093,8 @@ func TestRunWithArgsReplayYellowArchReappliesLinkedAuthoritativeEvent(t *testing
 	if got := countRows(t, db, "events"); got != 1 {
 		t.Fatalf("events rows = %d, want 1", got)
 	}
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
+		t.Fatalf("event_review_clusters rows = %d, want 0", got)
 	}
 	if got := countRows(t, db, "event_source_links"); got != 1 {
 		t.Fatalf("event_source_links rows = %d, want 1", got)
@@ -2926,7 +2917,7 @@ func TestRunWithArgsReplayFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
 		t.Fatalf("event-review clusters = %d, want 0", got)
 	}
 }
@@ -2997,8 +2988,12 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
 		t.Fatalf("event-review clusters = %d, want 0", got)
+	}
+	// Staging would auto-promote this singleton to an event without creating a cluster.
+	if got := countRows(t, db, "events"); got != 0 {
+		t.Fatalf("events rows = %d, want 0", got)
 	}
 }
 
@@ -3795,8 +3790,8 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
+		t.Fatalf("event_review_clusters rows = %d, want 0", got)
 	}
 }
 
