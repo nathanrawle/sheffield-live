@@ -144,6 +144,38 @@ func TestParseDeliciousClamTicketPage(t *testing.T) {
 	}
 }
 
+func TestParseDeliciousClamTicketPageFallbackClock(t *testing.T) {
+	const page = "https://www.skiddle.com/e/42261454"
+	const original = "7:00pm til 10:30pm (Performance starts 7:30pm)"
+	fixture := string(readFixture(t, "delicious_clam_detail_good.html"))
+	for _, tc := range []struct{ line, want string }{
+		{"7.30pm", "2026-06-28T18:30:00Z"},
+		{"8.00pm", "2026-06-28T19:00:00Z"},
+		{"7pm til 10pm (Performance starts 8.00pm)", "2026-06-28T19:00:00Z"},
+		{"Doors 7pm, from 19.30", "2026-06-28T18:30:00Z"},
+		{"12.00 AM", "2026-06-27T23:00:00Z"},
+		{"12.00 PM", "2026-06-28T11:00:00Z"},
+		{"7pm til 10pm (Performance starts 13.30pm)", ""},
+		{"From 7.60pm", ""},
+		{"00.00am", ""},
+		{"24.00", ""},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			raw := strings.Replace(fixture, original, tc.line, 1)
+			result := parseDeliciousClamTicketPageAt(page, []byte(raw), deliciousClamFixtureTime())
+			if tc.want == "" {
+				if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "missing event start time" {
+					t.Fatalf("expected an invalid time to skip the ticket, got %+v", result)
+				}
+				return
+			}
+			if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 || result.Candidates[0].StartAt != tc.want {
+				t.Fatalf("expected start %s, got %+v", tc.want, result)
+			}
+		})
+	}
+}
+
 func TestParseDeliciousClamTicketPageRejectsMissingVenueEvidence(t *testing.T) {
 	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_missing_venue.html"), deliciousClamFixtureTime())
 
@@ -293,7 +325,7 @@ func TestDeliciousClamSummerTicketTimeWithoutOffsetIsLocal(t *testing.T) {
 	raw := []byte(`<script type="application/ld+json">{
       "@type":"Event","name":"Test gig","startDate":"2027-06-15T19:30",
       "location":{"name":"Delicious Clam","address":"12 Exchange Street, Sheffield"}
-    }</script>`)
+    }</script><h1>Test gig</h1><p>15 June 2027</p><p>8.00pm</p><p>Delicious Clam in Sheffield</p>`)
 	result := parseDeliciousClamTicketPageAt(ticket, raw, deliciousClamFixtureTime())
 	if len(result.Candidates) != 1 || result.Candidates[0].StartAt != "2027-06-15T18:30:00Z" {
 		t.Fatalf("expected BST time, got %+v", result)

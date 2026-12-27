@@ -11,6 +11,7 @@ import (
 
 const deliciousClamVenueName = "Delicious Clam"
 const deliciousClamVenueSlug = "delicious-clam"
+const deliciousClamClockPattern = `(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)|\d{2}[:.]\d{2})\b`
 
 var (
 	deliciousClamLegacySeparatorPattern = regexp.MustCompile(`(?is)\* \* \*`)
@@ -22,9 +23,9 @@ var (
 	deliciousClamSkiddleWhatsOnPathPattern = regexp.MustCompile(`(?i)^/whats-on/Sheffield/Delicious-Clam/[^/]+/\d+/?$`)
 	deliciousClamLongDatePattern           = regexp.MustCompile(`(?i)(?:\b(?:mon|tues|wednes|thurs|fri|sat|sun)(?:day)?\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+(20\d{2})`)
 	deliciousClamSlashDatePattern          = regexp.MustCompile(`(?i)\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b`)
-	deliciousClamPerformanceStartsPattern  = regexp.MustCompile(`(?i)performance starts\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
-	deliciousClamFromPattern               = regexp.MustCompile(`(?i)\bfrom\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
-	deliciousClamTimePattern               = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})\b`)
+	deliciousClamPerformanceStartsPattern  = regexp.MustCompile(`(?i)\bperformance starts\s*` + deliciousClamClockPattern)
+	deliciousClamFromPattern               = regexp.MustCompile(`(?i)\bfrom\s*` + deliciousClamClockPattern)
+	deliciousClamTimePattern               = regexp.MustCompile(`(?i)\b` + deliciousClamClockPattern)
 	deliciousClamNonMusicPattern           = regexp.MustCompile(`(?i)\b(?:comedy|films?|workshops?|markets?|talks?|quiz|quizzes|theatre|poetry)\b`)
 	deliciousClamVenueFieldPattern         = regexp.MustCompile(`(?i)\b(?:venue|location)\b\s*:?\s*delicious clam\b`)
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
@@ -425,16 +426,9 @@ func deliciousClamPreferredTimeText(line string) string {
 		if len(match) < 2 {
 			continue
 		}
-		return deliciousClamNormalizeClockText(match[1])
+		return match[1]
 	}
 	return ""
-}
-
-func deliciousClamNormalizeClockText(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.ReplaceAll(value, " ", "")
-	value = strings.ReplaceAll(value, ".", ":")
-	return value
 }
 
 func deliciousClamParseDateTime(dateText, timeText string) (time.Time, error) {
@@ -502,52 +496,31 @@ func deliciousClamLondonLocation() *time.Location {
 }
 
 func deliciousClamParseClock(value string) (int, int, error) {
-	value = deliciousClamNormalizeClockText(value)
-	if value == "" {
-		return 0, 0, fmt.Errorf("empty time")
+	clock := strings.ToLower(strings.Join(strings.Fields(value), ""))
+	clock = strings.ReplaceAll(clock, ".", ":")
+	isAM := strings.HasSuffix(clock, "am")
+	isPM := strings.HasSuffix(clock, "pm")
+	if isAM || isPM {
+		clock = clock[:len(clock)-2]
 	}
 
-	if strings.HasSuffix(value, "am") || strings.HasSuffix(value, "pm") {
-		trimmed := strings.TrimSuffix(strings.TrimSuffix(value, "am"), "pm")
-		if trimmed == "" {
-			return 0, 0, fmt.Errorf("invalid time %q", value)
-		}
-		hour, minute, err := deliciousClamParseClockHMM(trimmed)
-		if err != nil {
-			return 0, 0, err
-		}
-		if strings.HasSuffix(value, "pm") && hour != 12 {
-			hour += 12
-		}
-		if strings.HasSuffix(value, "am") && hour == 12 {
-			hour = 0
-		}
-		return hour, minute, nil
+	hourText, minuteText, hasMinute := strings.Cut(clock, ":")
+	hour, err := strconv.Atoi(hourText)
+	if err != nil || hour < 0 || hour > 23 || ((isAM || isPM) && (hour < 1 || hour > 12)) {
+		return 0, 0, fmt.Errorf("invalid hour in Delicious Clam time %q", value)
 	}
-
-	return deliciousClamParseClockHMM(value)
-}
-
-func deliciousClamParseClockHMM(value string) (int, int, error) {
-	parts := strings.Split(value, ":")
-	switch len(parts) {
-	case 1:
-		hour, err := strconv.Atoi(parts[0])
-		if err != nil {
-			return 0, 0, err
+	minute := 0
+	if hasMinute {
+		minute, err = strconv.Atoi(minuteText)
+		if err != nil || minute < 0 || minute > 59 {
+			return 0, 0, fmt.Errorf("invalid minute in Delicious Clam time %q", value)
 		}
-		return hour, 0, nil
-	case 2:
-		hour, err := strconv.Atoi(parts[0])
-		if err != nil {
-			return 0, 0, err
-		}
-		minute, err := strconv.Atoi(parts[1])
-		if err != nil {
-			return 0, 0, err
-		}
-		return hour, minute, nil
-	default:
-		return 0, 0, fmt.Errorf("unsupported time %q", value)
 	}
+	if isPM && hour != 12 {
+		hour += 12
+	}
+	if isAM && hour == 12 {
+		hour = 0
+	}
+	return hour, minute, nil
 }
