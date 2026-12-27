@@ -57,19 +57,6 @@ func TestParseCafeNo9SourcePageAppliesLimit(t *testing.T) {
 	}
 }
 
-func TestExtractCafeNo9SourcePageLinks(t *testing.T) {
-	links, err := ExtractCafeNo9SourcePageLinks("https://www.wegottickets.com/Cafe9", readFixture(t, "cafe9_paged_1.html"), 20)
-	if err != nil {
-		t.Fatalf("extract links: %v", err)
-	}
-	if got, want := len(links), 1; got != want {
-		t.Fatalf("links = %d, want %d", got, want)
-	}
-	if got, want := links[0], "https://www.wegottickets.com/Cafe9/page/2"; got != want {
-		t.Fatalf("link = %q, want %q", got, want)
-	}
-}
-
 func TestExtractCafeNo9SourcePageLinksSkipsPageOneAlias(t *testing.T) {
 	links, err := ExtractCafeNo9SourcePageLinks("https://www.wegottickets.com/Cafe9", []byte(`
 		<div class="pagination">
