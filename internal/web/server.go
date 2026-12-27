@@ -465,9 +465,7 @@ func publicEventTitle(event domain.Event, venueNames map[string]string) string {
 	if title == "" {
 		return strings.TrimSpace(event.Name)
 	}
-	if trimmed := trimLeadingTitlePunctuation(title); trimmed != "" {
-		title = trimmed
-	}
+	title = trimLeadingTitlePunctuation(title)
 	if venueName := publicVenueName(venueNames, event.VenueSlug); strings.TrimSpace(venueName) != "" {
 		title = stripPublicEventVenueSuffix(title, venueName)
 	}
@@ -550,18 +548,10 @@ func trimLeadingTitlePunctuation(value string) string {
 }
 
 func stripPublicEventVenueSuffix(title, venueName string) string {
-	if stripped := ingest.CleanEventTitleForVenue(title, ingest.VenueSlugFromText(venueName)); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingParentheticalVenue(title, venueName); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingLiveAtVenue(title, venueName); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingDelimitedVenue(title, venueName); stripped != title {
-		title = stripped
-	}
+	title = ingest.CleanEventTitleForVenue(title, ingest.VenueSlugFromText(venueName))
+	title = stripTrailingParentheticalVenue(title, venueName)
+	title = stripTrailingLiveAtVenue(title, venueName)
+	title = stripTrailingDelimitedVenue(title, venueName)
 	return title
 }
 
