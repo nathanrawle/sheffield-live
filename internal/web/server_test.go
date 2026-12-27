@@ -498,7 +498,7 @@ func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 				ConflictType:     "title_repair",
 				ConflictReason:   "supporting_clean_title",
 				EvidenceCount:    1,
-				DisplayTitle:     "Title repair",
+				DisplayTitle:     "Friday Matinee",
 				DisplayVenueSlug: "leadmill",
 				DisplayVenueName: "Leadmill",
 				DisplayStartAt:   &openTime,
@@ -510,7 +510,7 @@ func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 				ConflictType:     "historical_duplicate",
 				ConflictReason:   "reviewed_duplicate",
 				EvidenceCount:    1,
-				DisplayTitle:     "Historical duplicate",
+				DisplayTitle:     "Saturday Showcase",
 				DisplayVenueSlug: "leadmill",
 				DisplayVenueName: "Leadmill",
 				DisplayStartAt:   &openTime,
@@ -1360,7 +1360,7 @@ func TestAdminEventReviewDetailShowsSourceObservations(t *testing.T) {
 	assertContains(t, body, "Source #42")
 	assertContains(t, body, "alpha-identity")
 	assertContains(t, body, "import:301")
-	assertContains(t, body, "title")
+	assertContains(t, body, "<td>title</td>")
 	assertContains(t, body, "Raw title")
 	assertContains(t, body, "Normalized title")
 	assertContains(t, body, "Canonical title")
@@ -1421,7 +1421,7 @@ func TestAdminEventReviewDetailShowsSourceIdentityLinks(t *testing.T) {
 	assertNotContains(t, body, `href="/events/source-link-linked-event"`)
 	assertContains(t, body, "Legacy Event")
 	assertContains(t, body, "authoritative")
-	assertContains(t, body, "unlinked")
+	assertContains(t, body, "<td>unlinked</td>")
 }
 
 func TestAdminEventReviewDetailShowsExactIdentityMatches(t *testing.T) {
