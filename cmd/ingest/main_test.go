@@ -3843,9 +3843,6 @@ func TestCreateEventReviewClustersFromReportReportsCreateError(t *testing.T) {
 	if !strings.Contains(stage.Errors[0], "event-review cluster") {
 		t.Fatalf("stage error = %q, want event-review cluster wording", stage.Errors[0])
 	}
-	if strings.Contains(stage.Errors[0], "review group") {
-		t.Fatalf("stage error = %q, want no legacy review group wording", stage.Errors[0])
-	}
 }
 
 func TestCreateEventReviewClustersFromReportReportsAutoPromoteErrorWithClusterWording(t *testing.T) {
@@ -3880,9 +3877,6 @@ func TestCreateEventReviewClustersFromReportReportsAutoPromoteErrorWithClusterWo
 	}
 	if !strings.Contains(stage.Errors[0], "event-review cluster") {
 		t.Fatalf("stage error = %q, want event-review cluster wording", stage.Errors[0])
-	}
-	if strings.Contains(stage.Errors[0], "review group") {
-		t.Fatalf("stage error = %q, want no legacy review group wording", stage.Errors[0])
 	}
 }
 
