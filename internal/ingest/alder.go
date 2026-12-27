@@ -150,7 +150,7 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 		return candidate, skip, err
 	}
 	performers := alderJSONLDText(node["performer"])
-	organizer := alderJSONLDOrganizerText(node["organizer"])
+	organizer := alderJSONLDText(node["organizer"])
 	musicText := strings.Join([]string{candidate.Summary, candidate.Description, performers, organizer}, "\n")
 	music := yellowArchNodeHasType(node["@type"], "MusicEvent") || alderHasMusicSignal(musicText)
 	if !music || alderHasNonMusicSignal(musicText) {
@@ -495,21 +495,6 @@ func alderJSONLDText(value any) string {
 		return strings.Join(parts, "\n")
 	default:
 		return ""
-	}
-}
-
-func alderJSONLDOrganizerText(value any) string {
-	switch typed := value.(type) {
-	case map[string]any:
-		parts := make([]string, 0, 2)
-		for _, key := range []string{"name", "description"} {
-			if text := ticketJSONString(typed[key]); text != "" {
-				parts = append(parts, text)
-			}
-		}
-		return strings.Join(parts, "\n")
-	default:
-		return alderJSONLDText(value)
 	}
 }
 
