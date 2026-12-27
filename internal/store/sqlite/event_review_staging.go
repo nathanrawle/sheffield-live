@@ -220,6 +220,10 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	}
 
 	if survivor != nil {
+		before, err := loadEventReviewDecisionTx(ctx, tx, survivor.ID)
+		if err != nil {
+			return result, err
+		}
 		movedActiveCluster := false
 		evidenceID := int64(0)
 		if survivor.StagingKey != nil && strings.HasPrefix(*survivor.StagingKey, "terminal-successor:") {
@@ -321,7 +325,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		}
 		result.Attached = needsAttach || merged || movedActiveCluster
 		result.ClusterID = survivor.ID
-		result.Version = survivor.Version
 		result.ClusterReused = true
 		result.PreviousClusterID = survivor.PreviousClusterID
 		result.CanonicalEventID = survivor.CanonicalEventID
@@ -337,12 +340,13 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		if err := recordEventReviewClusterObservationsForStageInputTx(ctx, tx, scope, stageInput, survivor.ID, now); err != nil {
 			return result, err
 		}
-		if err := touchOpenEventReviewClusterTx(ctx, tx, survivor.ID, survivor.Version, now); err != nil {
+		if err := finishOpenEventReviewRestageTx(ctx, tx, survivor, before, now); err != nil {
 			if isRetryableEventReviewStagingConflict(err) {
 				result.RetryableConflict = true
 			}
 			return result, err
 		}
+		result.Version = survivor.Version
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
@@ -455,12 +459,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		if err := recordEventReviewClusterObservationsForStageInputTx(ctx, tx, scope, stageInput, cluster.ID, now); err != nil {
 			return result, err
 		}
-		if err := touchOpenEventReviewClusterTx(ctx, tx, cluster.ID, cluster.Version, now); err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
-			return result, err
-		}
 		result.ClusterID = cluster.ID
 		result.Version = cluster.Version
 		result.ClusterCreated = true
@@ -514,12 +512,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		return result, err
 	}
 	if err := recordEventReviewClusterObservationsForStageInputTx(ctx, tx, scope, stageInput, cluster.ID, now); err != nil {
-		return result, err
-	}
-	if err := touchOpenEventReviewClusterTx(ctx, tx, cluster.ID, cluster.Version, now); err != nil {
-		if isRetryableEventReviewStagingConflict(err) {
-			result.RetryableConflict = true
-		}
 		return result, err
 	}
 	result.ClusterID = cluster.ID
@@ -811,6 +803,10 @@ func (s *Store) FinalizeOpenEventReviewClusterRestage(ctx context.Context, clust
 		return nil, fmt.Errorf("event review cluster %d is not open", clusterID)
 	}
 
+	before, err := loadEventReviewDecisionTx(ctx, tx, clusterID)
+	if err != nil {
+		return nil, err
+	}
 	keepIdentityKeyIDs, err := loadEventReviewEvidenceIdentityKeyIDsByEvidenceIDsTx(ctx, tx, keepEvidenceIDs)
 	if err != nil {
 		return nil, err
@@ -823,6 +819,9 @@ func (s *Store) FinalizeOpenEventReviewClusterRestage(ctx context.Context, clust
 		return nil, err
 	}
 	if err := pruneOpenEventReviewClusterChoicesTx(ctx, tx, clusterID); err != nil {
+		return nil, err
+	}
+	if err := finishOpenEventReviewRestageTx(ctx, tx, &cluster, before, now); err != nil {
 		return nil, err
 	}
 	summary, ok, err := loadEventReviewClusterSummaryByIDTx(ctx, tx, clusterID)
@@ -1257,6 +1256,13 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	if err != nil {
 		return result, err
 	}
+	var before string
+	if !successorCreated {
+		before, err = loadEventReviewDecisionTx(ctx, tx, successorCluster.ID)
+		if err != nil {
+			return result, err
+		}
+	}
 	originalFingerprint := input.EvidenceFingerprint
 	if existingFound {
 		originalFingerprint = existingEvidence.EvidenceFingerprint
@@ -1296,6 +1302,11 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	}
 	if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, successorCluster.ID, result.EvidenceID, terminalEvidenceProvenanceReason(false, false, true), now); err != nil {
 		return result, err
+	}
+	if !successorCreated {
+		if err := finishOpenEventReviewRestageTx(ctx, tx, &successorCluster, before, now); err != nil {
+			return result, err
+		}
 	}
 	result.ClusterID = successorCluster.ID
 	result.ClusterStatus = successorCluster.Status
@@ -1966,17 +1977,63 @@ func linkEventReviewRunToClusterTx(ctx context.Context, tx interface {
 	return nil
 }
 
-func touchOpenEventReviewClusterTx(ctx context.Context, tx interface {
+// Compare the decision in stable order, ignoring timestamps and run provenance on replay.
+func loadEventReviewDecisionTx(ctx context.Context, q queryer, clusterID int64) (string, error) {
+	var decision string
+	err := q.QueryRowContext(ctx, `
+		SELECT json_group_array(item ORDER BY item)
+		FROM (
+			SELECT json_array('cluster', previous_cluster_id, canonical_event_id, conflict_type, conflict_reason) AS item
+			FROM event_review_clusters WHERE id = ?1
+			UNION ALL
+			SELECT json_array('action', event_id, action, reason)
+			FROM event_review_live_actions WHERE cluster_id = ?1
+			UNION ALL
+			SELECT json_array('canonical', field_name, choice_kind, event_id, evidence_id, value)
+			FROM event_review_canonical_choices WHERE cluster_id = ?1
+			UNION ALL
+			SELECT json_array('draft', field_name, choice_kind, event_id, evidence_id, value)
+			FROM event_review_draft_choices WHERE cluster_id = ?1
+			UNION ALL
+			SELECT json_array('source', source_id, source_identity_key, selected, selection_reason)
+			FROM event_review_source_identity_choices WHERE cluster_id = ?1
+			UNION ALL
+			SELECT json_array('identity', identity_key_id)
+			FROM event_review_cluster_identity_keys WHERE cluster_id = ?1 AND active = 1
+			UNION ALL
+			SELECT json_array('evidence', e.id, e.source_id, e.event_id, e.payload)
+			FROM event_review_cluster_evidence ce
+			JOIN event_review_evidence e ON e.id = ce.evidence_id
+			WHERE ce.cluster_id = ?1 AND ce.active = 1
+			UNION ALL
+			SELECT json_array('evidence-key', k.evidence_id, k.identity_key_id, k.source_id, k.role)
+			FROM event_review_cluster_evidence ce
+			JOIN event_review_evidence_identity_keys k ON k.evidence_id = ce.evidence_id
+			WHERE ce.cluster_id = ?1 AND ce.active = 1
+		)
+	`, clusterID).Scan(&decision)
+	return decision, err
+}
+
+func finishOpenEventReviewRestageTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, clusterID int64, version int, now time.Time) error {
+}, cluster *seedstore.EventReviewCluster, before string, now time.Time) error {
+	after, err := loadEventReviewDecisionTx(ctx, tx, cluster.ID)
+	if err != nil {
+		return err
+	}
+	version := cluster.Version
+	if before != after {
+		version++
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
-		SET updated_at = ?
+		SET version = ?, updated_at = ?
 		WHERE id = ?
 			AND version = ?
 			AND status = ?
-	`, formatRFC3339UTC(now), clusterID, version, string(seedstore.EventReviewClusterStatusOpen))
+	`, version, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
 	if err != nil {
 		return err
 	}
@@ -1985,8 +2042,9 @@ func touchOpenEventReviewClusterTx(ctx context.Context, tx interface {
 		return err
 	}
 	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d version conflict", clusterID)
+		return fmt.Errorf("event review cluster %d version conflict", cluster.ID)
 	}
+	cluster.Version = version
 	return nil
 }
 
@@ -2128,12 +2186,6 @@ func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 		if conflict {
 			skippedIDs = append(skippedIDs, cluster.ID)
 			continue
-		}
-		if err := touchOpenEventReviewClusterTx(ctx, tx, cluster.ID, cluster.Version, now); err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				return merged, mergedIDs, supersededIDs, skippedIDs, err
-			}
-			return merged, mergedIDs, supersededIDs, skippedIDs, err
 		}
 		if err := moveActiveEventReviewEvidenceLinksTx(ctx, tx, cluster.ID, survivor.ID, now); err != nil {
 			return merged, mergedIDs, supersededIDs, skippedIDs, err

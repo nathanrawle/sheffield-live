@@ -85,6 +85,19 @@ func TestStageEventReviewEvidenceFingerprintIdempotencyAndRunLinks(t *testing.T)
 	if linkCount != 2 {
 		t.Fatalf("import run cluster links = %d, want 2", linkCount)
 	}
+	if second.Version != first.Version {
+		t.Fatalf("unchanged evidence version = %d, want %d", second.Version, first.Version)
+	}
+
+	input.Payload = `{"payload":"changed"}`
+	changed, err := st.StageEventReviewEvidence(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.ClusterID != first.ClusterID || changed.Version != first.Version+1 {
+		t.Fatalf("changed evidence = %#v, want same cluster with version %d", changed, first.Version+1)
+	}
+	assertEventReviewClusterState(t, db, first.ClusterID, string(seedstore.EventReviewClusterStatusOpen), changed.Version, nil)
 }
 
 func TestStageEventReviewEvidencePersistsImportConflictMetadata(t *testing.T) {
@@ -683,7 +696,7 @@ func TestStageEventReviewEvidenceMergeBridgeSupersedesLoser(t *testing.T) {
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
 	}
 
-	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, clusterB, string(seedstore.EventReviewClusterStatusSuperseded), 2, &clusterA)
 
 	var status string
@@ -786,6 +799,7 @@ func TestStageEventReviewEvidencePrefersStagingKeyClusterAndPrunesStaleChoices(t
 	if result.ClusterID != clusterA {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, clusterA)
 	}
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if _, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID}); err != nil {
 		t.Fatalf("finalize cluster restage: %v", err)
 	}
@@ -796,7 +810,7 @@ func TestStageEventReviewEvidencePrefersStagingKeyClusterAndPrunesStaleChoices(t
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
 	}
 
-	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 3, nil)
 	assertEventReviewClusterState(t, db, clusterB, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(clusterA))
 
 	var sourceIdentityChoiceCount int
@@ -992,7 +1006,7 @@ func TestStageEventReviewEvidencePrefersLowestOpenClusterAndMovesActiveEvidence(
 		t.Fatalf("superseded cluster ids = %#v, want [10]", result.SupersededClusterIDs)
 	}
 
-	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(5))
 
 	var activeEvidenceCount int
@@ -1221,7 +1235,7 @@ func TestStageEventReviewEvidenceSkipsLowerSurvivorWhenActiveHigherClusterConfli
 	}
 
 	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
-	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 
 	var activeEvidenceCount int
 	if err := db.QueryRow(`
@@ -1546,7 +1560,7 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	if resolution.AppliedAutoResolution.Result != "canonical_exact_match" || resolution.AppliedAutoResolution.EventID != canonicalEventID || resolution.AppliedAutoResolution.EventSlug != "live-legacy-event-leadmill-20260510190000" || resolution.AppliedAutoResolution.SourceID != sourceID || resolution.AppliedAutoResolution.SourceName != "Store test source" || resolution.AppliedAutoResolution.SourceURL != "https://example.test/store-test" || resolution.AppliedAutoResolution.EvidenceCount != 2 {
 		t.Fatalf("canonical exact finalized auto-resolution = %#v", resolution.AppliedAutoResolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 2, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 3, nil)
 
 	detail, ok, err := st.LoadEventReviewCluster(ctx, clusterID)
 	if err != nil {
@@ -1739,7 +1753,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	if resolution != nil {
 		t.Fatalf("ambiguous canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var evidenceEventID sql.NullInt64
 	if err := db.QueryRow(`SELECT event_id FROM event_review_evidence WHERE id = ?`, result.EvidenceID).Scan(&evidenceEventID); err != nil {
 		t.Fatalf("load ambiguous canonical exact evidence event_id: %v", err)
@@ -1975,7 +1989,7 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	if resolution != nil {
 		t.Fatalf("conflicting evidence canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var linkedEventID sql.NullInt64
 	if err := db.QueryRow(`SELECT event_id FROM event_review_evidence WHERE id = ?`, evidenceID).Scan(&linkedEventID); err != nil {
 		t.Fatalf("load conflicting evidence event_id: %v", err)
@@ -2049,7 +2063,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	if resolution != nil {
 		t.Fatalf("authoritative conflicting canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var publicationState string
 	if err := db.QueryRow(`SELECT publication_state FROM events WHERE id = ?`, canonicalEventID).Scan(&publicationState); err != nil {
 		t.Fatalf("load authoritative conflicting canonical publication state: %v", err)
@@ -2135,7 +2149,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 	if resolution != nil {
 		t.Fatalf("canonical mismatch auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2198,7 +2212,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 	if resolution != nil {
 		t.Fatalf("canonical inferred auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2281,7 +2295,7 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	if resolution.AppliedAutoResolution.Result != "unanimous_duplicate" || resolution.AppliedAutoResolution.EventSlug != "live-unanimous-duplicate-leadmill-20260510190000" || resolution.AppliedAutoResolution.SourceID != sourceID || resolution.AppliedAutoResolution.SourceName != "Store test source" || resolution.AppliedAutoResolution.SourceURL != "https://example.test/store-test" || resolution.AppliedAutoResolution.EvidenceCount != 2 {
 		t.Fatalf("unanimous duplicate finalized auto-resolution = %#v", resolution.AppliedAutoResolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 2, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 3, nil)
 
 	detail, ok, err := st.LoadEventReviewCluster(ctx, clusterID)
 	if err != nil {
@@ -2406,7 +2420,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 	if resolution != nil {
 		t.Fatalf("inferred unanimous duplicate auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2502,7 +2516,7 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 		t.Fatalf("rollback finalize error = %v, want forced auto-resolution failure", err)
 	}
 
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2719,6 +2733,9 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if second.EvidenceID != result.EvidenceID {
 		t.Fatalf("second evidence id = %d, want %d", second.EvidenceID, result.EvidenceID)
 	}
+	if second.Version != result.Version {
+		t.Fatalf("replayed successor version = %d, want %d", second.Version, result.Version)
+	}
 	if second.ClusterCreated || !second.ClusterReused || second.Created || !second.Reused {
 		t.Fatalf("second terminal revision result = %#v, want successor reuse and evidence reuse", second)
 	}
@@ -2900,7 +2917,7 @@ func TestStageEventReviewEvidenceSkipsConflictingMergeCandidateWithoutContaminat
 	if len(result.SkippedClusterIDs) != 1 || result.SkippedClusterIDs[0] != skippedCluster {
 		t.Fatalf("skipped cluster ids = %#v, want [%d]", result.SkippedClusterIDs, skippedCluster)
 	}
-	assertEventReviewClusterState(t, db, survivorCluster, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, survivorCluster, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, skippedCluster, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
 	assertEventReviewClusterState(t, db, laterCluster, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(survivorCluster))
 }
