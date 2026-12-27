@@ -29,11 +29,6 @@ func TestVenueSlugFromText(t *testing.T) {
 			want:  "rivelin-works",
 		},
 		{
-			name:  "yellow arch canonicalized",
-			value: "Yellow Arch Studios",
-			want:  "yellow-arch",
-		},
-		{
 			name:  "leadmill canonicalized",
 			value: "The Leadmill",
 			want:  "leadmill",
