@@ -15,56 +15,61 @@ import (
 	seedstore "sheffield-live/internal/store"
 )
 
+const eventReviewClusterSummaryColumns = `
+c.id,
+c.status,
+c.version,
+c.staging_key,
+c.staging_key_version,
+c.conflict_type,
+c.conflict_reason,
+c.canonical_event_id,
+COALESCE(ec.slug, ''),
+COALESCE(display_ev.name, ''),
+COALESCE(display_v.slug, ''),
+COALESCE(display_v.name, ''),
+display_ev.start_at,
+COUNT(ce.id),
+c.updated_at,
+(
+	SELECT l.import_run_id
+	FROM import_run_event_review_clusters l
+	WHERE l.cluster_id = c.id
+	ORDER BY l.linked_at DESC, l.import_run_id DESC
+	LIMIT 1
+),
+(
+	SELECT l.repair_run_id
+	FROM repair_run_event_review_clusters l
+	WHERE l.cluster_id = c.id
+	ORDER BY l.linked_at DESC, l.repair_run_id DESC
+	LIMIT 1
+)`
+
+const eventReviewClusterSummaryJoins = `
+LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
+LEFT JOIN events ec ON ec.id = c.canonical_event_id
+LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
+	SELECT e2.id
+	FROM event_review_cluster_evidence ce2
+	JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
+	JOIN events e2 ON e2.id = ev2.event_id
+	WHERE ce2.cluster_id = c.id
+		AND ce2.active = 1
+		AND ev2.event_id IS NOT NULL
+	ORDER BY e2.id ASC
+	LIMIT 1
+))
+LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id`
+
 func (s *Store) ListOpenEventReviewClusters(ctx context.Context) ([]seedstore.EventReviewClusterSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		WHERE c.status = ?
 		GROUP BY c.id
 		ORDER BY c.updated_at DESC, c.id DESC
@@ -96,36 +101,7 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			),
+		SELECT `+eventReviewClusterSummaryColumns+`,
 			r.id,
 			r.status,
 			COALESCE(r.discard_reason, ''),
@@ -133,20 +109,7 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 			r.updated_at,
 			c.superseded_by_cluster_id
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		JOIN event_review_resolutions r ON r.cluster_id = c.id
 		WHERE c.status IN (?, ?, ?)
 		GROUP BY c.id
@@ -180,52 +143,10 @@ func (s *Store) ListEventReviewClustersForImportRun(ctx context.Context, importR
 		return nil, errors.New("import run id must be positive")
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
 		JOIN import_run_event_review_clusters l ON l.cluster_id = c.id AND l.import_run_id = ?
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		GROUP BY c.id
 		ORDER BY l.linked_at DESC, c.id DESC
 	`, importRunID)
@@ -386,51 +307,9 @@ func (s *Store) LoadEventReviewCluster(ctx context.Context, id int64) (seedstore
 
 func loadEventReviewClusterSummaryByIDTx(ctx context.Context, q queryer, id int64) (seedstore.EventReviewClusterSummary, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		WHERE c.id = ?
 		GROUP BY c.id
 		LIMIT 1
