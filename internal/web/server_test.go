@@ -675,6 +675,18 @@ func TestAdminEventReviewUnknownConflictShowsUnsupportedBlocker(t *testing.T) {
 	assertNotContains(t, body, `name="action" value="resolve_title_repair"`)
 }
 
+func assertReadiness(t *testing.T, body, label string, eligible bool) {
+	t.Helper()
+	want := "no"
+	if eligible {
+		want = "yes"
+	}
+	_, after, found := strings.Cut(body, `<div class="review-summary-label">`+label+`</div>`)
+	if !found || !strings.HasPrefix(strings.TrimSpace(after), `<div class="review-summary-value">`+want+`</div>`) {
+		t.Fatalf("expected %q to show %q", label, want)
+	}
+}
+
 func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
 	clusterID := int64(52)
@@ -727,7 +739,6 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				"Proposed Title",
 				"Proposed slug",
 				"proposed-title",
-				"Ready to apply",
 				"No blocking reasons.",
 				"Apply title repair",
 				`name="action" value="resolve_title_repair"`,
@@ -753,7 +764,6 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				},
 			},
 			wantContains: []string{
-				"Ready to apply",
 				"draft title is required",
 				"draft slug is required",
 			},
@@ -810,6 +820,7 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			body := renderPath(t, server, "/admin/event-review/52")
+			assertReadiness(t, body, "Ready to apply", tc.readiness.Eligible)
 			for _, want := range tc.wantContains {
 				assertContains(t, body, want)
 			}
@@ -1257,8 +1268,24 @@ func TestAdminEventReviewDetailShowsImportReviewComparison(t *testing.T) {
 	assertContains(t, body, "Source values")
 	assertContains(t, body, "external-a")
 	assertContains(t, body, "external-b")
-	assertContains(t, body, "same")
-	assertContains(t, body, "differs")
+	assertConsensus := func(label string, consensus bool) {
+		t.Helper()
+		want := "differs"
+		if consensus {
+			want = "same"
+		}
+		_, after, found := strings.Cut(body, `<th scope="row">`+label+`</th>`)
+		row, _, closed := strings.Cut(after, "</tr>")
+		if !found || !closed || !strings.HasSuffix(strings.TrimSpace(row), "<td>"+want+"</td>") {
+			t.Errorf("expected %q consensus to show %q", label, want)
+		}
+	}
+	for _, row := range store.detail.ImportReadiness.IdentityRows {
+		assertConsensus(row.Label, row.Consensus)
+	}
+	for _, row := range store.detail.ImportReadiness.RawRows {
+		assertConsensus(row.Label, row.Consensus)
+	}
 	assertNotContains(t, body, "resolve_import_new_listing")
 }
 
@@ -1762,8 +1789,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			},
 			wantContains: []string{
 				"Selected candidate readiness",
-				"Ready to accept selected candidate",
-				"yes",
 				"Eligible Selected Candidate",
 				"event-review-selected-ready",
 				"selected-ready",
@@ -1821,8 +1846,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			},
 			wantContains: []string{
 				"Selected candidate readiness",
-				"Ready to accept selected candidate",
-				"no",
 				"selected source identity choices span multiple candidates",
 				"selected candidate source identity already links to live event",
 				"Linked to event #501",
@@ -1856,6 +1879,7 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			}
 
 			body := renderPath(t, server, "/admin/event-review/76")
+			assertReadiness(t, body, "Ready to accept selected candidate", tc.selectedReady.Eligible)
 			for _, want := range tc.wantContains {
 				assertContains(t, body, want)
 			}
