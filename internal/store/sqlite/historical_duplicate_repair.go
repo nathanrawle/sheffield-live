@@ -266,9 +266,6 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 			decision.change.EventReviewClusterID = stageResult.ClusterID
 			decision.change.EventReviewClusterStatus = string(stageResult.Status)
 			report.addHistoricalDuplicateRepairChange(decision.change)
-		default:
-			decision.change.Result = "skipped"
-			report.addHistoricalDuplicateRepairChange(decision.change)
 		}
 	}
 
@@ -812,12 +809,6 @@ func (s *Store) analyzeHistoricalDuplicateCluster(ctx context.Context, cluster h
 			Candidates:    []HistoricalDuplicateRepairCandidate{},
 		},
 	}
-	if len(cluster.events) < 2 {
-		decision.mode = "skip"
-		decision.change.Result = "skipped"
-		decision.change.Reason = "cluster contains fewer than two events"
-		return decision, nil
-	}
 	allSeparated, err := historicalDuplicateRepairClusterAllEventPairsSeparatedTx(ctx, s.db, cluster)
 	if err != nil {
 		return historicalDuplicateClusterDecision{}, err
@@ -1268,9 +1259,6 @@ func historicalDuplicateRepairSourceLinkGuardTx(ctx context.Context, q queryer, 
 }
 
 func (s *Store) withholdHistoricalDuplicateCluster(ctx context.Context, cluster historicalDuplicateCluster, canonicalIndex int, repairRunID int64, opts historicalDuplicateWithholdOptions) (string, error) {
-	if len(cluster.events) < 2 {
-		return "skipped", nil
-	}
 	if repairRunID <= 0 {
 		return "", errors.New("repair run ID is required")
 	}
@@ -1413,9 +1401,6 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 }
 
 func detachHistoricalDuplicateLoserSourceLinksTx(ctx context.Context, tx execer, loserID int64) error {
-	if loserID <= 0 {
-		return errors.New("loser event ID is required")
-	}
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM event_source_links
 		WHERE event_id = ?
@@ -1552,9 +1537,6 @@ func historicalDuplicateRepairAliasConflictTx(ctx context.Context, tx queryer, a
 }
 
 func historicalDuplicateRepairClusterAllEventPairsSeparatedTx(ctx context.Context, q queryer, cluster historicalDuplicateCluster) (bool, error) {
-	if len(cluster.events) < 2 {
-		return false, nil
-	}
 	for i := 0; i < len(cluster.events); i++ {
 		for j := i + 1; j < len(cluster.events); j++ {
 			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q,
@@ -1607,9 +1589,6 @@ func (s *Store) stageHistoricalDuplicateEventReviewCluster(ctx context.Context, 
 }
 
 func (s *Store) buildHistoricalDuplicateRepairEventReviewClusterInput(ctx context.Context, q queryer, cluster historicalDuplicateCluster, decision historicalDuplicateClusterDecision, window time.Duration) (seedstore.StageRepairEventReviewClusterInput, error) {
-	if len(cluster.events) == 0 {
-		return seedstore.StageRepairEventReviewClusterInput{}, errors.New("historical duplicate cluster is empty")
-	}
 	stagingKey := historicalDuplicateRepairStagingKey(cluster)
 	canonicalIndex := decision.canonicalIndex
 	var canonicalEventID *int64
