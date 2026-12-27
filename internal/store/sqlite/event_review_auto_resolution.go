@@ -25,15 +25,6 @@ type eventReviewClusterAutoResolutionCandidate struct {
 	SourceURL       string
 }
 
-type eventReviewClusterAutoResolutionResult struct {
-	Result             string
-	CanonicalEventID   int64
-	CanonicalEventSlug string
-	ClusterStatus      seedstore.EventReviewClusterStatus
-	Version            int
-	Applied            eventReviewResolutionAppliedAutoResolutionSnapshot
-}
-
 type eventReviewClusterEvidencePayload struct {
 	SourceAuthority                            string                           `json:"source_authority,omitempty"`
 	SourceName                                 string                           `json:"source_name,omitempty"`
@@ -75,24 +66,24 @@ type eventReviewClusterEvidenceRoom struct {
 func maybeAutoResolveEventReviewClusterTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, cluster seedstore.EventReviewCluster, scope seedstore.ObservationRunScope, sourceMetadata ingest.SourceMetadataLookup, now time.Time) (*eventReviewClusterAutoResolutionResult, error) {
+}, cluster seedstore.EventReviewCluster, scope seedstore.ObservationRunScope, sourceMetadata ingest.SourceMetadataLookup, now time.Time) (bool, error) {
 	evidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	parsed, err := parseEventReviewClusterAutoResolutionCandidates(evidence)
 	if err != nil || len(parsed) == 0 {
-		return nil, nil
+		return false, nil
 	}
 	if !eventReviewClusterAutoResolutionCandidatesEligible(parsed) {
-		return nil, nil
+		return false, nil
 	}
 
 	hasCanonical := cluster.CanonicalEventID != nil && *cluster.CanonicalEventID > 0
 	if hasCanonical {
 		canonical, ok, err := loadEventRecordByIDTx(ctx, tx, *cluster.CanonicalEventID)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if ok && eventReviewClusterCandidatesMatchCanonicalEvent(parsed, canonical.Event) {
 			return autoResolveEventReviewClusterCanonicalExactMatchTx(ctx, tx, cluster, parsed, scope, now)
@@ -101,7 +92,7 @@ func maybeAutoResolveEventReviewClusterTx(ctx context.Context, tx interface {
 	if !hasCanonical && len(parsed) >= 2 && unanimousStagedDuplicate(eventReviewClusterCandidates(parsed)) {
 		return autoResolveEventReviewClusterUnanimousDuplicateTx(ctx, tx, cluster, parsed, scope, sourceMetadata, now)
 	}
-	return nil, nil
+	return false, nil
 }
 
 func eventReviewClusterAutoResolutionCandidatesEligible(candidates []eventReviewClusterAutoResolutionCandidate) bool {
@@ -330,14 +321,14 @@ func eventReviewClusterSelectedAutoResolutionCandidate(candidates []eventReviewC
 func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, cluster seedstore.EventReviewCluster, candidates []eventReviewClusterAutoResolutionCandidate, scope seedstore.ObservationRunScope, now time.Time) (*eventReviewClusterAutoResolutionResult, error) {
+}, cluster seedstore.EventReviewCluster, candidates []eventReviewClusterAutoResolutionCandidate, scope seedstore.ObservationRunScope, now time.Time) (bool, error) {
 	selected := eventReviewClusterSelectedAutoResolutionCandidate(candidates)
 	event, ok, err := eventReviewClusterAutoResolutionEvent(selected, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if !ok {
-		return nil, nil
+		return false, nil
 	}
 	mode := reviewSourceIdentitySupporting
 	authority := seedstore.SourceAuthoritySupporting
@@ -349,50 +340,50 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 
 	targetRecord, ok, err := loadEventRecordByIDTx(ctx, tx, *cluster.CanonicalEventID)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("event %d not found", *cluster.CanonicalEventID)
+		return false, fmt.Errorf("event %d not found", *cluster.CanonicalEventID)
 	}
 	compatibleEvidenceEventIDs, err := canonicalExactAutoResolutionEvidenceEventIDsCompatibleTx(ctx, tx, targetRecord, candidates, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if !compatibleEvidenceEventIDs {
-		return nil, nil
+		return false, nil
 	}
 
 	if selected.SourceAuthority == seedstore.SourceAuthorityAuthoritative {
 		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, *cluster.CanonicalEventID, selected.SourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if writeResult.Ambiguous {
-			return nil, nil
+			return false, nil
 		}
 
 		incoming := event
 		incoming.SourceName = sourceCtx.SourceName
 		incoming.SourceURL = sourceCtx.SourceURL
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, selected.SourceID, sourceCtx, authority, targetRecord, incoming); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 
 	recordSupportingProvenance := selected.SourceAuthority != seedstore.SourceAuthorityAuthoritative
 	targetRecord, ok, err = applyCanonicalExactAutoResolutionProvenanceTx(ctx, tx, targetRecord, candidates, scope, now, recordSupportingProvenance)
 	if err != nil || !ok {
-		return nil, err
+		return false, err
 	}
 	if err := markEventReviewedTx(ctx, tx, targetRecord.ID); err != nil {
-		return nil, err
+		return false, err
 	}
 	targetRecord, ok, err = loadEventRecordByIDTx(ctx, tx, targetRecord.ID)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("event %d not found", *cluster.CanonicalEventID)
+		return false, fmt.Errorf("event %d not found", *cluster.CanonicalEventID)
 	}
 	applied := eventReviewResolutionAppliedAutoResolutionSnapshot{
 		EventID:       targetRecord.ID,
@@ -405,10 +396,10 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 	}
 	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, &applied, nil, nil, nil, nil, nil, nil, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return nil, err
+		return false, err
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
@@ -418,23 +409,16 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 			AND status = ?
 	`, string(seedstore.EventReviewClusterStatusResolved), targetRecord.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if rowsAffected != 1 {
-		return nil, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
+		return false, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
-	return &eventReviewClusterAutoResolutionResult{
-		Result:             "canonical_exact_match",
-		CanonicalEventID:   targetRecord.ID,
-		CanonicalEventSlug: targetRecord.Event.Slug,
-		ClusterStatus:      seedstore.EventReviewClusterStatusResolved,
-		Version:            cluster.Version + 1,
-		Applied:            applied,
-	}, nil
+	return true, nil
 }
 
 func applyCanonicalExactAutoResolutionProvenanceTx(ctx context.Context, tx interface {
@@ -573,14 +557,14 @@ func canonicalExactAutoResolutionEvidenceEventIDsCompatibleTx(ctx context.Contex
 func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, cluster seedstore.EventReviewCluster, candidates []eventReviewClusterAutoResolutionCandidate, scope seedstore.ObservationRunScope, sourceMetadata ingest.SourceMetadataLookup, now time.Time) (*eventReviewClusterAutoResolutionResult, error) {
+}, cluster seedstore.EventReviewCluster, candidates []eventReviewClusterAutoResolutionCandidate, scope seedstore.ObservationRunScope, sourceMetadata ingest.SourceMetadataLookup, now time.Time) (bool, error) {
 	selected := eventReviewClusterSelectedAutoResolutionCandidate(candidates)
 	event, ok, err := eventReviewClusterAutoResolutionEvent(selected, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if !ok {
-		return nil, nil
+		return false, nil
 	}
 	mode := reviewSourceIdentitySupporting
 	authority := seedstore.SourceAuthoritySupporting
@@ -595,36 +579,36 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 	if selected.SourceAuthority == seedstore.SourceAuthorityAuthoritative {
 		record, applied, err = applyAuthoritativeEventTx(ctx, tx, event, sourceCtx, now, scope, sourceMetadata)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if !applied {
-			return nil, nil
+			return false, nil
 		}
 		primary := reviewGroupAuthoritativeLink{
 			SourceName: sourceCtx.SourceName,
 			SourceURL:  sourceCtx.SourceURL,
 		}
 		if err := replaceEventSecondarySourceInfoTx(ctx, tx, record.ID, primary, reviewCandidatesMatchingEvent(eventReviewClusterCandidates(candidates), record.Event), now); err != nil {
-			return nil, err
+			return false, err
 		}
 		if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
-			return nil, err
+			return false, err
 		}
 	} else {
 		record, err = upsertEventTx(ctx, tx, event, now)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if scope != "" {
 			if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, selected.SourceID, sourceCtx, authority, record, event); err != nil {
-				return nil, err
+				return false, err
 			}
 		}
 		if err := upsertEventSecondarySourceInfoTx(ctx, tx, record.ID, primarySourceIdentity(record.Event), reviewCandidatesMatchingEvent(eventReviewClusterCandidates(candidates), record.Event), now); err != nil {
-			return nil, err
+			return false, err
 		}
 		if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 
@@ -639,10 +623,10 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 	}
 	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, &appliedSnapshot, nil, nil, nil, nil, nil, nil, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return nil, err
+		return false, err
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
@@ -652,23 +636,16 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 			AND status = ?
 	`, string(seedstore.EventReviewClusterStatusResolved), record.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if rowsAffected != 1 {
-		return nil, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
+		return false, fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
-	return &eventReviewClusterAutoResolutionResult{
-		Result:             "unanimous_duplicate",
-		CanonicalEventID:   record.ID,
-		CanonicalEventSlug: record.Event.Slug,
-		ClusterStatus:      seedstore.EventReviewClusterStatusResolved,
-		Version:            cluster.Version + 1,
-		Applied:            appliedSnapshot,
-	}, nil
+	return true, nil
 }
 
 func reviewFieldsForAutoResolutionCandidate(candidate review.Candidate) map[review.Field]review.Candidate {

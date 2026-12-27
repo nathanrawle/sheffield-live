@@ -840,7 +840,7 @@ func (s *Store) FinalizeOpenEventReviewClusterRestage(ctx context.Context, clust
 		}
 		return nil, err
 	}
-	if autoResolved == nil {
+	if !autoResolved {
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
