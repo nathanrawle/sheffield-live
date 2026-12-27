@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
@@ -718,7 +719,7 @@ func loadHistoricalDuplicateRepairEventsTx(ctx context.Context, q queryer) ([]hi
 		}
 		event := historicalDuplicateRepairEvent{record: record}
 		if ok {
-			event.exactKey = buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
+			event.exactKey = eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 		}
 		event.cleanTitle = normalizeHistoricalDuplicateCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, record.Event.VenueSlug))
 		event.titleVariantKey = historicalDuplicateRepairTitleVariantKey(event.cleanTitle)
@@ -1722,7 +1723,7 @@ func historicalDuplicateRepairExactIdentityKeys(event domain.Event) []string {
 	if err != nil || !ok {
 		return nil
 	}
-	return []string{buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)}
+	return []string{eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)}
 }
 
 func historicalDuplicateRepairSourceIdentityKeys(event domain.Event) []string {

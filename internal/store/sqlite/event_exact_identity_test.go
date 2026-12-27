@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 )
 
 type exactIdentityTestRow struct {
@@ -26,23 +27,23 @@ func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
 	utc := time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC)
 	bst := time.Date(2026, time.May, 12, 20, 0, 0, 0, time.FixedZone("BST", 3600))
 
-	keyA := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "  The   Exact   Title  ")
-	keyB := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", bst, "the exact title")
+	keyA := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", utc, "  The   Exact   Title  ")
+	keyB := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", bst, "the exact title")
 	if keyA != keyB {
 		t.Fatalf("keys differ for equivalent inputs: %q vs %q", keyA, keyB)
 	}
 
-	keyVenue := buildExactIdentityKey(exactIdentityKeyVersion, "other-venue", utc, "the exact title")
+	keyVenue := eventidentity.BuildKey(exactIdentityKeyVersion, "other-venue", utc, "the exact title")
 	if keyVenue == keyA {
 		t.Fatalf("key did not change when venue changed: %q", keyVenue)
 	}
 
-	keyStart := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc.Add(time.Hour), "the exact title")
+	keyStart := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", utc.Add(time.Hour), "the exact title")
 	if keyStart == keyA {
 		t.Fatalf("key did not change when start changed: %q", keyStart)
 	}
 
-	keyTitle := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "the different title")
+	keyTitle := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", utc, "the different title")
 	if keyTitle == keyA {
 		t.Fatalf("key did not change when title changed: %q", keyTitle)
 	}
@@ -50,7 +51,7 @@ func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
 	materialA, ok, err := exactIdentityMaterialForEvent(domain.Event{
 		Slug:      "exact-identity-a",
 		Name:      "  THE   EXACT   TITLE  ",
-		VenueSlug: "leadmill",
+		VenueSlug: "  leadmill  ",
 		Start:     utc,
 		Origin:    domain.OriginLive,
 	})
@@ -74,11 +75,9 @@ func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
 	if !ok {
 		t.Fatal("material B not available")
 	}
-	if materialA.cleanTitle != materialB.cleanTitle {
-		t.Fatalf("normalized titles differ: %q vs %q", materialA.cleanTitle, materialB.cleanTitle)
-	}
-	if materialA.material != materialB.material {
-		t.Fatalf("normalized materials differ: %q vs %q", materialA.material, materialB.material)
+	want := exactIdentityMaterial{venueSlug: "leadmill", start: utc, cleanTitle: "the exact title"}
+	if materialA != want || materialB != want {
+		t.Fatalf("normalized material A = %+v, B = %+v, want %+v", materialA, materialB, want)
 	}
 }
 
@@ -164,7 +163,7 @@ func TestExactIdentityLifecycleHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin replace tx: %v", err)
 	}
-	if err := replaceActiveExactIdentityForLiveEventTx(ctx, tx, eventID, updatedEvent, "title repaired", replaceRepairRunID, time.Date(2026, time.May, 12, 9, 7, 0, 0, time.UTC)); err != nil {
+	if err := syncActiveExactIdentityTx(ctx, tx, eventID, updatedEvent, "title repaired", replaceRepairRunID, time.Date(2026, time.May, 12, 9, 7, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("replace exact identity: %v", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -242,7 +241,7 @@ func TestExactIdentityActiveUniqueIndexBlocksDuplicateLiveKeys(t *testing.T) {
 	end := start.Add(2 * time.Hour)
 	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
 	name := "Shared exact title"
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
 	firstEventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-unique-a", name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 	secondEventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-unique-b", name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
@@ -306,7 +305,7 @@ func TestExactIdentityLookupOnlyReturnsLiveEvents(t *testing.T) {
 	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
 	name := "Non-live exact title"
 	eventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-non-live", name, venueID, sourceID, start, end, lastChecked, domain.OriginTest)
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
 	if _, err := st.db.Exec(`
 		INSERT INTO event_exact_identities (
@@ -356,7 +355,7 @@ func TestLiveMatchersIgnoreWithheldTargets(t *testing.T) {
 	slug := "withheld-target-event"
 	name := "Withheld target title"
 	eventID := mustInsertExactIdentityEvent(t, st.db, slug, name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {

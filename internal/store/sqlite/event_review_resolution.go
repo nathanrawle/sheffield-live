@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
@@ -2465,7 +2466,7 @@ func buildImportReviewExactIdentityKey(event domain.Event) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("import review event %q cannot produce exact identity material", event.Slug)
 	}
-	return buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
+	return eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
 }
 
 func (s *Store) DiscardEventReviewCluster(ctx context.Context, input seedstore.EventReviewDiscardInput) error {

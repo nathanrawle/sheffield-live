@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
@@ -601,7 +602,7 @@ func updateEventTitleTx(ctx context.Context, tx interface {
 	if !ok {
 		return fmt.Errorf("event %d not found after title update", eventID)
 	}
-	return replaceActiveExactIdentityForLiveEventTx(ctx, tx, eventID, record.Event, "title repaired", 0, now)
+	return syncActiveExactIdentityTx(ctx, tx, eventID, record.Event, "title repaired", 0, now)
 }
 
 func eventHasAuthoritativeSourceLinkTx(ctx context.Context, q queryer, eventID int64) (bool, error) {
@@ -826,12 +827,12 @@ func titleRepairExactIdentityKey(event domain.Event) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("event %q cannot produce exact identity material", event.Slug)
 	}
-	return buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
+	return eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
 }
 
 func titleRepairProposedExactIdentityKey(record domain.Event, incoming domain.Event) string {
-	cleanTitle := normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(incoming.Name, record.VenueSlug))
-	return buildExactIdentityKey(exactIdentityKeyVersion, strings.TrimSpace(record.VenueSlug), record.Start.UTC(), cleanTitle)
+	cleanTitle := eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(incoming.Name, record.VenueSlug))
+	return eventidentity.BuildKey(exactIdentityKeyVersion, strings.TrimSpace(record.VenueSlug), record.Start.UTC(), cleanTitle)
 }
 
 func loadTitleRepairEvidenceSourceID(ctx context.Context, q queryer, fallback int64, sourceName, sourceURL string) (int64, error) {
