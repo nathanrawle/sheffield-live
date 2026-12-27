@@ -149,11 +149,14 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 	if err != nil || skip.Reason != "" {
 		return candidate, skip, err
 	}
+	if yellowArchNodeHasType(node["@type"], "MusicEvent") {
+		return candidate, ParseSkip{}, nil
+	}
+
 	performers := alderJSONLDText(node["performer"])
 	organizer := alderJSONLDOrganizerText(node["organizer"])
 	musicText := strings.Join([]string{candidate.Summary, candidate.Description, performers, organizer}, "\n")
-	music := yellowArchNodeHasType(node["@type"], "MusicEvent") || alderHasMusicSignal(musicText)
-	if !music || alderHasNonMusicSignal(musicText) {
+	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
 		skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Reason: "non-music event", Filtered: true}
 		return EventCandidate{}, skip, nil
 	}
