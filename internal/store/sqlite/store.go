@@ -637,43 +637,8 @@ func bootstrapIfEmpty(ctx context.Context, tx *sql.Tx) error {
 
 func bootstrapSeedData(ctx context.Context, tx *sql.Tx) error {
 	seed := seedstore.NewSeedStore()
-	venueIDs := make(map[string]int64, len(seed.Venues()))
 	for _, venue := range seed.Venues() {
-		id, err := insertVenue(ctx, tx, venue)
-		if err != nil {
-			return err
-		}
-		venueIDs[venue.Slug] = id
-	}
-
-	type sourceKey struct {
-		name string
-		url  string
-	}
-	sourceIDs := make(map[sourceKey]int64)
-	for _, event := range seed.Events() {
-		key := sourceKey{name: event.SourceName, url: event.SourceURL}
-		if _, ok := sourceIDs[key]; ok {
-			continue
-		}
-		id, err := insertSource(ctx, tx, event.SourceName, event.SourceURL)
-		if err != nil {
-			return err
-		}
-		sourceIDs[key] = id
-	}
-
-	for _, event := range seed.Events() {
-		venueID, ok := venueIDs[event.VenueSlug]
-		if !ok {
-			return fmt.Errorf("bootstrap seed data: missing venue %q for event %q", event.VenueSlug, event.Slug)
-		}
-		key := sourceKey{name: event.SourceName, url: event.SourceURL}
-		sourceID, ok := sourceIDs[key]
-		if !ok {
-			return fmt.Errorf("bootstrap seed data: missing source %q for event %q", event.SourceName, event.Slug)
-		}
-		if err := insertEvent(ctx, tx, event, venueID, sourceID); err != nil {
+		if _, err := insertVenue(ctx, tx, venue); err != nil {
 			return err
 		}
 	}
@@ -708,57 +673,6 @@ func insertVenue(ctx context.Context, tx execer, venue domain.Venue) (int64, err
 		return 0, err
 	}
 	return res.LastInsertId()
-}
-
-func insertSource(ctx context.Context, tx execer, name, url string) (int64, error) {
-	res, err := tx.ExecContext(ctx, `
-		INSERT INTO sources (name, url)
-		VALUES (?, ?)
-	`, name, url)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func insertEvent(ctx context.Context, tx execer, event domain.Event, venueID, sourceID int64) error {
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			official_listing_url,
-			calendar_url,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, event.Slug, venueID, sourceID, event.Name,
-		formatRFC3339UTC(event.Start),
-		nullableRFC3339UTC(event.End),
-		event.Genre, event.Status, event.Description,
-		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
-		event.OfficialListingURL,
-		event.CalendarURL,
-		formatRFC3339UTC(event.LastChecked),
-		string(event.Origin),
-		string(normalizedPublicationState(event.PublicationState)))
-	return err
 }
 
 func validate(ctx context.Context, q queryer) error {

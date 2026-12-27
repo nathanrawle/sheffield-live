@@ -122,9 +122,7 @@ func NewSeedStore() *Store {
 		},
 	}
 
-	events := []domain.Event{}
-
-	return NewStore(venues, events)
+	return NewStore(venues, nil)
 }
 
 func (s *Store) Venues() []domain.Venue {
