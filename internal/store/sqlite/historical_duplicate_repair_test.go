@@ -160,6 +160,17 @@ func TestRepairHistoricalDuplicateEventsDryRunNormalizesWithheldStateAndExcludes
 	}
 }
 
+func TestNormalizeHistoricalDuplicateWithheldStateRejectsMissingEvent(t *testing.T) {
+	st, db, _ := openHistoricalDuplicateRepairFixture(t)
+	defer st.Close()
+	defer db.Close()
+
+	err := st.normalizeHistoricalDuplicateRepairWithheldStateTx(context.Background(), 999999, "missing", 1, 1)
+	if err == nil || err.Error() != "event 999999 not found" {
+		t.Fatalf("expected missing event error, got %v", err)
+	}
+}
+
 func TestRepairHistoricalDuplicateEventsAppliesCanonicalChainNormalizationAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	st, db, sourceID := openHistoricalDuplicateRepairFixture(t)

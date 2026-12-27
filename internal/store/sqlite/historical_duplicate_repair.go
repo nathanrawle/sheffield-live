@@ -477,7 +477,16 @@ func (s *Store) normalizeHistoricalDuplicateRepairWithheldStateTx(ctx context.Co
 		_ = tx.Rollback()
 	}()
 
-	now := time.Now().UTC()
+	if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, eventID, slug, canonicalID, repairRunID, time.Now().UTC()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func writeHistoricalDuplicateWithheldStateTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, eventID int64, slug string, canonicalID, repairRunID int64, now time.Time) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET publication_state = ?,
@@ -499,13 +508,7 @@ func (s *Store) normalizeHistoricalDuplicateRepairWithheldStateTx(ctx context.Co
 	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, eventID, repairRunID, now); err != nil {
 		return err
 	}
-	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return nil
+	return historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now)
 }
 
 type historicalDuplicateRepairCanonicalChainRow struct {
@@ -1353,20 +1356,7 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 				return "", err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE events
-			SET publication_state = ?,
-				withheld_reason = ?,
-				canonical_event_id = ?,
-				withheld_repair_run_id = ?
-			WHERE id = ?
-		`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
-			return "", err
-		}
-		if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
-			return "", err
-		}
-		if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
+		if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, loserID, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
 			return "", err
 		}
 		return "already_withheld", nil
@@ -1393,20 +1383,7 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE events
-		SET publication_state = ?,
-			withheld_reason = ?,
-			canonical_event_id = ?,
-			withheld_repair_run_id = ?
-		WHERE id = ?
-	`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
-		return "", err
-	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
-		return "", err
-	}
-	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
+	if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, loserID, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
 		return "", err
 	}
 	return "auto_withheld", nil
