@@ -242,7 +242,6 @@ func eventDetailImageViews(event domain.Event, sourceImages []seedstore.EventIma
 	views := []EventImageView{}
 	seen := map[string]struct{}{}
 	if image := eventImageView(event); image.URL != "" {
-		image.Loading = "eager"
 		views = append(views, image)
 		seen[image.URL] = struct{}{}
 	}
@@ -292,8 +291,6 @@ func eventDetailImageViews(event domain.Event, sourceImages []seedstore.EventIma
 		views[i].SlideLabel = fmt.Sprintf("Show image %d", i+1)
 		if i == 0 {
 			views[i].Loading = "eager"
-		} else if views[i].Loading == "" {
-			views[i].Loading = "lazy"
 		}
 	}
 	return views
