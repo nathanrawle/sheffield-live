@@ -64,7 +64,7 @@ func (s *Store) SaveGenreRule(ctx context.Context, input genre.RuleInput) error 
 			return fmt.Errorf("genre rule %d not found", rule.ID)
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `
+		res, err := tx.ExecContext(ctx, `
 			INSERT INTO genre_rules (
 				rule_key,
 				name,
@@ -86,8 +86,17 @@ func (s *Store) SaveGenreRule(ctx context.Context, input genre.RuleInput) error 
 				admin_modified = 1,
 				deleted = 0,
 				updated_at = excluded.updated_at
-		`, rule.Key, rule.Name, rule.MatchType, rule.Pattern, boolInt(rule.Enabled), rule.SortOrder, formatRFC3339UTC(now), formatRFC3339UTC(now)); err != nil {
+			WHERE genre_rules.deleted = 1
+		`, rule.Key, rule.Name, rule.MatchType, rule.Pattern, boolInt(rule.Enabled), rule.SortOrder, formatRFC3339UTC(now), formatRFC3339UTC(now))
+		if err != nil {
 			return err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			return fmt.Errorf("genre rule with key %q already exists", rule.Key)
 		}
 	}
 	if err := recomputeAllEventGenresTx(ctx, tx, now); err != nil {
