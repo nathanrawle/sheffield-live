@@ -162,10 +162,7 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 }
 
 func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
-	payloads, found, err := alderDecodeFastbootShoeboxPayloads(raw)
-	if err != nil {
-		return EventCandidate{}, ParseSkip{}, err
-	}
+	payloads, found := alderDecodeFastbootShoeboxPayloads(raw)
 	if !found {
 		return EventCandidate{}, ParseSkip{}, fmt.Errorf("no Alder Fatsoma payload found")
 	}
@@ -207,7 +204,7 @@ func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSki
 			return EventCandidate{}, ParseSkip{}, err
 		}
 
-		description := alderNormalizedDescription(ticketJSONString(attrs["description"]))
+		description := semanticDescriptionText(ticketJSONString(attrs["description"]))
 		announcement := ticketNormalizedText(ticketJSONString(attrs["announcement-message"]))
 		category := alderFatsomaCategoryName(included, event)
 		musicText := strings.Join([]string{title, description, announcement, category}, "\n")
@@ -286,7 +283,7 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		return EventCandidate{}, ParseSkip{}, err
 	}
 
-	description := alderNormalizedDescription(ticketJSONString(event["description"]))
+	description := semanticDescriptionText(ticketJSONString(event["description"]))
 	musicText := strings.Join([]string{title, description, ticketNormalizedText(locationName)}, "\n")
 	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
 		skip.Filtered = true
@@ -305,10 +302,6 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		StartAt:     formatTime(startAt),
 		EndAt:       endAt,
 	}, ParseSkip{}, nil
-}
-
-func alderNormalizedDescription(value string) string {
-	return semanticDescriptionText(value)
 }
 
 func alderVenueEvidence(name, address string) (string, string, bool) {
@@ -373,10 +366,10 @@ func alderHasNonMusicSignal(value string) bool {
 	return alderMusicNegativePattern.MatchString(strings.ToLower(strings.TrimSpace(value)))
 }
 
-func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool, error) {
+func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool) {
 	matches := alderFastbootShoeboxPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
-		return nil, false, nil
+		return nil, false
 	}
 
 	payloads := make([]map[string]any, 0, len(matches))
@@ -403,7 +396,7 @@ func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool, err
 		}
 	}
 
-	return payloads, found, nil
+	return payloads, found
 }
 
 func alderFatsomaEventAndIncluded(payload map[string]any) (map[string]any, map[string]map[string]any) {
