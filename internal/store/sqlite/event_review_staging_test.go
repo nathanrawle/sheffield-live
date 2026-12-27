@@ -3003,10 +3003,6 @@ func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewI
 	sourceID := insertStoreTestSource(t, db)
 	runOne := mustCreateImportRun(t, st, "overlap-one")
 	runTwo := mustCreateImportRun(t, st, "overlap-two")
-	keys := sourceKeys
-	if kind == seedstore.EventReviewIdentityKeyKindExact {
-		keys = exactKeys
-	}
 
 	first, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runOne},
@@ -3055,7 +3051,6 @@ func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewI
 	if clusterEvidenceCount != 2 {
 		t.Fatalf("active cluster evidence count = %d, want 2", clusterEvidenceCount)
 	}
-	_ = keys
 }
 
 type separationBlockKind int
@@ -3211,32 +3206,17 @@ func separationEvidenceEndpoints(t *testing.T, db *sql.DB, stageResult seedstore
 	if err := db.QueryRow(`SELECT evidence_fingerprint FROM event_review_evidence WHERE id = ?`, stageResult.EvidenceID).Scan(&fingerprint); err != nil {
 		t.Fatalf("load evidence fingerprint: %v", err)
 	}
-	firstID := lookupEventReviewClusterEvidenceIDByFingerprint(t, db, fingerprint)
 	secondFingerprint := "separation-second"
 	endpointA := seedstore.EventReviewSeparationEndpoint{
 		Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 		Key:        eventReviewSeparationEndpointKeyEvidence(fingerprint),
-		EvidenceID: int64Ptr(firstID),
+		EvidenceID: int64Ptr(stageResult.EvidenceID),
 	}
 	endpointB := seedstore.EventReviewSeparationEndpoint{
 		Kind: seedstore.EventReviewSeparationEndpointKindEvidence,
 		Key:  eventReviewSeparationEndpointKeyEvidence(secondFingerprint),
 	}
 	return endpointA, endpointB
-}
-
-func lookupEventReviewClusterEvidenceIDByFingerprint(t *testing.T, db *sql.DB, fingerprint string) int64 {
-	t.Helper()
-
-	var evidenceID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM event_review_evidence
-		WHERE evidence_fingerprint = ?
-	`, fingerprint).Scan(&evidenceID); err != nil {
-		t.Fatalf("lookup evidence id %q: %v", fingerprint, err)
-	}
-	return evidenceID
 }
 
 type eventReviewClusterObservationRow struct {
