@@ -1456,6 +1456,32 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	}
 }
 
+func legacyEventPayload(t *testing.T, externalID string, overrides map[string]any) string {
+	t.Helper()
+	payload := map[string]any{
+		"source_authority":      "supporting",
+		"source_name":           "Store test source",
+		"source_url":            "https://example.test/store-test",
+		"candidate_external_id": externalID,
+		"candidate_title":       "Legacy Event",
+		"candidate_venue_slug":  "leadmill",
+		"candidate_start_at":    "2026-05-10T19:00:00Z",
+		"candidate_end_at":      "2026-05-10T22:00:00Z",
+		"candidate_genre":       "Indie",
+		"candidate_status":      "Listed",
+		"candidate_description": "Legacy event",
+		"calendar_url":          "https://example.test/calendar.ics",
+	}
+	for key, value := range overrides {
+		if value == nil {
+			delete(payload, key)
+		} else {
+			payload[key] = value
+		}
+	}
+	return mustJSONPayload(t, payload)
+}
+
 func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)
@@ -1485,6 +1511,7 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "canonical exact match")
+	canonicalPayload := legacyEventPayload(t, "canonical-exact-match", nil)
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
 		SourceID:            sourceID,
@@ -1492,23 +1519,10 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-exact-match-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-exact-match",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
-		StagingKeyVersion: 1,
+		Payload:             canonicalPayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("stage canonical exact evidence: %v", err)
@@ -1520,20 +1534,13 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		t.Fatalf("cluster id = %d, want %d", result.ClusterID, clusterID)
 	}
 	secondarySourceID := insertStoreNamedSource(t, db, "Secondary canonical source", "https://secondary.example.test/listing")
-	secondaryEvidenceID := insertEventReviewEvidenceOK(t, db, secondarySourceID, nil, "canonical-exact-secondary-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Secondary canonical source",
-		"source_url":"https://secondary.example.test/listing",
-		"candidate_external_id":"canonical-exact-match-secondary",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://secondary.example.test/calendar.ics"
-	}`)
+	secondaryEvidenceID := insertEventReviewEvidenceOK(t, db, secondarySourceID, nil, "canonical-exact-secondary-fingerprint",
+		legacyEventPayload(t, "canonical-exact-match-secondary", map[string]any{
+			"source_name":  "Secondary canonical source",
+			"source_url":   "https://secondary.example.test/listing",
+			"calendar_url": "https://secondary.example.test/calendar.ics",
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, secondaryEvidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "secondary canonical exact evidence")
 	beforeObservations := mustCount(t, db, "event_source_attribute_observations")
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID, secondaryEvidenceID})
@@ -1629,23 +1636,10 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-exact-match-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-exact-match",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
-		StagingKeyVersion: 1,
+		Payload:             canonicalPayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("replay canonical exact evidence: %v", err)
@@ -1711,19 +1705,9 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "ambiguous-canonical-exact-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"ambiguous-canonical-exact",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "ambiguous-canonical-exact", map[string]any{
+			"calendar_url": nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("ambiguous-canonical-exact-fingerprint"),
 		StagingKeyVersion: 1,
@@ -1829,19 +1813,12 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 		SourceURL:           "https://authoritative.example.test/listing",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "authoritative-canonical-exact-fingerprint",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Authoritative canonical source",
-			"source_url":"https://authoritative.example.test/listing",
-			"candidate_external_id":"authoritative-canonical-exact",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "authoritative-canonical-exact", map[string]any{
+			"source_authority": "authoritative",
+			"source_name":      "Authoritative canonical source",
+			"source_url":       "https://authoritative.example.test/listing",
+			"calendar_url":     nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("authoritative-canonical-exact-fingerprint"),
 		StagingKeyVersion: 1,
@@ -1849,19 +1826,13 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 	if err != nil {
 		t.Fatalf("stage authoritative canonical exact evidence: %v", err)
 	}
-	supportingEvidenceID := insertEventReviewEvidenceOK(t, db, supportingSourceID, nil, "authoritative-canonical-supporting-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Supporting canonical source",
-		"source_url":"https://supporting.example.test/listing",
-		"candidate_external_id":"authoritative-canonical-supporting",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event"
-	}`)
+	supportingEvidenceID := insertEventReviewEvidenceOK(t, db, supportingSourceID, nil, "authoritative-canonical-supporting-fingerprint",
+		legacyEventPayload(t, "authoritative-canonical-supporting", map[string]any{
+			"source_name":  "Supporting canonical source",
+			"source_url":   "https://supporting.example.test/listing",
+			"calendar_url": nil,
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, supportingEvidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "supporting evidence in authoritative canonical exact cluster")
 
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID, supportingEvidenceID})
@@ -1953,19 +1924,11 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert conflicting evidence canonical identity link: %v", err)
 	}
-	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &otherEventID, "conflicting-evidence-canonical-exact-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"conflicting-evidence-canonical-exact",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event"
-	}`)
+	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &otherEventID, "conflicting-evidence-canonical-exact-fingerprint",
+		legacyEventPayload(t, "conflicting-evidence-canonical-exact", map[string]any{
+			"calendar_url": nil,
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, evidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "conflicting evidence canonical exact")
 
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, clusterID, []int64{evidenceID})
@@ -2021,19 +1984,12 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EventID:             &otherEventID,
 		EvidenceFingerprint: "authoritative-conflicting-evidence-fingerprint",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Authoritative conflict source",
-			"source_url":"https://authoritative-conflict.example.test/listing",
-			"candidate_external_id":"authoritative-conflicting-evidence",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "authoritative-conflicting-evidence", map[string]any{
+			"source_authority": "authoritative",
+			"source_name":      "Authoritative conflict source",
+			"source_url":       "https://authoritative-conflict.example.test/listing",
+			"calendar_url":     nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("authoritative-conflicting-evidence-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2107,20 +2063,10 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-mismatch-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-mismatch",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T23:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Different description",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "canonical-mismatch", map[string]any{
+			"candidate_end_at":      "2026-05-10T23:00:00Z",
+			"candidate_description": "Different description",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("canonical-mismatch-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2168,22 +2114,10 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-inferred-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-inferred",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_start_at_inferred":true,
-			"candidate_start_at_basis":"source fallback 20:00 Europe/London",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "canonical-inferred", map[string]any{
+			"candidate_start_at_inferred": true,
+			"candidate_start_at_basis":    "source fallback 20:00 Europe/London",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("canonical-inferred-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2220,26 +2154,18 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 15, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert unanimous identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "unanimous-duplicate-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"unanimous-duplicate",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "unanimous-duplicate-evidence-1",
+		legacyEventPayload(t, "unanimous-duplicate", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC), nil, "seed evidence")
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "unanimous duplicate")
+	authoritativePayload := legacyEventPayload(t, "unanimous-duplicate", map[string]any{
+		"source_authority": "authoritative",
+	})
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
 		SourceID:            sourceID,
@@ -2247,23 +2173,10 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
-		StagingKeyVersion: 1,
+		Payload:             authoritativePayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("stage unanimous duplicate evidence: %v", err)
@@ -2309,23 +2222,10 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
-		StagingKeyVersion: 1,
+		Payload:             authoritativePayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("replay unanimous duplicate evidence: %v", err)
@@ -2351,20 +2251,9 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 15, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert inferred unanimous identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "inferred-unanimous-duplicate-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"inferred-unanimous-duplicate",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "inferred-unanimous-duplicate-evidence-1",
+		legacyEventPayload(t, "inferred-unanimous-duplicate", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC), nil, "seed evidence")
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -2376,22 +2265,11 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "inferred-unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"inferred-unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_start_at_inferred":true,
-			"candidate_start_at_basis":"source fallback 20:00 Europe/London",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "inferred-unanimous-duplicate", map[string]any{
+			"source_authority":            "authoritative",
+			"candidate_start_at_inferred": true,
+			"candidate_start_at_basis":    "source fallback 20:00 Europe/London",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("inferred-unanimous-duplicate-evidence-2"),
 		StagingKeyVersion: 1,
@@ -2429,20 +2307,9 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 25, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert rollback identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "rollback-auto-resolution-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"rollback-auto-resolution",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "rollback-auto-resolution-evidence-1",
+		legacyEventPayload(t, "rollback-auto-resolution", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 26, 0, 0, time.UTC), nil, "seed evidence")
 	if _, err := db.Exec(`
 		CREATE TRIGGER abort_event_review_auto_resolution
@@ -2471,20 +2338,9 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "rollback-auto-resolution-evidence-2",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Rollback Source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"rollback-auto-resolution",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "rollback-auto-resolution", map[string]any{
+			"source_name": "Rollback Source",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("rollback-auto-resolution-evidence-2"),
 		StagingKeyVersion: 1,
