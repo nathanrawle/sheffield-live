@@ -1566,19 +1566,7 @@ func identityRoleForKeyKind(kind seedstore.EventReviewIdentityKeyKind) seedstore
 
 func loadActiveEventReviewClusterForEvidenceTx(ctx context.Context, q queryer, evidenceID int64) (seedstore.EventReviewCluster, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT `+eventReviewClusterColumns+`
 		FROM event_review_cluster_evidence e
 		JOIN event_review_clusters c ON c.id = e.cluster_id
 		WHERE e.evidence_id = ?
@@ -1597,20 +1585,8 @@ func loadEventReviewClustersByIDsTx(ctx context.Context, q queryer, ids []int64)
 		args = append(args, id)
 	}
 	query := `
-		SELECT
-			id,
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		FROM event_review_clusters
+		SELECT ` + eventReviewClusterColumns + `
+		FROM event_review_clusters c
 		WHERE id IN (` + placeholders(len(ids)) + `)
 		ORDER BY id
 	`
@@ -1673,19 +1649,7 @@ func loadResolvedEventReviewClusterByIdentityIDsTx(ctx context.Context, q querye
 		args = append(args, id)
 	}
 	query := `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT ` + eventReviewClusterColumns + `
 		FROM event_review_cluster_identity_keys i
 		JOIN event_review_clusters c ON c.id = i.cluster_id
 		WHERE i.active = 1
@@ -2457,6 +2421,20 @@ func eventReviewSeparationEndpointKeyEvidence(fingerprint string) string {
 func EventReviewSeparationEndpointKeyIdentity(hash string) string {
 	return "identity:" + strings.TrimSpace(hash)
 }
+
+const eventReviewClusterColumns = `
+	c.id,
+	c.status,
+	c.version,
+	c.staging_key,
+	c.staging_key_version,
+	c.superseded_by_cluster_id,
+	c.previous_cluster_id,
+	c.canonical_event_id,
+	c.conflict_type,
+	c.conflict_reason,
+	c.created_at,
+	c.updated_at`
 
 func scanEventReviewClusterRow(row interface {
 	Scan(dest ...any) error

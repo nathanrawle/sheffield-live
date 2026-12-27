@@ -70,19 +70,7 @@ func loadTerminalEventReviewClusterForEvidenceTx(ctx context.Context, q queryer,
 		return seedstore.EventReviewCluster{}, false, nil
 	}
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT `+eventReviewClusterColumns+`
 		FROM (
 			SELECT cluster_id, linked_at
 			FROM event_review_cluster_evidence
@@ -161,19 +149,7 @@ func loadTerminalEventReviewClusterByIdentityHashesTx(ctx context.Context, q que
 	statusClause := "?, ?, ?"
 	hashClause := placeholders(len(identityKeyHashes))
 	query := fmt.Sprintf(`
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT `+eventReviewClusterColumns+`
 		FROM (
 			SELECT ce.cluster_id, ce.linked_at
 			FROM event_review_cluster_evidence ce

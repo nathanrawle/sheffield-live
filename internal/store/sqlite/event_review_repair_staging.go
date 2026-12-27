@@ -403,20 +403,8 @@ func createRepairEventReviewClusterTx(ctx context.Context, tx execer, input seed
 
 func loadEventReviewClusterByStagingKeyVersionTx(ctx context.Context, q queryer, stagingKey string, stagingKeyVersion int) (seedstore.EventReviewCluster, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			id,
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		FROM event_review_clusters
+		SELECT `+eventReviewClusterColumns+`
+		FROM event_review_clusters c
 		WHERE staging_key = ?
 			AND staging_key_version = ?
 		LIMIT 1
