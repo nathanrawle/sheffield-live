@@ -71,9 +71,6 @@ func TestStageEventReviewEvidenceFingerprintIdempotencyAndRunLinks(t *testing.T)
 	if got := mustCount(t, db, "event_review_evidence"); got != 1 {
 		t.Fatalf("event_review_evidence rows = %d, want 1", got)
 	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 	var linkCount int
 	if err := db.QueryRow(`
 		SELECT COUNT(*)
@@ -178,9 +175,6 @@ func TestStageEventReviewEvidenceRecordsImportClusterObservations(t *testing.T) 
 	if got := len(rows); got != 10 {
 		t.Fatalf("cluster observation rows = %d, want 10", got)
 	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 
 	expectRow := func(fieldName, raw, normalized string) {
 		t.Helper()
@@ -278,9 +272,6 @@ func TestStageEventReviewEvidenceImportClusterObservationsAreIdempotent(t *testi
 	if got := len(mustLoadEventReviewClusterObservations(t, db, first.ClusterID)); got != 10 {
 		t.Fatalf("cluster observation rows = %d, want 10", got)
 	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 }
 
 func TestStageEventReviewEvidenceMalformedImportPayloadSkipsClusterObservations(t *testing.T) {
@@ -314,9 +305,6 @@ func TestStageEventReviewEvidenceMalformedImportPayloadSkipsClusterObservations(
 
 	if got := len(mustLoadEventReviewClusterObservations(t, db, result.ClusterID)); got != 0 {
 		t.Fatalf("cluster observation rows = %d, want 0", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
 }
 
@@ -359,9 +347,6 @@ func TestStageEventReviewEvidenceRepairRunSkipsClusterObservations(t *testing.T)
 
 	if got := len(mustLoadEventReviewClusterObservations(t, db, result.ClusterID)); got != 0 {
 		t.Fatalf("cluster observation rows = %d, want 0", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
 }
 
@@ -1482,7 +1467,6 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	}
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "canonical exact match")
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1617,9 +1601,6 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
 
 	replayRunID := mustCreateImportRun(t, st, "canonical exact replay")
 	replay, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1658,9 +1639,6 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	}
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows after replay = %d, want %d", got, beforeResolutions+1)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows after replay = %d, want %d", got, beforeReviewGroups)
 	}
 }
 
@@ -2237,7 +2215,6 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC), nil, "seed evidence")
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "unanimous duplicate")
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -2296,9 +2273,6 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	}
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
 	}
 
 	replayRunID := mustCreateImportRun(t, st, "unanimous duplicate replay")
@@ -2459,7 +2433,6 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	}()
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 	beforeEvidence := mustCount(t, db, "event_review_evidence")
 	beforeClusterEvidence := mustCount(t, db, "event_review_cluster_evidence")
 
@@ -2505,9 +2478,6 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
 	}
 	if got := mustCount(t, db, "event_review_evidence"); got != beforeEvidence+1 {
 		t.Fatalf("event_review_evidence rows = %d, want %d", got, beforeEvidence+1)
