@@ -482,34 +482,18 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 
 	summary.Status = seedstore.EventReviewResolutionStatus(status)
 	summary.SnapshotRaw = snapshot
-	if supersededByClusterID != nil {
-		summary.SupersededByClusterID = supersededByClusterID
-	}
+	summary.SupersededByClusterID = supersededByClusterID
 
 	var parsed eventReviewResolutionSnapshotParsed
 	if err := json.Unmarshal([]byte(snapshot), &parsed); err != nil {
 		summary.SnapshotParseWarning = err.Error()
 	} else {
-		if parsed.RepairRunID != nil {
-			summary.RepairRunID = parsed.RepairRunID
-		}
-		if parsed.CanonicalEventID != nil {
-			summary.CanonicalEventID = parsed.CanonicalEventID
-		}
+		summary.RepairRunID = parsed.RepairRunID
+		summary.CanonicalEventID = parsed.CanonicalEventID
 		if summary.SupersededByClusterID == nil && parsed.SupersededByClusterID != nil {
 			summary.SupersededByClusterID = parsed.SupersededByClusterID
 		}
-		if parsed.AppliedAutoResolution != nil {
-			summary.AppliedAutoResolution = &seedstore.EventReviewResolutionAppliedAutoResolutionSummary{
-				EventID:       parsed.AppliedAutoResolution.EventID,
-				EventSlug:     parsed.AppliedAutoResolution.EventSlug,
-				Result:        parsed.AppliedAutoResolution.Result,
-				SourceID:      parsed.AppliedAutoResolution.SourceID,
-				SourceName:    parsed.AppliedAutoResolution.SourceName,
-				SourceURL:     parsed.AppliedAutoResolution.SourceURL,
-				EvidenceCount: parsed.AppliedAutoResolution.EvidenceCount,
-			}
-		}
+		summary.AppliedAutoResolution = (*seedstore.EventReviewResolutionAppliedAutoResolutionSummary)(parsed.AppliedAutoResolution)
 		if parsed.AppliedImportListing != nil {
 			appliedImportListing := &seedstore.EventReviewResolutionAppliedImportListingSummary{
 				EventID:    parsed.AppliedImportListing.EventID,
@@ -532,31 +516,8 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 			}
 			summary.AppliedImportListing = appliedImportListing
 		}
-		if parsed.AppliedSupportingSource != nil {
-			summary.AppliedSupportingSource = &seedstore.EventReviewResolutionAppliedSupportingSourceSummary{
-				EventID:        parsed.AppliedSupportingSource.EventID,
-				EventSlug:      parsed.AppliedSupportingSource.EventSlug,
-				Title:          parsed.AppliedSupportingSource.Title,
-				SourceID:       parsed.AppliedSupportingSource.SourceID,
-				SourceName:     parsed.AppliedSupportingSource.SourceName,
-				SourceURL:      parsed.AppliedSupportingSource.SourceURL,
-				EvidenceID:     parsed.AppliedSupportingSource.EvidenceID,
-				TargetBasis:    parsed.AppliedSupportingSource.TargetBasis,
-				PromotedReview: parsed.AppliedSupportingSource.PromotedReview,
-			}
-		}
-		if parsed.AppliedAuthoritativeImport != nil {
-			summary.AppliedAuthoritativeImport = &seedstore.EventReviewResolutionAppliedAuthoritativeImportSummary{
-				EventID:    parsed.AppliedAuthoritativeImport.EventID,
-				EventSlug:  parsed.AppliedAuthoritativeImport.EventSlug,
-				Title:      parsed.AppliedAuthoritativeImport.Title,
-				SourceID:   parsed.AppliedAuthoritativeImport.SourceID,
-				SourceName: parsed.AppliedAuthoritativeImport.SourceName,
-				SourceURL:  parsed.AppliedAuthoritativeImport.SourceURL,
-				EvidenceID: parsed.AppliedAuthoritativeImport.EvidenceID,
-				Result:     parsed.AppliedAuthoritativeImport.Result,
-			}
-		}
+		summary.AppliedSupportingSource = (*seedstore.EventReviewResolutionAppliedSupportingSourceSummary)(parsed.AppliedSupportingSource)
+		summary.AppliedAuthoritativeImport = (*seedstore.EventReviewResolutionAppliedAuthoritativeImportSummary)(parsed.AppliedAuthoritativeImport)
 		summary.AppliedSeparations = make([]seedstore.EventReviewResolutionAppliedSeparationSummary, 0, len(parsed.AppliedSeparations))
 		for _, separation := range parsed.AppliedSeparations {
 			summary.AppliedSeparations = append(summary.AppliedSeparations, seedstore.EventReviewResolutionAppliedSeparationSummary{
@@ -566,46 +527,19 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 				Reason:       strings.TrimSpace(separation.Reason),
 			})
 		}
-		if parsed.AppliedTitleRepair != nil {
-			summary.AppliedTitleRepair = &seedstore.EventReviewResolutionAppliedTitleRepairSummary{
-				EventID:  parsed.AppliedTitleRepair.EventID,
-				OldTitle: parsed.AppliedTitleRepair.OldTitle,
-				NewTitle: parsed.AppliedTitleRepair.NewTitle,
-				OldSlug:  parsed.AppliedTitleRepair.OldSlug,
-				NewSlug:  parsed.AppliedTitleRepair.NewSlug,
-			}
-		}
-		if parsed.AppliedTitleSlugConflict != nil {
-			summary.AppliedTitleSlugConflict = &seedstore.EventReviewResolutionAppliedTitleSlugConflictSummary{
-				Mode:                parsed.AppliedTitleSlugConflict.Mode,
-				OldCanonicalEventID: parsed.AppliedTitleSlugConflict.OldCanonicalEventID,
-				SlugConflictEventID: parsed.AppliedTitleSlugConflict.SlugConflictEventID,
-				SurvivingEventID:    parsed.AppliedTitleSlugConflict.SurvivingEventID,
-				OldTitle:            parsed.AppliedTitleSlugConflict.OldTitle,
-				NewTitle:            parsed.AppliedTitleSlugConflict.NewTitle,
-				OldSlug:             parsed.AppliedTitleSlugConflict.OldSlug,
-				NewSlug:             parsed.AppliedTitleSlugConflict.NewSlug,
-			}
-		}
+		summary.AppliedTitleRepair = (*seedstore.EventReviewResolutionAppliedTitleRepairSummary)(parsed.AppliedTitleRepair)
+		summary.AppliedTitleSlugConflict = (*seedstore.EventReviewResolutionAppliedTitleSlugConflictSummary)(parsed.AppliedTitleSlugConflict)
 		if parsed.AppliedHistoricalKeepSeparate != nil {
 			summary.AppliedHistoricalKeepSeparate = &seedstore.EventReviewResolutionAppliedHistoricalKeepSeparateSummary{
 				KeptEvents: make([]seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary, 0, len(parsed.AppliedHistoricalKeepSeparate.KeptEvents)),
 			}
 			for _, event := range parsed.AppliedHistoricalKeepSeparate.KeptEvents {
-				summary.AppliedHistoricalKeepSeparate.KeptEvents = append(summary.AppliedHistoricalKeepSeparate.KeptEvents, seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary{
-					EventID:   event.EventID,
-					EventSlug: event.EventSlug,
-				})
+				summary.AppliedHistoricalKeepSeparate.KeptEvents = append(summary.AppliedHistoricalKeepSeparate.KeptEvents, seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary(event))
 			}
 		}
 		summary.AppliedLiveActions = make([]seedstore.EventReviewResolutionAppliedLiveActionSummary, 0, len(parsed.AppliedLiveActions))
 		for _, action := range parsed.AppliedLiveActions {
-			summary.AppliedLiveActions = append(summary.AppliedLiveActions, seedstore.EventReviewResolutionAppliedLiveActionSummary{
-				EventID:   action.EventID,
-				EventSlug: action.EventSlug,
-				Action:    action.Action,
-				Reason:    action.Reason,
-			})
+			summary.AppliedLiveActions = append(summary.AppliedLiveActions, seedstore.EventReviewResolutionAppliedLiveActionSummary(action))
 		}
 	}
 
