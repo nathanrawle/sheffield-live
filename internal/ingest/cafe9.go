@@ -116,13 +116,15 @@ func parseCafeNo9Listing(baseURL *url.URL, rawURL, rawTitle, rawBody []byte, all
 			continue
 		case strings.EqualFold(line, "Event info"):
 			continue
+		case strings.HasPrefix(line, "C "):
+			category = cafe9CategoryFromLine(line)
 		case cafe9IsVenueLine(line):
 			venue = cafe9VenueFromLine(line)
-		case cafe9IsDateLine(line):
+		case (dateText == "" || strings.HasPrefix(line, "P ")) && cafe9IsDateLine(line):
 			dateText = cafe9TrimPrefixRune(line)
 		case strings.Contains(strings.ToLower(line), "start time:"):
 			startText = cafe9StartTimeFromLine(line)
-		case cafe9IsCategoryLine(line):
+		case category == "" && cafe9IsCategoryLine(line):
 			category = cafe9CategoryFromLine(line)
 		case cafe9IsIgnorableDescriptionLine(line):
 			continue
@@ -231,7 +233,7 @@ func cafe9StartTimeFromLine(line string) string {
 
 func cafe9IsCategoryLine(line string) bool {
 	line = strings.ToLower(cafe9TrimPrefixRune(line))
-	return strings.HasPrefix(line, "music") || line == "literature" || line == "other" || line == "comedy"
+	return cafe9IsMusicCategory(line) || line == "literature" || line == "other" || line == "comedy"
 }
 
 func cafe9CategoryFromLine(line string) string {
