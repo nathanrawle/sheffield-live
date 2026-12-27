@@ -539,17 +539,6 @@ func calendarErrorNote(calendar CalendarReport) string {
 	return fmt.Sprintf("%s: %s", label, calendar.Errors[0])
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func appendUniqueStrings(dst []string, values ...string) []string {
-	return appendUniqueStringsWithLimit(dst, 0, values...)
-}
-
 func appendUniqueStringsWithLimit(dst []string, limit int, values ...string) []string {
 	seen := make(map[string]struct{}, len(dst))
 	for _, item := range dst {
