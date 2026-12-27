@@ -100,6 +100,24 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 			wantLocations: []string{"Firth Hall", "Firth Hall"},
 			wantStarts:    []string{"2026-08-07T17:00:00Z", "2026-08-08T17:00:00Z"},
 		},
+		{
+			name:           "explicit years across new year",
+			pageURL:        "https://performancevenues.group.shef.ac.uk/event/new-year/",
+			title:          "New Year Concert",
+			dates:          "Thursday 31st December, 2026 & Friday 1st January, 2027",
+			venue:          "Firth Hall",
+			times:          "6pm",
+			cost:           "Free",
+			description:    "Live music.",
+			ticketURL:      "https://performancevenues.gigantic.com/new-year",
+			wantCandidates: 2,
+			wantUIDs: []string{
+				"https://performancevenues.gigantic.com/new-year|2026-12-31",
+				"https://performancevenues.gigantic.com/new-year|2027-01-01",
+			},
+			wantLocations: []string{"Firth Hall", "Firth Hall"},
+			wantStarts:    []string{"2026-12-31T18:00:00Z", "2027-01-01T18:00:00Z"},
+		},
 	}
 
 	for _, tc := range tests {
