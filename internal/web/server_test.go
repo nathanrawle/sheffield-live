@@ -5826,6 +5826,32 @@ func TestPublicEventTitleCleansSourcePresentationLeaks(t *testing.T) {
 	}
 }
 
+func TestPublicEventTitleTrimsLiveAtVenueFromUnicodeNames(t *testing.T) {
+	venueNames := map[string]string{"example-hall": "The Example Hall"}
+
+	tests := []struct {
+		name      string
+		eventName string
+		want      string
+	}{
+		{"lowercase is shorter", "İpek live at The Example Hall", "İpek"},
+		{"lowercase is longer", "Ⱥda live at The Example Hall", "Ⱥda"},
+		{"lowercase is same length", "Björk live at The Example Hall", "Björk"},
+		{"mixed case marker and venue", "İpek Live At the example hall", "İpek"},
+		{"dotted capital in marker", "İpek LİVE AT The Example Hall", "İpek"},
+		{"unmatched venue", "İpek live at Another Hall", "İpek live at Another Hall"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			event := domain.Event{Name: tc.eventName, VenueSlug: "example-hall"}
+			if got := publicEventTitle(event, venueNames); got != tc.want {
+				t.Fatalf("publicEventTitle() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublicEventMetadataOmitsEmptyAndListedStatus(t *testing.T) {
 	venueNames := map[string]string{"sidney-and-matilda": "Sidney & Matilda"}
 
