@@ -54,10 +54,7 @@ type adminAuthenticator struct {
 }
 
 type adminSessionSnapshot struct {
-	TokenHash string
 	CSRFToken string
-	CreatedAt time.Time
-	LastSeen  time.Time
 }
 
 type adminSession struct {
@@ -231,10 +228,7 @@ func (s *adminSessionStore) get(token string, now time.Time, idleTimeout, absolu
 	session.LastSeen = now
 	s.sessions[tokenHash] = session
 	return adminSessionSnapshot{
-		TokenHash: tokenHash,
 		CSRFToken: session.CSRFToken,
-		CreatedAt: session.CreatedAt,
-		LastSeen:  session.LastSeen,
 	}, true
 }
 
