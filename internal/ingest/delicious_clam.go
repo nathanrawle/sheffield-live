@@ -358,22 +358,8 @@ func deliciousClamDateText(line string) (string, bool) {
 	if match := deliciousClamLongDatePattern.FindStringSubmatch(line); len(match) == 4 {
 		return strings.Join([]string{match[1], match[2], match[3]}, " "), true
 	}
-	if match := deliciousClamSlashDatePattern.FindStringSubmatch(line); len(match) == 4 {
-		day := strings.TrimLeft(match[1], "0")
-		if day == "" {
-			day = "0"
-		}
-		month := strings.TrimLeft(match[2], "0")
-		if month == "" {
-			month = "0"
-		}
-		year := match[3]
-		if len(year) == 2 {
-			year = "20" + year
-		}
-		return strings.Join([]string{day, month, year}, "/"), true
-	}
-	return "", false
+	match := deliciousClamSlashDatePattern.FindString(line)
+	return match, match != ""
 }
 
 func deliciousClamListingDateIsCurrentOrFuture(anchor, prefix []byte, attrs map[string]string, now time.Time) bool {
@@ -451,13 +437,6 @@ func deliciousClamParseDateTime(dateText, timeText string) (time.Time, error) {
 }
 
 func deliciousClamParseDate(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	value = strings.TrimSuffix(value, ".")
-	if strings.HasPrefix(strings.ToLower(value), "on ") {
-		value = strings.TrimSpace(value[3:])
-	}
-	value = strings.TrimSpace(value)
-
 	loc := deliciousClamLondonLocation()
 
 	if match := deliciousClamSlashDatePattern.FindStringSubmatch(value); len(match) == 4 {
@@ -479,13 +458,8 @@ func deliciousClamParseDate(value string) (time.Time, error) {
 		return time.Date(year, time.Month(month), day, 0, 0, 0, 0, loc), nil
 	}
 
-	normalized := value
-	if match := deliciousClamLongDatePattern.FindStringSubmatch(value); len(match) == 4 {
-		normalized = strings.Join([]string{match[1], match[2], match[3]}, " ")
-	}
-	normalized = strings.TrimSpace(normalized)
 	for _, layout := range []string{"2 January 2006", "2 Jan 2006"} {
-		parsed, err := time.ParseInLocation(layout, normalized, loc)
+		parsed, err := time.ParseInLocation(layout, value, loc)
 		if err == nil {
 			return parsed, nil
 		}
