@@ -195,3 +195,32 @@ func TestParseYellowArchDetailPageFailsClosedOnMissingOrAmbiguousBoundary(t *tes
 		})
 	}
 }
+
+func TestYellowArchAndNetworkSheffieldKeepEventsWithEncodedQuotes(t *testing.T) {
+	raw := []byte(`<script type="application/ld+json">[
+		{"@type":"Event","name":"Fish &quot;Chips&quot;","location":"Network",
+		 "startDate":"2026-05-10T18:30","endDate":"2026-05-10T20:00"},
+		{"@type":"Event","name":"Second act","location":"Network",
+		 "startDate":"2026-05-10T20:30","endDate":"2026-05-10T22:00"}
+	]</script>`)
+	for name, result := range map[string]ParseResult{
+		"Yellow Arch":       ParseYellowArchPage(raw),
+		"Network Sheffield": ParseNetworkSheffieldDetailPage("https://www.networksheffield.co.uk/event/show/", raw),
+	} {
+		if len(result.Errors) != 0 || len(result.Candidates) != 2 {
+			t.Errorf("%s: got %d candidates, errors %v, skips %v", name, len(result.Candidates), result.Errors, result.Skips)
+			continue
+		}
+		if result.Candidates[0].Summary != `Fish "Chips"` || result.Candidates[1].Summary != "Second act" {
+			t.Errorf("%s: unexpected titles %q and %q", name, result.Candidates[0].Summary, result.Candidates[1].Summary)
+		}
+	}
+}
+
+func TestParseYellowArchJSONLDScriptEscapedMarkup(t *testing.T) {
+	raw := []byte(`{&quot;@type&quot;:&quot;Event&quot;,&quot;name&quot;:&quot;Show&quot;}`)
+	nodes, found, err := parseYellowArchJSONLDScript(raw)
+	if err != nil || !found || len(nodes) != 1 || nodes[0]["name"] != "Show" {
+		t.Fatalf("escaped script: nodes %v, found %v, error %v", nodes, found, err)
+	}
+}
