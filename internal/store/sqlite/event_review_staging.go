@@ -2066,11 +2066,6 @@ func backfillOpenEventReviewClusterConflictMetadataTx(ctx context.Context, tx in
 	execer
 	queryer
 }, clusterID int64, version int, conflictType, conflictReason string, now time.Time) error {
-	conflictType = strings.TrimSpace(conflictType)
-	conflictReason = strings.TrimSpace(conflictReason)
-	if conflictType == "" && conflictReason == "" {
-		return nil
-	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
 		SET conflict_type = CASE
