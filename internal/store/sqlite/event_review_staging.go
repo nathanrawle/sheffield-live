@@ -1163,11 +1163,8 @@ func loadTerminalEventReviewClusterForStageInputTx(ctx context.Context, q querye
 	return seedstore.EventReviewCluster{}, false, nil
 }
 
-func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, runRef seedstore.EventReviewRunRef, terminalCluster seedstore.EventReviewCluster, input seedstore.StageEventReviewEvidenceInput, now time.Time) (seedstore.StageEventReviewEvidenceResult, error) {
-	result := seedstore.StageEventReviewEvidenceResult{
+func terminalClusterResult(terminalCluster seedstore.EventReviewCluster) seedstore.StageEventReviewEvidenceResult {
+	return seedstore.StageEventReviewEvidenceResult{
 		ClusterID:         terminalCluster.ID,
 		ClusterStatus:     terminalCluster.Status,
 		Version:           terminalCluster.Version,
@@ -1177,6 +1174,13 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 		ConflictType:      terminalCluster.ConflictType,
 		ConflictReason:    terminalCluster.ConflictReason,
 	}
+}
+
+func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, runRef seedstore.EventReviewRunRef, terminalCluster seedstore.EventReviewCluster, input seedstore.StageEventReviewEvidenceInput, now time.Time) (seedstore.StageEventReviewEvidenceResult, error) {
+	result := terminalClusterResult(terminalCluster)
 
 	existingEvidence, existingFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, input.EvidenceFingerprint)
 	if err != nil {
@@ -1251,17 +1255,44 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 		return result, nil
 	}
 
-	previousClusterID := terminalCluster.ID
-	successorStagingKey := terminalSuccessorStagingKey(terminalCluster.ID, &previousClusterID, terminalEvidenceIdentityHashesForInput(input), terminalCluster.ConflictType, terminalCluster.ConflictReason)
-	successorCluster, successorCreated, err := loadOrCreateTerminalSuccessorClusterTx(ctx, tx, successorStagingKey, terminalCluster, now)
-	if err != nil {
-		return result, err
-	}
 	originalFingerprint := input.EvidenceFingerprint
 	if existingFound {
 		originalFingerprint = existingEvidence.EvidenceFingerprint
 	}
 	stageInput.EvidenceFingerprint = eventReviewEvidenceRevisionFingerprint(originalFingerprint, input)
+
+	successorHashes := terminalEvidenceIdentityHashesForInput(input)
+	var successorCluster seedstore.EventReviewCluster
+	var successorCreated bool
+	for {
+		key := terminalSuccessorStagingKey(terminalCluster.ID, &terminalCluster.ID, successorHashes, terminalCluster.ConflictType, terminalCluster.ConflictReason)
+		successorCluster, successorCreated, err = loadOrCreateTerminalSuccessorClusterTx(ctx, tx, key, terminalCluster, now)
+		if err != nil {
+			return result, err
+		}
+		if successorCluster.Status == seedstore.EventReviewClusterStatusOpen {
+			break
+		}
+		if runRef.Kind != seedstore.EventReviewRunKindRepair {
+			return result, fmt.Errorf("event review terminal successor cluster %q is not open", key)
+		}
+
+		// A successor key identifies the conflict, so verify the revision before reusing it.
+		materials, err := loadEventReviewClusterEvidenceMaterialsTx(ctx, tx, successorCluster.ID)
+		if err != nil {
+			return result, err
+		}
+		for _, material := range materials {
+			if material.EvidenceFingerprint == stageInput.EvidenceFingerprint && eventReviewEvidenceMaterialMatchesInput(material, stageInput) {
+				result = terminalClusterResult(successorCluster)
+				result.EvidenceID = material.EvidenceID
+				result.Reused = true
+				err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, successorCluster.ID, material.EvidenceID, eventReviewEvidenceProvenanceReasonExact, now)
+				return result, err
+			}
+		}
+		terminalCluster = successorCluster
+	}
 	evidenceID, evidenceCreated, err := upsertEventReviewEvidenceTx(ctx, tx, stageInput, now)
 	if err != nil {
 		return result, err
