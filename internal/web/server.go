@@ -1901,14 +1901,14 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 	if !s.requireAdminCSRF(w, r) {
 		return
 	}
+	expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
+	if err != nil || expectedVersion <= 0 {
+		http.Error(w, "expected version is required", http.StatusBadRequest)
+		return
+	}
 	action := strings.TrimSpace(r.FormValue("action"))
 	switch action {
 	case "discard":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		reason := strings.TrimSpace(r.FormValue("discard_reason"))
 		if reason == "" {
 			http.Error(w, "discard reason is required", http.StatusBadRequest)
@@ -1927,11 +1927,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_discarded=1", http.StatusSeeOther)
 	case "save_source_identity_choices":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 		if err != nil {
 			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
@@ -1982,11 +1977,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, fmt.Sprintf("/admin/event-review/%d?source_identity_choices_saved=1", clusterID), http.StatusSeeOther)
 	case "supersede":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		supersededByClusterID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("superseded_by_cluster_id")), 10, 64)
 		if err != nil || supersededByClusterID <= 0 {
 			http.Error(w, "superseded by cluster ID is required", http.StatusBadRequest)
@@ -2005,11 +1995,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_superseded=1", http.StatusSeeOther)
 	case "resolve_live_actions":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 		if err != nil {
 			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
@@ -2034,11 +2019,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_historical_duplicate_keep_separate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		keptEventIDs, err := parseEventReviewKeepSeparateEventIDs(r.Form["kept_event_id"])
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -2071,11 +2051,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_historical_duplicate_actions":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		canonicalEventID := int64(0)
 		if canonicalText := strings.TrimSpace(r.FormValue("canonical_event_id")); canonicalText != "" {
 			canonicalEventID, err = strconv.ParseInt(canonicalText, 10, 64)
@@ -2117,11 +2092,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_new_listing":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 		if err != nil {
 			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
@@ -2146,11 +2116,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_selected_candidate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 		if err != nil {
 			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
@@ -2175,11 +2140,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_supporting_source":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2225,11 +2185,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_near_title_separate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2269,11 +2224,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_authoritative":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2331,11 +2281,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_title_repair":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 		if err != nil {
 			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
@@ -2360,11 +2305,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_title_slug_conflict":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		originalCanonicalEventID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("original_canonical_event_id")), 10, 64)
 		if err != nil || originalCanonicalEventID <= 0 {
 			http.Error(w, "original canonical event id is required", http.StatusBadRequest)
