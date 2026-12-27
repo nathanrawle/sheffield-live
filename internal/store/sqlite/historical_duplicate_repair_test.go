@@ -15,6 +15,24 @@ import (
 	seedstore "sheffield-live/internal/store"
 )
 
+func TestHistoricalDuplicateRepairBestClusterEvidenceTier(t *testing.T) {
+	cluster := historicalDuplicateCluster{events: []historicalDuplicateRepairEvent{
+		{record: eventRecord{ID: 1}, exactKey: "band", headlinerKey: "band"},
+		{record: eventRecord{ID: 2}, exactKey: "band plus guests", headlinerKey: "band"},
+		{record: eventRecord{ID: 3}, exactKey: "band", headlinerKey: "band"},
+	}}
+
+	candidates := historicalDuplicateRepairCandidates(cluster, -1, time.Hour)
+	for i, want := range []string{"exact_identity", "headliner_near", "exact_identity"} {
+		if got := candidates[i].EvidenceTier; got != want {
+			t.Errorf("candidate %d tier = %q, want %q", i, got, want)
+		}
+		if got := historicalDuplicateRepairEvidenceTierForEvent(cluster, i, -1, time.Hour); got != want {
+			t.Errorf("event %d snapshot tier = %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestRepairHistoricalDuplicateEventsDryRunDoesNotMutate(t *testing.T) {
 	ctx := context.Background()
 	st, db, sourceID := openHistoricalDuplicateRepairFixture(t)
