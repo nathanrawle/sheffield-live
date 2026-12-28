@@ -1564,102 +1564,21 @@ func loadEventRecordBySourceLinkTx(ctx context.Context, q queryer, sourceID int6
 }
 
 func loadEventRecordBySlugTx(ctx context.Context, q queryer, slug string) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ?
 		LIMIT 1
 	`, slug)
 }
 
 func loadEventRecordBySlugAndSourceTx(ctx context.Context, q queryer, slug string, sourceID int64) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ? AND e.source_id = ?
 		LIMIT 1
 	`, slug, sourceID)
 }
 
 func loadLiveEventRecordBySlugTx(ctx context.Context, q queryer, slug string) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ? AND e.origin = ?
 		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
 		LIMIT 1
@@ -1702,34 +1621,7 @@ func loadLiveEventRecordBySlugAndSourceTx(ctx context.Context, q queryer, slug s
 }
 
 func loadLiveEventRecordsByFingerprintTx(ctx context.Context, q queryer, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.name = ?
 		  AND v.slug = ?
 		  AND e.start_at = ?
@@ -1739,7 +1631,17 @@ func loadLiveEventRecordsByFingerprintTx(ctx context.Context, q queryer, name, v
 }
 
 func loadLiveEventRecordsByFingerprintAndSourceTx(ctx context.Context, q queryer, sourceID int64, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
+		WHERE e.source_id = ?
+		  AND e.name = ?
+		  AND v.slug = ?
+		  AND e.start_at = ?
+		  AND e.origin = ?
+		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
+	`, sourceID, strings.TrimSpace(name), strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
+}
+
+const eventRecordSelect = `
 		SELECT
 			e.id,
 			e.slug,
@@ -1763,18 +1665,12 @@ func loadLiveEventRecordsByFingerprintAndSourceTx(ctx context.Context, q queryer
 			COALESCE(e.calendar_url, ''),
 			e.last_checked_at,
 			e.origin,
-			e.publication_state
+			e.publication_state`
+
+const eventRecordSelectWithJoins = eventRecordSelect + `
 		FROM events e
 		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
-		WHERE e.source_id = ?
-		  AND e.name = ?
-		  AND v.slug = ?
-		  AND e.start_at = ?
-		  AND e.origin = ?
-		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-	`, sourceID, strings.TrimSpace(name), strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
-}
+		JOIN sources s ON s.id = e.source_id`
 
 func loadEventRecords(ctx context.Context, q queryer, query string, args ...any) ([]eventRecord, error) {
 	rows, err := q.QueryContext(ctx, query, args...)

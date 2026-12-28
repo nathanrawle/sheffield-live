@@ -660,34 +660,7 @@ func historicalDuplicateRepairReviewedEventHasUniqueAuthoritativeSourceLinkTx(ct
 }
 
 func loadHistoricalDuplicateRepairEventsTx(ctx context.Context, q queryer) ([]historicalDuplicateRepairEvent, error) {
-	records, err := loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	records, err := loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.origin = ?
 			AND TRIM(COALESCE(e.publication_state, '')) <> ?
 		ORDER BY v.slug, e.start_at, e.id
