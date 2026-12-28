@@ -1832,14 +1832,10 @@ func emptyEventReviewClusterReport() eventReviewClusterReport {
 }
 
 func disabledEventReviewClusterReport() eventReviewClusterReport {
-	return eventReviewClusterReport{
-		Enabled:                         false,
-		Applied:                         false,
-		EventReviewClusters:             []eventReviewClusterReportItem{},
-		AutoPromoted:                    []eventReviewClusterAutoPromotedReport{},
-		EventReviewClustersAutoResolved: []eventReviewClusterAutoResolvedReport{},
-		Errors:                          []string{},
-	}
+	report := emptyEventReviewClusterReport()
+	report.Enabled = false
+	report.Applied = false
+	return report
 }
 
 func skippedEventReviewClusterReport(reason string) eventReviewClusterReport {
