@@ -199,6 +199,35 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 	assertEventDescription(t, st, cleanSlug, "Existing clean description.")
 }
 
+func TestRepairAuthoritativeEventDescriptionCanceledBeforeWrite(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "sheffield-live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	slug := mustPromoteCafeNo9Event(t, st, "cancel-repair", "Cancel Repair", "2026-05-10T18:30:00Z", "")
+	incoming, ok := st.EventBySlug(slug)
+	if !ok {
+		t.Fatalf("missing event %q", slug)
+	}
+	incoming.Description = "Replacement description."
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, err = st.repairAuthoritativeEventDescription(ctx, incoming, "cancel-repair", true, func() (int64, error) {
+		if got := st.db.Stats().InUse; got != 0 {
+			t.Fatalf("connections in use before repair run = %d, want 0", got)
+		}
+		cancel()
+		return 1, nil
+	})
+	if err != context.Canceled {
+		t.Fatalf("repair error = %v, want context.Canceled", err)
+	}
+	assertEventDescription(t, st, slug, "")
+}
+
 func TestRepairEventDescriptionsFromReportDryRunDoesNotMutate(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
