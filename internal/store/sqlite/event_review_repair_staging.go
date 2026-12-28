@@ -49,20 +49,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		effectiveClusterID := cluster.ID
 		effectiveClusterStatus := cluster.Status
 		effectiveClusterVersion := cluster.Version
-		for _, evidenceInput := range normalizedInput.Evidence {
-			stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-			if err != nil {
-				return result, err
-			}
-			if stageInput.SourceID <= 0 {
-				return result, errors.New("source ID is required")
-			}
-			if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-				return result, errors.New("evidence fingerprint is required")
-			}
-			if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-				return result, errors.New("event ID must be positive")
-			}
+		for _, stageInput := range normalizedInput.Evidence {
 			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, cluster, legacyInput, now)
 			if err != nil {
@@ -98,21 +85,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	terminalClusterStatus := seedstore.EventReviewClusterStatusOpen
 	terminalClusterVersion := 0
 	allTerminalEvidence := len(normalizedInput.Evidence) > 0
-	for _, evidenceInput := range normalizedInput.Evidence {
-		stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-		if err != nil {
-			return result, err
-		}
-		if stageInput.SourceID <= 0 {
-			return result, errors.New("source ID is required")
-		}
-		if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-			return result, errors.New("evidence fingerprint is required")
-		}
-		if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-			return result, errors.New("event ID must be positive")
-		}
-
+	for _, stageInput := range normalizedInput.Evidence {
 		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		existingEvidence, existingFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, legacyInput.EvidenceFingerprint)
 		if err != nil {
@@ -180,21 +153,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	evidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
 	seenEvidenceIDs := make(map[int64]struct{}, len(normalizedInput.Evidence))
 	seenIdentityKeyIDs := make(map[int64]struct{})
-	for _, evidenceInput := range normalizedInput.Evidence {
-		stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-		if err != nil {
-			return result, err
-		}
-		if stageInput.SourceID <= 0 {
-			return result, errors.New("source ID is required")
-		}
-		if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-			return result, errors.New("evidence fingerprint is required")
-		}
-		if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-			return result, errors.New("event ID must be positive")
-		}
-
+	for _, stageInput := range normalizedInput.Evidence {
 		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		if _, ok := terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint]; ok {
 			continue
@@ -307,12 +266,22 @@ func normalizeStageRepairEventReviewClusterInput(input seedstore.StageRepairEven
 		return seedstore.StageRepairEventReviewClusterInput{}, errors.New("canonical event ID must be positive")
 	}
 	for i := range input.Evidence {
-		input.Evidence[i].SourceName = strings.TrimSpace(input.Evidence[i].SourceName)
-		input.Evidence[i].SourceURL = strings.TrimSpace(input.Evidence[i].SourceURL)
-		input.Evidence[i].EvidenceFingerprint = strings.TrimSpace(input.Evidence[i].EvidenceFingerprint)
-		input.Evidence[i].WeakEvidenceReason = strings.TrimSpace(input.Evidence[i].WeakEvidenceReason)
-		input.Evidence[i].SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].SourceIdentityKeys)
-		input.Evidence[i].ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].ExactIdentityKeys)
+		item := &input.Evidence[i]
+		item.SourceName = strings.TrimSpace(item.SourceName)
+		item.SourceURL = strings.TrimSpace(item.SourceURL)
+		item.EvidenceFingerprint = strings.TrimSpace(item.EvidenceFingerprint)
+		item.WeakEvidenceReason = strings.TrimSpace(item.WeakEvidenceReason)
+		item.SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(item.SourceIdentityKeys)
+		item.ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(item.ExactIdentityKeys)
+		if item.SourceID <= 0 {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("source ID is required")
+		}
+		if item.EvidenceFingerprint == "" {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("evidence fingerprint is required")
+		}
+		if item.EventID != nil && *item.EventID <= 0 {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("event ID must be positive")
+		}
 	}
 	for i := range input.CanonicalChoices {
 		input.CanonicalChoices[i].FieldName = strings.TrimSpace(input.CanonicalChoices[i].FieldName)
@@ -325,16 +294,6 @@ func normalizeStageRepairEventReviewClusterInput(input seedstore.StageRepairEven
 	for i := range input.LiveActions {
 		input.LiveActions[i].Reason = strings.TrimSpace(input.LiveActions[i].Reason)
 	}
-	return input, nil
-}
-
-func normalizeStageRepairEventReviewEvidenceInput(input seedstore.StageRepairEventReviewEvidenceInput) (seedstore.StageRepairEventReviewEvidenceInput, error) {
-	input.SourceName = strings.TrimSpace(input.SourceName)
-	input.SourceURL = strings.TrimSpace(input.SourceURL)
-	input.EvidenceFingerprint = strings.TrimSpace(input.EvidenceFingerprint)
-	input.WeakEvidenceReason = strings.TrimSpace(input.WeakEvidenceReason)
-	input.SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.SourceIdentityKeys)
-	input.ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.ExactIdentityKeys)
 	return input, nil
 }
 
