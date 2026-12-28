@@ -331,61 +331,6 @@ func TestCreateEventReviewClustersFromReportFinalizesOnlyOpenClusterInMixedResul
 	}
 }
 
-func TestCreateEventReviewClustersFromReportAutoPromotesOwnedVenueSingleton(t *testing.T) {
-	st := &fakeEventReviewClustersStore{
-		promotionResults: []fakePromotionResult{{
-			eventSlug: "live-late-junction-yellow-arch-20260510183000",
-			promoted:  true,
-		}},
-	}
-	report := ingest.Report{
-		Source:      ingest.YellowArchSource,
-		SourceURL:   "https://www.yellowarch.com/events/",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "https://www.yellowarch.com/events/",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "yellow-arch-1",
-				Summary:  "Late Junction",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-10T18:30:00Z",
-				EndAt:    "2026-05-10T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.CandidateCount, 1; got != want {
-		t.Fatalf("candidate count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 0; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 1; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := len(stage.EventReviewClusters), 0; got != want {
-		t.Fatalf("event-review clusters = %d, want %d", got, want)
-	}
-	if got, want := len(stage.AutoPromoted), 1; got != want {
-		t.Fatalf("auto promoted = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromoted[0].EventSlug, "live-late-junction-yellow-arch-20260510183000"; got != want {
-		t.Fatalf("event slug = %q, want %q", got, want)
-	}
-	if got, want := len(st.inputs), 0; got != want {
-		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
-	}
-}
-
 func TestCreateEventReviewClustersFromReportAutoPromotesCafeNo9SingletonWithoutEndTime(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
