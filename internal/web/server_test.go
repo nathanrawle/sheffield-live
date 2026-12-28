@@ -4996,17 +4996,8 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 		fixtureLocalTime(2026, time.May, 8, 22, 30),
 		"Primary description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "secondary-source-event").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Songkick mirror", "https://example.test/songkick/matinee-noise"); err != nil {
-		t.Fatalf("insert secondary source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Songkick mirror", "https://example.test/songkick/matinee-noise").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "secondary-source-event")
+	sourceID := mustInsertAdminSource(t, db, "Songkick mirror", "https://example.test/songkick/matinee-noise")
 	for _, row := range []struct {
 		infoType string
 		value    string
@@ -6419,10 +6410,7 @@ func TestSQLiteEventDetailRendersSourceImageCarousel(t *testing.T) {
 	`, "/media/events/canonical.jpg", "https://images.example.test/canonical.jpg", "Canonical poster", 1600, 900, 25, 75, "carousel-source-images"); err != nil {
 		t.Fatalf("update canonical image: %v", err)
 	}
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "carousel-source-images").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "carousel-source-images")
 	duplicateSourceID := mustInsertAdminSource(t, db, "Mirror duplicate", "https://example.test/mirror-duplicate")
 	uniqueSourceID := mustInsertAdminSource(t, db, "Mirror unique", "https://example.test/mirror-unique")
 	now := "2026-04-21T10:00:00Z"
@@ -6525,10 +6513,7 @@ func TestSQLiteEventDetailUsesSingleSupportingImageWithoutCarousel(t *testing.T)
 		fixtureLocalTime(2026, time.May, 10, 22, 30),
 		"Supporting image description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "supporting-only-image").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "supporting-only-image")
 	sourceID := mustInsertAdminSource(t, db, "Mirror", "https://example.test/mirror-single")
 	now := "2026-04-21T10:00:00Z"
 	if _, err := db.Exec(`
@@ -6589,10 +6574,7 @@ func TestSQLiteEventDetailRendersSourceOnlyCarouselWithEagerFirstSlide(t *testin
 		fixtureLocalTime(2026, time.May, 11, 22, 30),
 		"Source-only carousel description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "source-only-carousel").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "source-only-carousel")
 	alphaSourceID := mustInsertAdminSource(t, db, "Alpha mirror", "https://example.test/alpha-source-only")
 	bravoSourceID := mustInsertAdminSource(t, db, "Bravo mirror", "https://example.test/bravo-source-only")
 	now := "2026-04-21T10:00:00Z"
@@ -7259,14 +7241,7 @@ func mustInsertAdminSource(t *testing.T, db *sql.DB, name, sourceURL string) int
 func mustInsertAdminEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name string, startAt, endAt time.Time, description string) {
 	t.Helper()
 
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id for %q: %v", venueSlug, err)
-	}
+	venueID := lookupWebVenueID(t, db, venueSlug)
 	if _, err := db.Exec(`
 		INSERT INTO events (
 			slug, venue_id, source_id, name, start_at, end_at, genre, status, description, last_checked_at, origin
