@@ -1502,7 +1502,8 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source titles repairs failed") {
 		t.Fatalf("error = %v, want original title repair batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !equalStrings(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 	if strings.Contains(stdout.String(), "review_stage") {
@@ -1513,13 +1514,13 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	if decodeErr := json.Unmarshal(stdout.Bytes(), &got); decodeErr != nil {
 		t.Fatalf("decode fix title output: %v", decodeErr)
 	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
+	if gotCount, wantCount := len(got.Results), len(keys); gotCount != wantCount {
 		t.Fatalf("results = %d, want %d", gotCount, wantCount)
 	}
 	var sawFailure bool
 	for i, result := range got.Results {
-		if result.Source != ingest.RegisteredSourceKeys()[i] {
-			t.Fatalf("result %d source = %q, want %q", i, result.Source, ingest.RegisteredSourceKeys()[i])
+		if result.Source != keys[i] {
+			t.Fatalf("result %d source = %q, want %q", i, result.Source, keys[i])
 		}
 		if result.Source == ingest.YellowArchSource {
 			sawFailure = true
@@ -3212,7 +3213,8 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	if err == nil {
 		t.Fatal("expected batch failure from retention metadata upsert")
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !equalStrings(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3226,7 +3228,7 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	if !strings.Contains(got.Results[1].Error, "record snapshot retention metadata") {
 		t.Fatalf("failed result error = %q, want retention metadata failure", got.Results[1].Error)
 	}
-	if got.Results[len(got.Results)-1].Source != ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1] {
+	if got.Results[len(got.Results)-1].Source != keys[len(keys)-1] {
 		t.Fatalf("last result source = %q, want later sources to run", got.Results[len(got.Results)-1].Source)
 	}
 }
@@ -3271,7 +3273,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source ingests failed") {
 		t.Fatalf("error = %v, want original ingest batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !equalStrings(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3298,8 +3301,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	if len(failedResult.EventReviewClusters.Errors) != 1 || !strings.Contains(failedResult.EventReviewClusters.Errors[0], "skipped event review staging") {
 		t.Fatalf("failed result review stage errors = %#v, want skipped staging reason", failedResult.EventReviewClusters.Errors)
 	}
-	if got.Results[len(got.Results)-1].Source != ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1] {
-		t.Fatalf("last result source = %q, want %q", got.Results[len(got.Results)-1].Source, ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1])
+	if got.Results[len(got.Results)-1].Source != keys[len(keys)-1] {
+		t.Fatalf("last result source = %q, want %q", got.Results[len(got.Results)-1].Source, keys[len(keys)-1])
 	}
 
 	db := openRawDB(t, path)
@@ -3364,11 +3367,12 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatalf("decode batch output: %v", err)
 	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
+	keys := testSourceCatalog(t).Keys()
+	if gotCount, wantCount := len(got.Results), len(keys); gotCount != wantCount {
 		t.Fatalf("results = %d, want %d", gotCount, wantCount)
 	}
 	for i, result := range got.Results {
-		if want := ingest.RegisteredSourceKeys()[i]; result.Source != want {
+		if want := keys[i]; result.Source != want {
 			t.Fatalf("result %d source = %q, want %q", i, result.Source, want)
 		}
 		if result.EventReviewClusters == nil {
