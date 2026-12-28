@@ -988,6 +988,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		Name:                              strings.TrimSpace(parsed.Title),
 		VenueSlug:                         strings.TrimSpace(parsed.VenueSlug),
 		VenueText:                         strings.TrimSpace(parsed.VenueText),
+		VenueLocationRaw:                  strings.TrimSpace(parsed.VenueLocationRaw),
 		RoomText:                          strings.TrimSpace(parsed.RoomText),
 		Rooms:                             parsedRoomsFromImportReviewPayload(parsed.Rooms),
 		StartAt:                           formatRFC3339UTC(start),
@@ -2385,20 +2386,21 @@ func resolveImportReviewVenueTx(ctx context.Context, q queryer, candidate review
 		return domain.Venue{}, err
 	}
 	match := matcher.matchCandidate(review.Candidate{
-		ExternalID:  strings.TrimSpace(candidate.ExternalID),
-		Name:        strings.TrimSpace(candidate.Name),
-		VenueSlug:   strings.TrimSpace(candidate.VenueSlug),
-		VenueText:   strings.TrimSpace(candidate.VenueText),
-		RoomText:    strings.TrimSpace(candidate.RoomText),
-		Rooms:       append([]domain.VenueRoom(nil), candidate.Rooms...),
-		StartAt:     strings.TrimSpace(candidate.StartAt),
-		EndAt:       strings.TrimSpace(candidate.EndAt),
-		Genre:       strings.TrimSpace(candidate.Genre),
-		Status:      strings.TrimSpace(candidate.Status),
-		Description: strings.TrimSpace(candidate.Description),
-		SourceName:  strings.TrimSpace(candidate.SourceName),
-		SourceURL:   strings.TrimSpace(candidate.SourceURL),
-		CalendarURL: strings.TrimSpace(candidate.CalendarURL),
+		ExternalID:       strings.TrimSpace(candidate.ExternalID),
+		Name:             strings.TrimSpace(candidate.Name),
+		VenueSlug:        strings.TrimSpace(candidate.VenueSlug),
+		VenueText:        strings.TrimSpace(candidate.VenueText),
+		VenueLocationRaw: strings.TrimSpace(candidate.VenueLocationRaw),
+		RoomText:         strings.TrimSpace(candidate.RoomText),
+		Rooms:            append([]domain.VenueRoom(nil), candidate.Rooms...),
+		StartAt:          strings.TrimSpace(candidate.StartAt),
+		EndAt:            strings.TrimSpace(candidate.EndAt),
+		Genre:            strings.TrimSpace(candidate.Genre),
+		Status:           strings.TrimSpace(candidate.Status),
+		Description:      strings.TrimSpace(candidate.Description),
+		SourceName:       strings.TrimSpace(candidate.SourceName),
+		SourceURL:        strings.TrimSpace(candidate.SourceURL),
+		CalendarURL:      strings.TrimSpace(candidate.CalendarURL),
 	})
 	switch match.status {
 	case venueMatchResolved:

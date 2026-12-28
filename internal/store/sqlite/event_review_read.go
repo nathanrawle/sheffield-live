@@ -1963,6 +1963,7 @@ type eventReviewImportCandidatePayload struct {
 	Title                             string                                      `json:"candidate_title"`
 	VenueSlug                         string                                      `json:"candidate_venue_slug"`
 	VenueText                         string                                      `json:"candidate_venue_text"`
+	VenueLocationRaw                  string                                      `json:"candidate_venue_location_raw,omitempty"`
 	RoomText                          string                                      `json:"candidate_room_text,omitempty"`
 	Rooms                             []eventReviewImportReviewListingRoomPayload `json:"candidate_rooms,omitempty"`
 	StartAt                           string                                      `json:"candidate_start_at"`

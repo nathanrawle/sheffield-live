@@ -1414,6 +1414,51 @@ func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
 	}
 }
 
+func TestResolveEventReviewClusterMatchesImportVenueByRawLocation(t *testing.T) {
+	ctx := context.Background()
+	_, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+
+	st := mustStoreFromDB(t, db)
+	fixture := seedImportReviewResolutionFixture(t, db)
+	wantVenueID := lookupStoreVenueID(t, db, "sidney-and-matilda")
+	if _, err := db.Exec(`
+		UPDATE event_review_evidence
+		SET payload = json_set(payload,
+			'$.candidate_venue_text', 'Rivelin Works',
+			'$.candidate_venue_location_raw', 'Rivelin Works, 46 Sidney Street, Sheffield')
+		WHERE id = ?
+	`, fixture.evidenceID); err != nil {
+		t.Fatalf("set venue evidence: %v", err)
+	}
+
+	detail, ok, err := st.LoadEventReviewCluster(ctx, fixture.clusterID)
+	if err != nil || !ok {
+		t.Fatalf("load import review cluster: ok=%v err=%v", ok, err)
+	}
+	if got := detail.ImportReadiness; got == nil || !got.NewListingScope || len(got.BlockingReasons) != 0 {
+		t.Fatalf("expected eligible new listing, got %#v", got)
+	}
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{
+		ClusterID:       fixture.clusterID,
+		ExpectedVersion: 1,
+	}); err != nil {
+		t.Fatalf("accept import review: %v", err)
+	}
+
+	var venueID int64
+	if err := db.QueryRow(`
+		SELECT e.venue_id FROM events e
+		JOIN event_review_clusters c ON c.canonical_event_id = e.id
+		WHERE c.id = ?
+	`, fixture.clusterID).Scan(&venueID); err != nil {
+		t.Fatalf("load accepted event venue: %v", err)
+	}
+	if venueID != wantVenueID {
+		t.Fatalf("venue ID = %d, want existing Sidney & Matilda ID %d", venueID, wantVenueID)
+	}
+}
+
 func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMultipleEvidenceRows(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()
