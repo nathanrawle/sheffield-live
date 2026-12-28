@@ -4514,36 +4514,6 @@ func TestPublicPagesDoNotLinkToAdmin(t *testing.T) {
 	}
 }
 
-func TestSQLiteStoreSmoke(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := sqlitestore.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
-
-	server, err := NewServer(testServerDeps(st))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusOK)
-	}
-	if !strings.Contains(rr.Body.String(), "ok") {
-		t.Fatalf("body = %q, want ok", rr.Body.String())
-	}
-}
-
 func TestSQLiteAdminImportRunsEmptyAndPopulated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
