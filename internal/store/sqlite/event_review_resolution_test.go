@@ -2195,13 +2195,7 @@ func TestAcceptEventReviewSupportingSourceAppliesNearTitleTarget(t *testing.T) {
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	targetTitle := "Jane Doe"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-same-event"), fixture.evidenceID); err != nil {
-		t.Fatalf("update near-title payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-same-event")
 	targetID := mustInsertExactIdentityEvent(t, db, "near-title-same-event-target", targetTitle, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
@@ -2254,13 +2248,7 @@ func TestImportReviewNearTitleReadinessIgnoresUnselectedSourceTargets(t *testing
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-selected-with-unselected-source"), fixture.evidenceID); err != nil {
-		t.Fatalf("update near-title selected payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-selected-with-unselected-source")
 	selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-selected-ready-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-selected-ready-source")
 	unselectedKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-unselected-linked-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-unselected-linked-source")
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -2344,13 +2332,7 @@ func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		incomingTitle := "Jane Doe + The Openers"
-		if _, err := db.Exec(`
-			UPDATE event_review_evidence
-			SET payload = ?
-			WHERE id = ?
-		`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-hidden-hard-target"), fixture.evidenceID); err != nil {
-			t.Fatalf("update near-title hard-target payload: %v", err)
-		}
+		updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-hidden-hard-target")
 		slug, err := buildLiveEventSlug(incomingTitle, "leadmill", fixture.start)
 		if err != nil {
 			t.Fatalf("build hard target slug: %v", err)
@@ -2504,13 +2486,7 @@ func TestResolveEventReviewImportSeparateAndInsertCreatesNearTitleSeparations(t 
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	targetTitle := "Jane Doe"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-separate-event"), fixture.evidenceID); err != nil {
-		t.Fatalf("update near-title separate payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-separate-event")
 	targetID := mustInsertExactIdentityEvent(t, db, "near-title-separate-target", targetTitle, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	beforeEvents := mustCount(t, db, "events")
 	beforeSeparations := mustCount(t, db, "event_review_separations")
@@ -2596,13 +2572,7 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		incomingTitle := "Jane Doe + The Openers"
-		if _, err := db.Exec(`
-			UPDATE event_review_evidence
-			SET payload = ?
-			WHERE id = ?
-		`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-validation"), fixture.evidenceID); err != nil {
-			t.Fatalf("update near-title validation payload: %v", err)
-		}
+		updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-validation")
 		targetID := mustInsertExactIdentityEvent(t, db, "near-title-validation-target", "Jane Doe", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 		return st, fixture, targetID
 	}
@@ -2731,13 +2701,7 @@ func TestImportReviewNearTitleReadinessSkipsSeparatedTarget(t *testing.T) {
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "near-title-separated-readiness"), fixture.evidenceID); err != nil {
-		t.Fatalf("update separated near-title payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthoritySupporting, incomingTitle, "near-title-separated-readiness")
 	targetID := mustInsertExactIdentityEvent(t, db, "near-title-separated-target", "Jane Doe", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	if _, err := insertEventReviewSeparation(t, db,
 		seedstore.EventReviewSeparationEndpoint{
@@ -2865,13 +2829,7 @@ func TestResolveEventReviewImportAuthoritativeInsertsNewEvent(t *testing.T) {
 
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Insert", fixture.venueText, "", fixture.start, fixture.end, "authoritative-insert"), fixture.evidenceID); err != nil {
-		t.Fatalf("update authoritative payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Insert", "authoritative-insert")
 	beforeEvents := mustCount(t, db, "events")
 
 	if err := st.ResolveEventReviewImportAuthoritative(context.Background(), seedstore.EventReviewImportAuthoritativeInput{
@@ -2914,13 +2872,7 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 
 		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
-		if _, err := db.Exec(`
-			UPDATE event_review_evidence
-			SET payload = ?
-			WHERE id = ?
-		`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Tampered", fixture.venueText, "", fixture.start, fixture.end, "authoritative-tampered"), fixture.evidenceID); err != nil {
-			t.Fatalf("update authoritative tampered payload: %v", err)
-		}
+		updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Tampered", "authoritative-tampered")
 
 		err := st.ResolveEventReviewImportAuthoritative(context.Background(), seedstore.EventReviewImportAuthoritativeInput{
 			EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
@@ -2942,13 +2894,7 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 
 		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
-		if _, err := db.Exec(`
-			UPDATE event_review_evidence
-			SET payload = ?
-			WHERE id = ?
-		`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Choice", fixture.venueText, "", fixture.start, fixture.end, "authoritative-choice"), fixture.evidenceID); err != nil {
-			t.Fatalf("update authoritative choice payload: %v", err)
-		}
+		updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Choice", "authoritative-choice")
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "authoritative-selected-source-hash", seedstore.EventReviewIdentityKeyKindSource, "authoritative-selected-source")
 		unselectedKeyID := insertEventReviewIdentityKeyOK(t, db, "authoritative-unselected-source-hash", seedstore.EventReviewIdentityKeyKindSource, "authoritative-unselected-source")
 		if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -2984,13 +2930,7 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 
 		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
-		if _, err := db.Exec(`
-			UPDATE event_review_evidence
-			SET payload = ?
-			WHERE id = ?
-		`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Forged Insert", fixture.venueText, "", fixture.start, fixture.end, "authoritative-forged-insert"), fixture.evidenceID); err != nil {
-			t.Fatalf("update authoritative forged payload: %v", err)
-		}
+		updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Forged Insert", "authoritative-forged-insert")
 		targetID := mustInsertExactIdentityEvent(t, db, "authoritative-forged-target", "Forged Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, targetID, "forged-authoritative-source", true)
 		beforeEvents := mustCount(t, db, "events")
@@ -3027,13 +2967,7 @@ func TestResolveEventReviewImportAuthoritativeUsesSourceIdentityBeforeTitleMatch
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Source Wins"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, fixture.externalID), fixture.evidenceID); err != nil {
-		t.Fatalf("update authoritative source payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, incomingTitle, fixture.externalID)
 	targetID := mustInsertExactIdentityEvent(t, db, "authoritative-source-linked-target", "Legacy Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	sourceKey, ok := ingest.SourceIdentityKey(fixture.externalID)
 	if !ok {
@@ -3091,13 +3025,7 @@ func TestResolveEventReviewImportAuthoritativeUsesSelectedChoiceReadinessTarget(
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Selected Choice"
 	payloadExternalID := "authoritative-payload-target-source"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, payloadExternalID), fixture.evidenceID); err != nil {
-		t.Fatalf("update selected authoritative payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, incomingTitle, payloadExternalID)
 	payloadSourceKey, ok := ingest.SourceIdentityKey(payloadExternalID)
 	if !ok {
 		t.Fatalf("source identity key for %q was rejected", payloadExternalID)
@@ -3181,13 +3109,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsAmbiguousSourceIdentity(t *
 
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Ambiguous", fixture.venueText, "", fixture.start, fixture.end, "authoritative-ambiguous"), fixture.evidenceID); err != nil {
-		t.Fatalf("update authoritative ambiguous payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Ambiguous", "authoritative-ambiguous")
 	targetAID := mustInsertExactIdentityEvent(t, db, "authoritative-ambiguous-a", "Authoritative Ambiguous A", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	targetBID := mustInsertExactIdentityEvent(t, db, "authoritative-ambiguous-b", "Authoritative Ambiguous B", fixture.venueID, fixture.sourceID, fixture.start.Add(4*time.Hour), fixture.end.Add(4*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	sourceKeyA := "uid:authoritative-ambiguous-a"
@@ -3240,13 +3162,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsSubmittedSubsetOfAmbiguousS
 
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), "Authoritative Subset Ambiguous", fixture.venueText, "", fixture.start, fixture.end, "authoritative-subset-a"), fixture.evidenceID); err != nil {
-		t.Fatalf("update authoritative subset payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, "Authoritative Subset Ambiguous", "authoritative-subset-a")
 	sourceKeyA, ok := ingest.SourceIdentityKey("authoritative-subset-a")
 	if !ok {
 		t.Fatal("source identity key for authoritative-subset-a was rejected")
@@ -3315,13 +3231,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsExpectedTargetMismatchWitho
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Mismatch Incoming"
-	if _, err := db.Exec(`
-		UPDATE event_review_evidence
-		SET payload = ?
-		WHERE id = ?
-	`, importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthorityAuthoritative), incomingTitle, fixture.venueText, "", fixture.start, fixture.end, "authoritative-expected-mismatch"), fixture.evidenceID); err != nil {
-		t.Fatalf("update authoritative mismatch payload: %v", err)
-	}
+	updateImportReviewResolutionPayload(t, db, fixture, seedstore.SourceAuthorityAuthoritative, incomingTitle, "authoritative-expected-mismatch")
 	sourceLinkedTargetID := mustInsertExactIdentityEvent(t, db, "authoritative-mismatch-linked-target", "Authoritative Mismatch Linked", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	expectedTargetID := mustInsertExactIdentityEvent(t, db, "authoritative-mismatch-expected-target", "Authoritative Mismatch Expected", fixture.venueID, fixture.sourceID, fixture.start.Add(4*time.Hour), fixture.end.Add(4*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	sourceKey, ok := ingest.SourceIdentityKey("authoritative-expected-mismatch")
@@ -3669,6 +3579,19 @@ func seedImportReviewResolutionFixture(t *testing.T, db *sql.DB) importReviewRes
 		calendarURL:  calendarURL,
 		sourceName:   sourceName,
 		expectedSlug: expectedSlug,
+	}
+}
+
+func updateImportReviewResolutionPayload(t *testing.T, db *sql.DB, fixture importReviewResolutionFixture, authority seedstore.SourceAuthority, title, externalID string) {
+	t.Helper()
+	payload := importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL,
+		string(authority), title, fixture.venueText, "", fixture.start, fixture.end, externalID)
+	if _, err := db.Exec(`
+		UPDATE event_review_evidence
+		SET payload = ?
+		WHERE id = ?
+	`, payload, fixture.evidenceID); err != nil {
+		t.Fatalf("update import review evidence %d payload: %v", fixture.evidenceID, err)
 	}
 }
 
