@@ -94,38 +94,8 @@ var venueNormalizerFamilies = map[string]venueNormalizerFunc{
 	},
 }
 
-func hasSourcePageParserFamily(name string) bool {
-	_, ok := sourcePageParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasSourcePageLinkExtractorFamily(name string) bool {
-	_, ok := sourcePageLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasICSLinkExtractorFamily(name string) bool {
-	_, ok := icsLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasICSParserFamily(name string) bool {
-	_, ok := icsParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasLinkedPageLinkExtractorFamily(name string) bool {
-	_, ok := linkedPageLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasLinkedPageParserFamily(name string) bool {
-	_, ok := linkedPageParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasVenueNormalizerFamily(name string) bool {
-	_, ok := venueNormalizerFamilies[strings.TrimSpace(name)]
+func hasFamily[T any](families map[string]T, name string) bool {
+	_, ok := families[strings.TrimSpace(name)]
 	return ok
 }
 
