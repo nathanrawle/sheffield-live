@@ -942,10 +942,6 @@ func descriptionLooksClean(value string) bool {
 		return false
 	case strings.Contains(lower, "<script") || strings.Contains(lower, "<style"):
 		return false
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
-		return false
 	case len([]rune(value)) < 40 && !strings.ContainsAny(value, ".!?"):
 		return false
 	default:
