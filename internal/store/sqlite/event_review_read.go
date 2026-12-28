@@ -81,12 +81,9 @@ func (s *Store) ListOpenEventReviewClusters(ctx context.Context) ([]seedstore.Ev
 
 	var clusters []seedstore.EventReviewClusterSummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterSummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterSummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -123,12 +120,9 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 
 	var clusters []seedstore.EventReviewClusterHistorySummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterHistorySummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterHistorySummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -157,12 +151,9 @@ func (s *Store) ListEventReviewClustersForImportRun(ctx context.Context, importR
 
 	var clusters []seedstore.EventReviewClusterSummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterSummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterSummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -220,15 +211,11 @@ func (s *Store) LoadEventReviewCluster(ctx context.Context, id int64) (seedstore
 	}
 	var resolution *seedstore.EventReviewResolutionSummary
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
-		clusterMeta, ok, err := loadEventReviewClusterTx(ctx, tx, id)
+		clusterMeta, _, err := loadEventReviewClusterTx(ctx, tx, id)
 		if err != nil {
 			return seedstore.EventReviewClusterDetail{}, false, err
 		}
-		if ok {
-			resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, clusterMeta.SupersededByClusterID)
-		} else {
-			resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, nil)
-		}
+		resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, clusterMeta.SupersededByClusterID)
 		if err != nil {
 			return seedstore.EventReviewClusterDetail{}, false, err
 		}
@@ -314,11 +301,7 @@ func loadEventReviewClusterSummaryByIDTx(ctx context.Context, q queryer, id int6
 		GROUP BY c.id
 		LIMIT 1
 	`, id)
-	cluster, ok, err := scanEventReviewClusterSummaryRow(row)
-	if err != nil || !ok {
-		return seedstore.EventReviewClusterSummary{}, ok, err
-	}
-	return cluster, true, nil
+	return scanEventReviewClusterSummaryRow(row)
 }
 
 func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterID int64, supersededByClusterID *int64) (*seedstore.EventReviewResolutionSummary, error) {
@@ -1435,12 +1418,8 @@ func loadEventReviewTitleRepairReadinessTx(ctx context.Context, q queryer, summa
 		readiness.BlockingReasons = append(readiness.BlockingReasons, "draft slug is required")
 	}
 
-	supportedConflictReason := false
 	switch summary.ConflictReason {
-	case eventTitleRepairConflictReasonSupportingCleanTitle:
-		supportedConflictReason = true
-	case eventTitleRepairConflictReasonAuthoritativeSlugConflict:
-		supportedConflictReason = true
+	case eventTitleRepairConflictReasonSupportingCleanTitle, eventTitleRepairConflictReasonAuthoritativeSlugConflict:
 	case "":
 		readiness.BlockingReasons = append(readiness.BlockingReasons, "unsupported title repair conflict reason")
 	default:
@@ -1470,7 +1449,7 @@ func loadEventReviewTitleRepairReadinessTx(ctx context.Context, q queryer, summa
 				readiness.SlugConflictBlockingReasons = append(readiness.SlugConflictBlockingReasons, reason)
 			} else {
 				readiness.BlockingReasons = append(readiness.BlockingReasons, "target slug already belongs to another live event")
-				if supportedConflictReason && baseBlockingReasons == 0 {
+				if baseBlockingReasons == 0 {
 					readiness.SlugConflictResolutionAvailable = true
 				}
 			}
@@ -1547,7 +1526,6 @@ func loadEventReviewHistoricalDuplicateReadinessTx(ctx context.Context, q querye
 	}
 
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
-		appendUniqueImportReadinessReason(&readiness.LiveActionBlockingReasons, "cluster is not open")
 		appendUniqueImportReadinessReason(&readiness.KeepSeparateBlockingReasons, "cluster is not open")
 	}
 	if len(eventIDs) < 2 {
@@ -1803,9 +1781,6 @@ func buildEventReviewImportComparisonReadiness(summary seedstore.EventReviewClus
 			appendComparisonBlocker("evidence already references existing event")
 			break
 		}
-	}
-	if len(analyses) == 0 {
-		appendComparisonBlocker("payload could not be parsed")
 	}
 	for _, analysis := range analyses {
 		if analysis.ParseWarning != "" {
@@ -3040,10 +3015,6 @@ func loadEventReviewTitleRepairEventRow(ctx context.Context, q queryer, query st
 }
 
 func eventReviewChoiceValueByFieldName(choices []seedstore.EventReviewClusterChoiceSummary, fieldName string) string {
-	fieldName = strings.TrimSpace(fieldName)
-	if fieldName == "" {
-		return ""
-	}
 	var value string
 	for _, choice := range choices {
 		if strings.EqualFold(strings.TrimSpace(choice.FieldName), fieldName) {

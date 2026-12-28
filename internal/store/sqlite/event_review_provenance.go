@@ -356,9 +356,6 @@ func loadEventReviewClusterEvidenceMaterialsTx(ctx context.Context, q queryer, c
 	if err != nil {
 		return nil, err
 	}
-	if len(evidenceIDs) == 0 {
-		return nil, nil
-	}
 	out := make([]eventReviewEvidenceMaterial, 0, len(evidenceIDs))
 	for _, evidenceID := range evidenceIDs {
 		material, err := loadEventReviewEvidenceMaterialTx(ctx, q, evidenceID)
@@ -372,9 +369,6 @@ func loadEventReviewClusterEvidenceMaterialsTx(ctx context.Context, q queryer, c
 }
 
 func loadEventReviewClusterEvidenceIDsTx(ctx context.Context, q queryer, clusterID int64) ([]int64, error) {
-	if clusterID <= 0 {
-		return nil, nil
-	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT evidence_id, linked_at
 		FROM event_review_cluster_evidence
@@ -418,8 +412,6 @@ func loadEventReviewEvidenceMaterialTx(ctx context.Context, q queryer, evidenceI
 		eventID  sql.NullInt64
 	)
 	material.EvidenceID = evidenceID
-	material.SourceIdentityKeys = nil
-	material.ExactIdentityKeys = nil
 
 	rows, err := q.QueryContext(ctx, `
 		SELECT
