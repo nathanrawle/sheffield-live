@@ -95,9 +95,6 @@ func (f *HTTPFetcher) FetchWithURLValidator(ctx context.Context, rawURL string, 
 }
 
 func (f *HTTPFetcher) fetch(ctx context.Context, rawURL string, client *http.Client) (FetchResult, error) {
-	if f == nil {
-		return FetchResult{}, errors.New("fetcher is nil")
-	}
 	if client == nil {
 		return FetchResult{}, errors.New("fetcher client is nil")
 	}
@@ -236,10 +233,6 @@ func publicRemoteDialContext(ctx context.Context, network, address string) (net.
 }
 
 func readBounded(r io.Reader, maxBytes int64) ([]byte, bool, error) {
-	if maxBytes <= 0 {
-		maxBytes = DefaultMaxBodyBytes
-	}
-
 	body, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
 		return nil, false, err
