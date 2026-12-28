@@ -87,7 +87,7 @@ func (s *Store) RepairEventTitlesFromReport(ctx context.Context, catalog *ingest
 			return repairRunID, nil
 		}
 		startedAt := time.Now().UTC()
-		runID, createErr := s.createHistoricalDuplicateRepairRun(ctx, startedAt, eventTitleRepairRunStartNotes())
+		runID, createErr := createHistoricalDuplicateRepairRunTx(ctx, s.db, startedAt, eventTitleRepairRunStartNotes())
 		if createErr != nil {
 			return 0, createErr
 		}
@@ -103,7 +103,7 @@ func (s *Store) RepairEventTitlesFromReport(ctx context.Context, catalog *ingest
 		if err != nil {
 			status = eventTitleRepairRunStatusCompletedWithErrors
 		}
-		if finishErr := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, eventTitleRepairRunFinishNotes(status)); finishErr != nil && err == nil {
+		if finishErr := finishHistoricalDuplicateRepairRunTx(ctx, s.db, repairRunID, status, eventTitleRepairRunFinishNotes(status)); finishErr != nil && err == nil {
 			err = finishErr
 		}
 	}()
