@@ -675,9 +675,6 @@ func TestStageEventReviewEvidenceMergeBridgeSupersedesLoser(t *testing.T) {
 	if result.ClusterID != clusterA {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, clusterA)
 	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != clusterB {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, clusterB)
-	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != clusterB {
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
 	}
@@ -788,9 +785,6 @@ func TestStageEventReviewEvidencePrefersStagingKeyClusterAndPrunesStaleChoices(t
 	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if _, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID}); err != nil {
 		t.Fatalf("finalize cluster restage: %v", err)
-	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != clusterB {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, clusterB)
 	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != clusterB {
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
@@ -984,9 +978,6 @@ func TestStageEventReviewEvidencePrefersLowestOpenClusterAndMovesActiveEvidence(
 	}
 	if result.ClusterID != 5 {
 		t.Fatalf("survivor cluster = %d, want 5", result.ClusterID)
-	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != 10 {
-		t.Fatalf("merged cluster ids = %#v, want [10]", result.MergedClusterIDs)
 	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != 10 {
 		t.Fatalf("superseded cluster ids = %#v, want [10]", result.SupersededClusterIDs)
@@ -2883,8 +2874,8 @@ func TestStageEventReviewEvidenceSkipsConflictingMergeCandidateWithoutContaminat
 	if result.ClusterID != survivorCluster {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, survivorCluster)
 	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != laterCluster {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, laterCluster)
+	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != laterCluster {
+		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, laterCluster)
 	}
 	if len(result.SkippedClusterIDs) != 1 || result.SkippedClusterIDs[0] != skippedCluster {
 		t.Fatalf("skipped cluster ids = %#v, want [%d]", result.SkippedClusterIDs, skippedCluster)
