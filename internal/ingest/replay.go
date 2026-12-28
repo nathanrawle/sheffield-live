@@ -27,7 +27,6 @@ type ReplayRun struct {
 
 type ReplaySnapshot struct {
 	ID         int64
-	SourceID   *int64
 	SourceName string
 	SourceURL  string
 	CapturedAt time.Time

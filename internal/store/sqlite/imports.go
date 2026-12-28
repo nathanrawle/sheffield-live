@@ -339,7 +339,6 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			sn.id,
-			sn.source_id,
 			sn.captured_at,
 			sn.payload,
 			COALESCE(src.name, ''),
@@ -356,11 +355,9 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 
 	for rows.Next() {
 		var snapshot ingest.ReplaySnapshot
-		var sourceID sql.NullInt64
 		var capturedAtText string
 		if err := rows.Scan(
 			&snapshot.ID,
-			&sourceID,
 			&capturedAtText,
 			&snapshot.Payload,
 			&snapshot.SourceName,
@@ -374,10 +371,6 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 			return ingest.ReplayRun{}, fmt.Errorf("parse snapshot %d captured_at: %w", snapshot.ID, err)
 		}
 		snapshot.CapturedAt = capturedAt
-		if sourceID.Valid {
-			value := sourceID.Int64
-			snapshot.SourceID = &value
-		}
 		run.Snapshots = append(run.Snapshots, snapshot)
 	}
 	if err := rows.Err(); err != nil {
