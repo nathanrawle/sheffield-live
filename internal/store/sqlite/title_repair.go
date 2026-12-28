@@ -126,10 +126,8 @@ func (s *Store) RepairEventTitlesFromReport(ctx context.Context, catalog *ingest
 			event = s.decorateEventForPublish(event)
 
 			var change EventTitleRepairChange
-			if strings.TrimSpace(single.AuthoritativeSourceName) != "" &&
-				strings.TrimSpace(single.AuthoritativeSourceURL) != "" &&
-				strings.TrimSpace(single.AuthoritativeSourceEventKey) != "" {
-				change, err = s.repairAuthoritativeEventTitle(ctx, single, event, apply, now, ensureRepairRun)
+			if authoritative, ok := reviewStageClusterAuthoritativeSource(single); ok {
+				change, err = s.repairAuthoritativeEventTitle(ctx, single, event, authoritative, apply, now, ensureRepairRun)
 			} else {
 				change, err = s.stageSupportingEventTitleRepair(ctx, single, event, apply, now, ensureRepairRun)
 			}
@@ -165,17 +163,9 @@ func singleCandidateTitleRepairCluster(cluster ingest.ReviewStageClusterInput, c
 	return cluster
 }
 
-func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster ingest.ReviewStageClusterInput, incoming domain.Event, apply bool, now time.Time, ensureRepairRun titleRepairRunEnsurer) (EventTitleRepairChange, error) {
+func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster ingest.ReviewStageClusterInput, incoming domain.Event, authoritative reviewGroupAuthoritativeLink, apply bool, now time.Time, ensureRepairRun titleRepairRunEnsurer) (EventTitleRepairChange, error) {
 	change := titleRepairChangeForIncoming(incoming)
 	change.MatchKind = "authoritative"
-	authoritative, ok := reviewStageClusterAuthoritativeSource(cluster)
-	if !ok {
-		authoritative = reviewGroupAuthoritativeLink{
-			SourceName:     strings.TrimSpace(incoming.SourceName),
-			SourceURL:      strings.TrimSpace(incoming.SourceURL),
-			SourceEventKey: strings.TrimSpace(authoritativeSourceEventKeyFromClusterInput(cluster)),
-		}
-	}
 	change.SourceName = authoritative.SourceName
 	change.SourceURL = authoritative.SourceURL
 
@@ -589,9 +579,6 @@ func (s *Store) stageEventTitleRepairCluster(ctx context.Context, ensureRepairRu
 }
 
 func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster ingest.ReviewStageClusterInput, record eventRecord, incoming domain.Event, sourceID int64, authoritative reviewGroupAuthoritativeLink, conflictReason string, conflict *eventRecord, now time.Time) (seedstore.StageRepairEventReviewClusterInput, error) {
-	if len(cluster.Candidates) == 0 {
-		return seedstore.StageRepairEventReviewClusterInput{}, errors.New("event title repair cluster requires a candidate")
-	}
 	candidate := cluster.Candidates[0]
 	sourceName := strings.TrimSpace(cluster.SourceName)
 	sourceURL := strings.TrimSpace(cluster.SourceURL)
