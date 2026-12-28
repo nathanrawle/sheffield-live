@@ -515,6 +515,28 @@ func TestParseHallamshireHotelDetailPageParsesWeGotTicketsVisibleDate(t *testing
 	}
 }
 
+func TestParseHallamshireHotelDetailPageVisibleClocks(t *testing.T) {
+	for _, tc := range []struct {
+		clock string
+		want  string
+	}{
+		{"8:30pm", "2026-06-28T19:30:00Z"},
+		{"8:30 pm", "2026-06-28T19:30:00Z"},
+		{"8:30PM", "2026-06-28T19:30:00Z"},
+		{"20:30", "2026-06-28T19:30:00Z"},
+		{"8 Am", "2026-06-28T07:00:00Z"},
+		{"8:60 PM", ""},
+	} {
+		t.Run(tc.clock, func(t *testing.T) {
+			body := "<p>Sunday 28th June, 2026</p><p>" + tc.clock + "</p>"
+			detail := ParseHallamshireHotelDetailPage("https://www.wegottickets.com/event/700001", []byte(body))
+			if detail.StartAt != tc.want {
+				t.Fatalf("start = %q, want %q", detail.StartAt, tc.want)
+			}
+		})
+	}
+}
+
 func TestMergeHallamshireDetailReplacesOnlyInferredStart(t *testing.T) {
 	detail := eventDetailDescription{
 		URL:                      "https://www.fatsoma.com/e/test/hallamshire-band",

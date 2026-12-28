@@ -485,6 +485,7 @@ func parseHallamshireHotelDetailDateTime(dateText, timeText string) (time.Time, 
 	}
 	dateText = hallamshireOrdinalPattern.ReplaceAllString(strings.TrimSpace(dateText), "$1")
 	dateText = strings.ReplaceAll(dateText, ",", "")
+	timeText = strings.ToLower(strings.Join(strings.Fields(timeText), ""))
 	value := strings.Join(strings.Fields(dateText+" "+timeText), " ")
 	for _, layout := range []string{
 		"Monday 2 January 2006 3:04pm",
