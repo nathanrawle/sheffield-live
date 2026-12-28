@@ -282,9 +282,6 @@ func (detector *pigoFacePriorDetector) Detect(sample imageFocusSample) ([]pigo.D
 	if minSize > maxSize {
 		minSize = maxSize
 	}
-	if maxSize < 1 || minSize < 1 {
-		return nil, nil
-	}
 
 	detections := detector.classifier.RunCascade(pigo.CascadeParams{
 		MinSize:     minSize,
@@ -302,7 +299,6 @@ func (detector *pigoFacePriorDetector) Detect(sample imageFocusSample) ([]pigo.D
 		return nil, nil
 	}
 	detections = detector.classifier.ClusterDetections(detections, facePriorClusterIoU)
-	detections = filterFacePriorDetections(detections, sample.width, sample.height)
 	return detections, nil
 }
 
@@ -313,10 +309,7 @@ func filterFacePriorDetections(detections []pigo.Detection, width, height int) [
 
 	minSize := maxInt(facePriorMinSampleSize, minInt(width, height)/6)
 	maxSize := minInt(width, height)
-	fullImageLimit := maxSize
-	if facePriorMaxScaleFraction > 0 && facePriorMaxScaleFraction < 1 {
-		fullImageLimit = maxInt(1, int(math.Round(float64(maxSize)*facePriorMaxScaleFraction)))
-	}
+	fullImageLimit := maxInt(1, int(math.Round(float64(maxSize)*facePriorMaxScaleFraction)))
 	accepted := make([]pigo.Detection, 0, len(detections))
 	for _, det := range detections {
 		if det.Q < facePriorMinScore {
@@ -346,10 +339,6 @@ func filterFacePriorDetections(detections []pigo.Detection, width, height int) [
 }
 
 func applyFacePriorBoost(saliency []float64, width, height int, detections []pigo.Detection) []float64 {
-	if len(saliency) == 0 || width <= 0 || height <= 0 || len(detections) == 0 {
-		return saliency
-	}
-
 	boosted := append([]float64(nil), saliency...)
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
@@ -378,9 +367,6 @@ func applyFacePriorBoost(saliency []float64, width, height int, detections []pig
 
 func facePriorBoostFactor(x, y float64, det pigo.Detection) float64 {
 	radius := float64(det.Scale)
-	if radius <= 0 {
-		return 0
-	}
 	dx := math.Abs(x - float64(det.Col))
 	dy := math.Abs(y - float64(det.Row))
 	if dx > radius || dy > radius {
@@ -1020,9 +1006,6 @@ func verticalRegionBoundaryStrength(red, green, blue, luma []float64, width, x, 
 	}
 
 	count := float64((y1 - y0) * stripWidth)
-	if count <= 0 {
-		return 0
-	}
 	leftRed /= count
 	leftGreen /= count
 	leftBlue /= count
@@ -1294,10 +1277,6 @@ func appendRectangleCandidate(rectangles []verticalRectangleCandidate, left, rig
 }
 
 func rectangleContentScore(red, green, blue, luma []float64, width, height, left, right int) float64 {
-	if width <= 0 || height <= 0 || right <= left || left < 0 || right > width || len(luma) != width*height || len(red) != len(luma) || len(green) != len(luma) || len(blue) != len(luma) {
-		return 0
-	}
-
 	var lumaSum, saturationSum float64
 	count := float64((right - left) * height)
 	for y := 0; y < height; y++ {
@@ -1352,16 +1331,10 @@ func verticalRectangleAspectScore(aspect float64, params verticalRectangleParams
 	}
 	bestDistance := math.Inf(1)
 	for _, ratio := range params.AspectTargets {
-		if ratio <= 0 {
-			continue
-		}
 		distance := math.Abs(math.Log(aspect / ratio))
 		if distance < bestDistance {
 			bestDistance = distance
 		}
-	}
-	if math.IsInf(bestDistance, 1) {
-		return 0
 	}
 	return params.AspectScoreFloor + params.AspectScoreRange*(1-math.Min(1, bestDistance/params.AspectDistanceScale))
 }
@@ -1422,9 +1395,6 @@ func combineFineAndCoarseSaliency(fine, coarse []float64) []float64 {
 }
 
 func saliencySpread(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
 	var total, squares float64
 	for _, value := range values {
 		total += value
@@ -1453,9 +1423,6 @@ type imageToneProfile struct {
 }
 
 func imageToneProfileForSample(pixelCount, grayLikePixels, sepiaLikePixels int) imageToneProfile {
-	if pixelCount <= 0 {
-		return imageToneProfile{}
-	}
 	grayFraction := float64(grayLikePixels) / float64(pixelCount)
 	sepiaFraction := float64(sepiaLikePixels) / float64(pixelCount)
 	return imageToneProfile{
