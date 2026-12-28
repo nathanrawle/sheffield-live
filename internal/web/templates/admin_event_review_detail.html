@@ -1358,28 +1358,36 @@
   </div>
 </section>
 
+{{define "reviewChoiceHeader"}}
+<thead>
+  <tr>
+    <th scope="col">Field</th>
+    <th scope="col">Kind</th>
+    <th scope="col">Event</th>
+    <th scope="col">Evidence</th>
+    <th scope="col">Value</th>
+  </tr>
+</thead>
+{{end}}
+
+{{define "reviewChoiceRow"}}
+<tr>
+  <th scope="row">{{.FieldName}}</th>
+  <td>{{.ChoiceKind}}</td>
+  <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
+  <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
+  <td>{{blankValue .Value}}</td>
+</tr>
+{{end}}
+
 <section class="section-block">
   <h2>Canonical choices</h2>
   <div class="review-matrix-wrap">
     <table class="review-matrix">
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Event</th>
-          <th scope="col">Evidence</th>
-          <th scope="col">Value</th>
-        </tr>
-      </thead>
+      {{template "reviewChoiceHeader" .}}
       <tbody>
         {{range .EventReviewDetail.CanonicalChoices}}
-        <tr>
-          <th scope="row">{{.FieldName}}</th>
-          <td>{{.ChoiceKind}}</td>
-          <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
-          <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
-          <td>{{blankValue .Value}}</td>
-        </tr>
+        {{template "reviewChoiceRow" .}}
         {{else}}
         <tr>
           <td colspan="5" class="empty-state">No canonical choices stored.</td>
@@ -1394,24 +1402,10 @@
   <h2>Draft choices</h2>
   <div class="review-matrix-wrap">
     <table class="review-matrix">
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Event</th>
-          <th scope="col">Evidence</th>
-          <th scope="col">Value</th>
-        </tr>
-      </thead>
+      {{template "reviewChoiceHeader" .}}
       <tbody>
         {{range .EventReviewDetail.DraftChoices}}
-        <tr>
-          <th scope="row">{{.FieldName}}</th>
-          <td>{{.ChoiceKind}}</td>
-          <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
-          <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
-          <td>{{blankValue .Value}}</td>
-        </tr>
+        {{template "reviewChoiceRow" .}}
         {{else}}
         <tr>
           <td colspan="5" class="empty-state">No draft choices stored.</td>
