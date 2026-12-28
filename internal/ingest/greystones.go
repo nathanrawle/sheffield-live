@@ -254,7 +254,7 @@ func greystonesSectionURL(pageURL string, section []byte) string {
 			if href == "" || strings.HasPrefix(href, "#") {
 				continue
 			}
-			u, err := base.Parse(html.UnescapeString(href))
+			u, err := base.Parse(href)
 			if err != nil || !isAbsoluteHTTPURL(u.String()) {
 				continue
 			}

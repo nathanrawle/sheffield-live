@@ -40,7 +40,7 @@ func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func
 }
 
 func sameHostLinkURL(base *url.URL, raw string, predicate func(*url.URL) bool) (string, bool) {
-	raw = strings.TrimSpace(html.UnescapeString(raw))
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", false
 	}
