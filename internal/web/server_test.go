@@ -1443,7 +1443,7 @@ func TestAdminEventReviewDetailShowsExactIdentityMatches(t *testing.T) {
 	assertContains(t, body, "No live match")
 }
 
-func TestAdminEventReviewDetailShowsEmptySourceIdentityLinksState(t *testing.T) {
+func TestAdminEventReviewDetailShowsEmptyStatesAndSupersedeFormForOpenHistoricalDuplicate(t *testing.T) {
 	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
@@ -1463,28 +1463,12 @@ func TestAdminEventReviewDetailShowsEmptySourceIdentityLinksState(t *testing.T) 
 
 	body := renderPath(t, server, "/admin/event-review/82")
 	assertContains(t, body, "No source identity links recorded for this cluster.")
-}
-
-func TestAdminEventReviewDetailShowsEmptyExactIdentityMatchesState(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             84,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        1,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reviewed_duplicate",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/84")
 	assertContains(t, body, "No exact identity keys recorded for this cluster.")
+	assertContains(t, body, "No source observations recorded for this cluster.")
+	assertContains(t, body, "Supersede cluster")
+	assertContains(t, body, "Mark this cluster as superseded by another event-review cluster.")
+	assertContains(t, body, `name="action" value="supersede"`)
+	assertContains(t, body, `name="superseded_by_cluster_id"`)
 }
 
 func TestAdminEventReviewDetailShowsEmptySeparationsState(t *testing.T) {
@@ -1507,28 +1491,6 @@ func TestAdminEventReviewDetailShowsEmptySeparationsState(t *testing.T) {
 
 	body := renderPath(t, server, "/admin/event-review/80")
 	assertContains(t, body, "No active separations related to this cluster.")
-}
-
-func TestAdminEventReviewDetailShowsEmptySourceObservationsState(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             82,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        1,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reviewed_duplicate",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/82")
-	assertContains(t, body, "No source observations recorded for this cluster.")
 }
 
 func TestAdminEventReviewDetailShowsBlockedImportReviewReadiness(t *testing.T) {
@@ -1830,43 +1792,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 	}
 }
 
-func TestAdminEventReviewDetailShowsSelectedCandidateAcceptForm(t *testing.T) {
-	selectedStartAt := time.Date(2026, time.May, 12, 19, 30, 0, 0, time.UTC)
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             91,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        6,
-				ConflictType:   store.EventReviewConflictTypeImportReview,
-				ConflictReason: store.EventReviewConflictReasonIngestCandidate,
-				EvidenceCount:  2,
-			},
-			ImportReadiness: &store.EventReviewImportReadiness{
-				CandidateCount: 2,
-				SelectedCandidateReadiness: &store.EventReviewImportSelectedCandidateReadiness{
-					Eligible:            true,
-					EvidenceID:          801,
-					EvidenceFingerprint: "selected-eligible-fingerprint",
-					Title:               "Selected Candidate Title",
-					VenueSlug:           "selected-candidate-venue",
-					VenueText:           "Selected Candidate Venue",
-					StartAt:             &selectedStartAt,
-				},
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/91")
-	assertContains(t, body, "Accept selected candidate")
-	assertContains(t, body, `name="action" value="resolve_import_selected_candidate"`)
-	assertNotContains(t, body, `name="action" value="resolve_import_new_listing"`)
-}
-
 func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
 	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
@@ -1897,7 +1822,11 @@ func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
-	csrfToken := extractCSRFToken(t, getRR.Body.String())
+	body := getRR.Body.String()
+	assertContains(t, body, "Accept selected candidate")
+	assertContains(t, body, `name="action" value="resolve_import_selected_candidate"`)
+	assertNotContains(t, body, `name="action" value="resolve_import_new_listing"`)
+	csrfToken := extractCSRFToken(t, body)
 
 	form := url.Values{}
 	form.Set("csrf_token", csrfToken)
@@ -2894,31 +2823,6 @@ func TestAdminEventReviewDetailShowsSupersededByClusterLink(t *testing.T) {
 	assertContains(t, body, "cluster #99")
 	assertContains(t, body, "Resolution")
 	assertContains(t, body, "superseded")
-}
-
-func TestAdminEventReviewDetailShowsSupersedeForm(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             83,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        5,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reason-e",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/83")
-	assertContains(t, body, "Supersede cluster")
-	assertContains(t, body, "Mark this cluster as superseded by another event-review cluster.")
-	assertContains(t, body, `name="action" value="supersede"`)
-	assertContains(t, body, `name="superseded_by_cluster_id"`)
 }
 
 func TestAdminEventReviewDetailHidesSupersedeFormForTerminalCluster(t *testing.T) {
