@@ -73,14 +73,16 @@ func ParseYellowArchSourcePage(pageURL string, raw []byte, limit int) ParseResul
 }
 
 func parseYellowArchJSONLDScript(raw []byte) ([]map[string]any, bool, error) {
-	text := strings.TrimSpace(html.UnescapeString(string(raw)))
-	if text == "" {
-		return nil, false, nil
-	}
-
 	var payload any
-	if err := json.Unmarshal([]byte(text), &payload); err != nil {
-		return nil, false, fmt.Errorf("decode Yellow Arch JSON-LD: %w", err)
+	// Unescaping field values like &quot; before parsing can invalidate the entire script.
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		text := strings.TrimSpace(html.UnescapeString(string(raw)))
+		if text == "" {
+			return nil, false, nil
+		}
+		if err := json.Unmarshal([]byte(text), &payload); err != nil {
+			return nil, false, fmt.Errorf("decode Yellow Arch JSON-LD: %w", err)
+		}
 	}
 
 	var events []map[string]any
