@@ -962,7 +962,7 @@ type importReviewCandidateMaterial struct {
 func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
+}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
 	parsed, err := parseImportReviewCandidatePayload(evidence.Payload)
 	if err != nil {
 		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", cluster.ID, err))
@@ -1069,7 +1069,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d is not a valid event: %w", cluster.ID, err))
 	}
 
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, candidateInput.SourceName, candidateInput.SourceURL, "", "", "", candidateInput, entrypoint)
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, candidateInput.SourceName, candidateInput.SourceURL, "", "", "", candidateInput)
 	if selectedSourceKeys != nil {
 		selectedIdentities := ingest.SourceIdentitiesFromKeys(selectedSourceKeys)
 		if len(selectedIdentities.Keys()) == 0 {
@@ -1080,8 +1080,6 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 			SourceURL:             candidateInput.SourceURL,
 			Identities:            selectedIdentities,
 			PrimaryObservationKey: selectedIdentities.PrimaryKey(),
-			CandidateProvenance:   strings.TrimSpace(candidateInput.Provenance),
-			Entrypoint:            strings.TrimSpace(entrypoint),
 		}
 	}
 
@@ -1137,7 +1135,7 @@ func buildImportReviewSecondaryCandidatesTx(ctx context.Context, tx interface {
 		if row.EvidenceID == excludeEvidenceID {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_secondary_source_matching", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -1154,11 +1152,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	queryer
 }, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, candidate seedstore.EventReviewImportCandidateSummary, selectedSourceKeys []string) error {
 	now := time.Now().UTC()
-	entrypoint := "import_review_accept_new_listing"
-	if selectedSourceKeys != nil {
-		entrypoint = "import_review_accept_selected_candidate"
-	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1343,7 +1337,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if len(selectedSourceKeys) > 0 {
 		selectedSourceKeysArg = selectedSourceKeys
 	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1904,7 +1898,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if choicesPresent && len(selectedSourceKeys) > 0 {
 		selectedSourceKeysArg = selectedSourceKeys
 	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -2180,7 +2174,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	}
 
 	now := time.Now().UTC()
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, nil, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, nil, reviewSourceIdentityAuthoritative, now)
 	if err != nil {
 		return err
 	}
@@ -2196,7 +2190,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		return err
 	}
 	if len(selectedSourceKeys) > 0 {
-		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, reviewSourceIdentityAuthoritative, now)
 		if err != nil {
 			return err
 		}

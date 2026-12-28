@@ -3553,7 +3553,7 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 					SourceName:  fixture.sourceName,
 					SourceURL:   fixture.sourceURL,
 					CalendarURL: fixture.calendarURL,
-				}, "test_source_identity_conflict")
+				})
 				nowText := formatRFC3339UTC(time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC))
 				for _, key := range sourceCtx.Identities.LookupKeys() {
 					if _, err := db.Exec(`

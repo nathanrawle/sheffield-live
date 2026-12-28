@@ -12,8 +12,6 @@ type reviewSourceIdentityContext struct {
 	SourceURL             string
 	Identities            ingest.SourceIdentitySet
 	PrimaryObservationKey string
-	CandidateProvenance   string
-	Entrypoint            string
 }
 
 type reviewSourceIdentityMode int
@@ -23,11 +21,8 @@ const (
 	reviewSourceIdentityAuthoritative
 )
 
-func reviewSourceIdentityContextForCandidateInput(mode reviewSourceIdentityMode, sourceName, sourceURL, authoritativeSourceName, authoritativeSourceURL, authoritativeSourceEventKey string, candidate review.CandidateInput, entrypoint string) reviewSourceIdentityContext {
-	ctx := reviewSourceIdentityContext{
-		CandidateProvenance: strings.TrimSpace(candidate.Provenance),
-		Entrypoint:          strings.TrimSpace(entrypoint),
-	}
+func reviewSourceIdentityContextForCandidateInput(mode reviewSourceIdentityMode, sourceName, sourceURL, authoritativeSourceName, authoritativeSourceURL, authoritativeSourceEventKey string, candidate review.CandidateInput) reviewSourceIdentityContext {
+	var ctx reviewSourceIdentityContext
 	switch mode {
 	case reviewSourceIdentityAuthoritative:
 		ctx.SourceName = firstNonEmptyReviewString(authoritativeSourceName, sourceName, candidate.SourceName)

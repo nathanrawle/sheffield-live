@@ -335,7 +335,7 @@ func recordEventReviewClusterObservationsForStageInputTx(ctx context.Context, tx
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
 		Provenance:                        strings.TrimSpace(parsed.Provenance),
 	}
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, stageInput.SourceName, stageInput.SourceURL, "", "", "", candidate, "event_review_import_staging")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, stageInput.SourceName, stageInput.SourceURL, "", "", "", candidate)
 	if sourceCtx.PrimaryObservationKey == "" {
 		return nil
 	}
