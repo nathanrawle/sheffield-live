@@ -656,30 +656,8 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 
 	uidKey := mustSourceIdentityKey(t, uid)
 	urlKey := mustSourceIdentityKey(t, detailURL)
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, dirtyID, sourceID, uidKey, "2026-05-09T10:00:00Z", "2026-05-09T10:00:00Z"); err != nil {
-		t.Fatalf("insert uid source link: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, otherID, sourceID, urlKey, "2026-05-09T10:00:00Z", "2026-05-09T10:00:00Z"); err != nil {
-		t.Fatalf("insert url source link: %v", err)
-	}
+	mustInsertAuthoritativeSourceLink(t, db, dirtySlug, source, feedURL, uidKey)
+	mustInsertAuthoritativeSourceLink(t, db, otherSlug, source, feedURL, urlKey)
 
 	repair, err := st.RepairEventTitlesFromReport(ctx, mustReviewCatalog(t), leadmillTitleRepairReport(startAt, uid, dirty, detailURL), true)
 	if err != nil {
