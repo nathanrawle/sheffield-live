@@ -83,6 +83,9 @@ func TestReviewClustersFromReportClustersByUID(t *testing.T) {
 	if got, want := len(clusters[1].Candidates), 1; got != want {
 		t.Fatalf("second cluster candidates = %d, want %d", got, want)
 	}
+	if got, want := clusters[1].Notes, "Created from manual ingest run 42 review staging."; got != want {
+		t.Fatalf("second cluster notes = %q, want %q", got, want)
+	}
 }
 
 func TestReviewClustersFromReportSplitsUnsafeUIDByStart(t *testing.T) {
@@ -990,41 +993,6 @@ func TestReviewClustersFromReportCleansVenueAffixBeforeFallbackClustering(t *tes
 		if got, want := candidate.Name, "Late Junction"; got != want {
 			t.Fatalf("candidate %d name = %q, want %q", i, got, want)
 		}
-	}
-}
-
-func TestReviewClustersFromReportEmitsSingletons(t *testing.T) {
-	report := successfulReviewStageReport(
-		CalendarReport{
-			URL: "https://calendar.example.test/one.ics",
-			Candidates: []EventCandidate{
-				{
-					UID:      "one",
-					Summary:  "One",
-					Location: "Sidney & Matilda",
-					StartAt:  "2026-05-01T19:00:00Z",
-				},
-				{
-					Summary:  "Two",
-					Location: "Sidney & Matilda",
-					StartAt:  "2026-05-02T19:00:00Z",
-				},
-			},
-		},
-	)
-
-	clusters := ReviewClustersFromReport(report)
-	if got, want := len(clusters), 2; got != want {
-		t.Fatalf("clusters = %d, want %d", got, want)
-	}
-	if got, want := clusters[0].Title, "New listing review: One"; got != want {
-		t.Fatalf("first cluster title = %q, want %q", got, want)
-	}
-	if got, want := clusters[1].Title, "New listing review: Two"; got != want {
-		t.Fatalf("second cluster title = %q, want %q", got, want)
-	}
-	if got, want := clusters[0].Notes, "Created from manual ingest run 42 review staging."; got != want {
-		t.Fatalf("notes = %q, want %q", got, want)
 	}
 }
 
