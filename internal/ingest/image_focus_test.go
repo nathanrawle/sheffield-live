@@ -479,7 +479,7 @@ func TestVerticalRectangleFocusIgnoresRepeatingVerticalStripes(t *testing.T) {
 		if x/12%2 == 0 {
 			c = color.RGBA{R: 230, G: 226, B: 214, A: 255}
 		}
-		fillRect(img, image.Rect(x, 0, minInt(180, x+12), 120), c)
+		fillRect(img, image.Rect(x, 0, min(180, x+12), 120), c)
 	}
 
 	red, green, blue, luma, width, height := focusTestSample(img)
@@ -571,9 +571,9 @@ func focusTestSample(img image.Image) ([]float64, []float64, []float64, []float6
 	blue := make([]float64, sampleWidth*sampleHeight)
 	luma := make([]float64, sampleWidth*sampleHeight)
 	for y := 0; y < sampleHeight; y++ {
-		srcY := bounds.Min.Y + minInt(height-1, y*height/sampleHeight)
+		srcY := bounds.Min.Y + min(height-1, y*height/sampleHeight)
 		for x := 0; x < sampleWidth; x++ {
-			srcX := bounds.Min.X + minInt(width-1, x*width/sampleWidth)
+			srcX := bounds.Min.X + min(width-1, x*width/sampleWidth)
 			c := color.NRGBAModel.Convert(img.At(srcX, srcY)).(color.NRGBA)
 			idx := y*sampleWidth + x
 			r := float64(c.R) / 255
