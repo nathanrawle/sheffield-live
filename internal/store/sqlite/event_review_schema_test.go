@@ -495,38 +495,32 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		_, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		sourceID := insertStoreTestSource(t, db)
-		eventA := lookupOrInsertTestEvent(t, db, "separation-event-a")
-		eventB := lookupOrInsertTestEvent(t, db, "separation-event-b")
-		eventAKey := seedstore.EventReviewSeparationEventEndpointKey(eventA)
-		eventBKey := seedstore.EventReviewSeparationEventEndpointKey(eventB)
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventAKey + " ",
-			EventID: int64Ptr(eventA),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventBKey,
-			EventID: int64Ptr(eventB),
-		}, true, "trimmed rejection", time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected untrimmed endpoint key error")
+		// The insert trigger would reject padded identity hashes before the TRIM checks run.
+		if _, err := db.Exec("DROP TRIGGER IF EXISTS event_review_separations_validate_endpoint_keys_insert"); err != nil {
+			t.Fatal(err)
 		}
-
-		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-trim", seedstore.EventReviewIdentityKeyKindSource, "normalized-trim")
-		if _, err := insertEventReviewEvidence(t, db, sourceID, nil, "fingerprint-trim", ""); err != nil {
-			t.Fatalf("insert evidence for trimming test: %v", err)
+		identity := func(hash string) seedstore.EventReviewSeparationEndpoint {
+			id := insertEventReviewIdentityKeyOK(t, db, hash, seedstore.EventReviewIdentityKeyKindSource, hash)
+			return seedstore.EventReviewSeparationEndpoint{
+				Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
+				Key:           "identity:" + hash,
+				IdentityKeyID: &id,
+			}
 		}
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           "identity:identity-trim ",
-			IdentityKeyID: int64Ptr(identityKeyID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventBKey,
-			EventID: int64Ptr(eventB),
-		}, true, "trimmed rejection", time.Date(2026, time.May, 15, 10, 45, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 45, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected untrimmed endpoint key error for identity endpoint")
+		a, b := identity("trim-a"), identity("trim-b")
+		now := time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC)
+		checkTrim := func(a, b seedstore.EventReviewSeparationEndpoint, want string) {
+			t.Helper()
+			_, err := insertEventReviewSeparation(t, db, a, b, true, "trimmed rejection", now, now)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("expected %q, got %v", want, err)
+			}
 		}
+		paddedA, paddedB := a, b
+		paddedA.Key += " "
+		paddedB.Key += " "
+		checkTrim(paddedA, b, "CHECK constraint failed: TRIM(endpoint_a_key) = endpoint_a_key")
+		checkTrim(a, paddedB, "CHECK constraint failed: TRIM(endpoint_b_key) = endpoint_b_key")
 	})
 
 	t.Run("rejects_mismatched_evidence_or_identity_keys", func(t *testing.T) {
@@ -536,28 +530,23 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		sourceID := insertStoreTestSource(t, db)
 		evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "fingerprint-separation-trigger", "")
 		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-separation-trigger", seedstore.EventReviewIdentityKeyKindExact, "normalized-separation-trigger")
-		eventID := lookupOrInsertTestEvent(t, db, "separation-trigger-event")
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
+		event := eventReviewEventSeparationEndpoint(lookupOrInsertTestEvent(t, db, "separation-trigger-event"))
+		now := time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC)
+		_, err := insertEventReviewSeparation(t, db, event, seedstore.EventReviewSeparationEndpoint{
 			Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 			Key:        "evidence:not-the-fingerprint",
-			EvidenceID: int64Ptr(evidenceID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     seedstore.EventReviewSeparationEventEndpointKey(eventID),
-			EventID: int64Ptr(eventID),
-		}, true, "mismatched evidence key", time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected mismatched evidence key error")
+			EvidenceID: &evidenceID,
+		}, true, "mismatched evidence key", now, now)
+		if err == nil || !strings.Contains(err.Error(), "event review separation endpoint_b_key must match referenced evidence fingerprint") {
+			t.Errorf("expected mismatched evidence key error, got %v", err)
 		}
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
+		_, err = insertEventReviewSeparation(t, db, event, seedstore.EventReviewSeparationEndpoint{
 			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
 			Key:           "identity:not-the-hash",
-			IdentityKeyID: int64Ptr(identityKeyID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     seedstore.EventReviewSeparationEventEndpointKey(eventID),
-			EventID: int64Ptr(eventID),
-		}, true, "mismatched identity key", time.Date(2026, time.May, 15, 10, 47, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 47, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected mismatched identity key error")
+			IdentityKeyID: &identityKeyID,
+		}, true, "mismatched identity key", now, now)
+		if err == nil || !strings.Contains(err.Error(), "event review separation endpoint_b_key must match referenced identity hash") {
+			t.Errorf("expected mismatched identity key error, got %v", err)
 		}
 	})
 }
