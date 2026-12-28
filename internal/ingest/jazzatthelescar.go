@@ -16,6 +16,7 @@ var (
 	jazzAtTheLescarDefaultTimePattern = regexp.MustCompile(`(?i)music\s+(\d{1,2}(?::\d{2})?\s*[ap]m)`)
 	jazzAtTheLescarInlineTimePattern  = regexp.MustCompile(`(?i)\b(?:music|start)\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]m)\b`)
 	jazzAtTheLescarUpdatedPattern     = regexp.MustCompile(`(?i)Page\s+last\s+updated:\s*(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+(\d{4})`)
+	jazzAtTheLescarYearPattern        = regexp.MustCompile(`\b\d{4}\b`)
 	jazzAtTheLescarMonthPattern       = regexp.MustCompile(`(?i)\b(January|February|March|April|May|June|July|August|September|October|November|December)\b`)
 	jazzAtTheLescarDayPattern         = regexp.MustCompile(`(?i)\b(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+)?(\d{1,2})(?:st|nd|rd|th)?\b`)
 )
@@ -184,10 +185,18 @@ func jazzAtTheLescarStartAt(datePart, startTime string, updatedDate time.Time) (
 	}
 
 	loc := updatedDate.Location()
+	year := updatedDate.Year()
+	if dayMatch[1] == "29" && strings.EqualFold(monthMatch[1], "February") &&
+		updatedDate.Month() > time.February && !jazzAtTheLescarYearPattern.MatchString(datePart) &&
+		time.Date(year+1, time.March, 0, 0, 0, 0, 0, loc).Day() == 29 {
+		year++
+	}
+
+	value := fmt.Sprintf("%s %s %d %s", dayMatch[1], monthMatch[1], year, startTime)
 	var candidate time.Time
 	var err error
 	for _, layout := range []string{"2 January 2006 3:04pm", "2 January 2006 3pm"} {
-		candidate, err = time.ParseInLocation(layout, dayMatch[1]+" "+monthMatch[1]+" "+fmt.Sprintf("%d", updatedDate.Year())+" "+startTime, loc)
+		candidate, err = time.ParseInLocation(layout, value, loc)
 		if err == nil {
 			break
 		}
