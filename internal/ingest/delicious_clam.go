@@ -11,6 +11,7 @@ import (
 
 const deliciousClamVenueName = "Delicious Clam"
 const deliciousClamVenueSlug = "delicious-clam"
+const deliciousClamClockPattern = `(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)|\d{2}[:.]\d{2})\b`
 
 var (
 	deliciousClamLegacySeparatorPattern = regexp.MustCompile(`(?is)\* \* \*`)
@@ -22,9 +23,10 @@ var (
 	deliciousClamSkiddleWhatsOnPathPattern = regexp.MustCompile(`(?i)^/whats-on/Sheffield/Delicious-Clam/[^/]+/\d+/?$`)
 	deliciousClamLongDatePattern           = regexp.MustCompile(`(?i)(?:\b(?:mon|tues|wednes|thurs|fri|sat|sun)(?:day)?\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+(20\d{2})`)
 	deliciousClamSlashDatePattern          = regexp.MustCompile(`(?i)\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b`)
-	deliciousClamPerformanceStartsPattern  = regexp.MustCompile(`(?i)performance starts\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
-	deliciousClamFromPattern               = regexp.MustCompile(`(?i)\bfrom\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})`)
-	deliciousClamTimePattern               = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{2}:\d{2})\b`)
+	deliciousClamPerformanceStartsPattern  = regexp.MustCompile(`(?i)\bperformance starts\s*` + deliciousClamClockPattern)
+	deliciousClamFromPattern               = regexp.MustCompile(`(?i)\bfrom\s*` + deliciousClamClockPattern)
+	deliciousClamTimePattern               = regexp.MustCompile(`(?i)\b` + deliciousClamClockPattern)
+	deliciousClamPricePattern              = regexp.MustCompile(`[£$€]\s*\d+(?:,\d{3})*(?:\.\d{1,2})?`)
 	deliciousClamNonMusicPattern           = regexp.MustCompile(`(?i)\b(?:comedy|films?|workshops?|markets?|talks?|quiz|quizzes|theatre|poetry)\b`)
 	deliciousClamVenueFieldPattern         = regexp.MustCompile(`(?i)\b(?:venue|location)\b\s*:?\s*delicious clam\b`)
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
@@ -382,6 +384,8 @@ func deliciousClamTimeText(lines []string, dateIndex int) string {
 }
 
 func deliciousClamPreferredTimeText(line string) string {
+	// Dotted prices look like clocks. Keep the symbol so "from £12 7pm" does not become "from 7pm".
+	line = deliciousClamPricePattern.ReplaceAllLiteralString(line, "£")
 	for _, pattern := range []*regexp.Regexp{
 		deliciousClamPerformanceStartsPattern,
 		deliciousClamFromPattern,
