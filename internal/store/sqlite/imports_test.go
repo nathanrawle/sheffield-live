@@ -31,7 +31,17 @@ func TestImportWriteMethods(t *testing.T) {
 	eventCount := mustCount(t, db, "events")
 	sourceCount := mustCount(t, db, "sources")
 
-	sourceID, err := st.EnsureSource(ctx, "Sidney & Matilda listings", "https://www.sidneyandmatilda.com/")
+	const sourceName = "Sidney & Matilda listings"
+	const sourceURL = "https://www.sidneyandmatilda.com/"
+
+	if _, err := st.EnsureSource(ctx, " ", " "); err == nil || err.Error() != "source name is required" {
+		t.Fatalf("blank name and URL: %v", err)
+	}
+	if _, err := st.EnsureSource(ctx, sourceName, " "); err == nil || err.Error() != "source URL is required" {
+		t.Fatalf("blank URL: %v", err)
+	}
+
+	sourceID, err := st.EnsureSource(ctx, " "+sourceName+" ", " "+sourceURL+" ")
 	if err != nil {
 		t.Fatalf("ensure new source: %v", err)
 	}
@@ -39,7 +49,7 @@ func TestImportWriteMethods(t *testing.T) {
 		t.Fatalf("sources after new ensure = %d, want %d", got, want)
 	}
 
-	existingSourceID, err := st.EnsureSource(ctx, "Sidney & Matilda listings", "https://www.sidneyandmatilda.com/")
+	existingSourceID, err := st.EnsureSource(ctx, sourceName, sourceURL)
 	if err != nil {
 		t.Fatalf("ensure existing source: %v", err)
 	}
@@ -94,50 +104,6 @@ func TestImportWriteMethods(t *testing.T) {
 	}
 	if got := mustCount(t, db, "events"); got != eventCount {
 		t.Fatalf("events = %d, want %d", got, eventCount)
-	}
-}
-
-func TestEnsureSourceReturnsStableID(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
-	beforeCount := mustCount(t, db, "sources")
-
-	const sourceName = "Replay source"
-	const sourceURL = "https://example.test/replay"
-
-	if _, err := st.EnsureSource(ctx, " ", " "); err == nil || err.Error() != "source name is required" {
-		t.Fatalf("blank name and URL: %v", err)
-	}
-	if _, err := st.EnsureSource(ctx, sourceName, " "); err == nil || err.Error() != "source URL is required" {
-		t.Fatalf("blank URL: %v", err)
-	}
-
-	firstID, err := st.EnsureSource(ctx, " "+sourceName+" ", " "+sourceURL+" ")
-	if err != nil {
-		t.Fatalf("first ensure source: %v", err)
-	}
-	secondID, err := st.EnsureSource(ctx, sourceName, sourceURL)
-	if err != nil {
-		t.Fatalf("second ensure source: %v", err)
-	}
-	if firstID != secondID {
-		t.Fatalf("source IDs differ: first %d second %d", firstID, secondID)
-	}
-	if got, want := mustCount(t, db, "sources"), beforeCount+1; got != want {
-		t.Fatalf("sources rows = %d, want %d", got, want)
 	}
 }
 
