@@ -1410,6 +1410,7 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 1 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 1", got)
 	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal exact replay")
 	if err := db.QueryRow(`
 		SELECT COUNT(*)
 		FROM event_review_cluster_evidence
@@ -2610,6 +2611,7 @@ func TestStageEventReviewEvidenceFindsTerminalClusterViaProvenanceOnlyEvidence(t
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 2 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 2", got)
 	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal compatible reuse")
 }
 
 func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t *testing.T) {
@@ -2795,6 +2797,7 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 1 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 1", got)
 	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal revised evidence")
 
 	secondRunID := mustCreateImportRun(t, st, "terminal revision replay")
 	second, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -3431,4 +3434,21 @@ func mustCreateImportRun(t *testing.T, st *Store, notes string) int64 {
 		t.Fatalf("create import run: %v", err)
 	}
 	return runID
+}
+
+func assertImportRunEvidenceLinkReason(t *testing.T, db *sql.DB, runID, clusterID, evidenceID int64, want string) {
+	t.Helper()
+	var got string
+	if err := db.QueryRow(`
+		SELECT link_reason
+		FROM import_run_event_review_evidence
+		WHERE import_run_id = ?
+			AND cluster_id = ?
+			AND evidence_id = ?
+	`, runID, clusterID, evidenceID).Scan(&got); err != nil {
+		t.Fatalf("load import run evidence link reason: %v", err)
+	}
+	if got != want {
+		t.Fatalf("import run evidence link reason = %q, want %q", got, want)
+	}
 }

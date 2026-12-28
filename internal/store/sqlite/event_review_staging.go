@@ -1152,7 +1152,7 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 		if exactReplay {
 			result.EvidenceID = existingEvidence.EvidenceID
 			result.Reused = true
-			if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, terminalCluster.ID, result.EvidenceID, terminalEvidenceProvenanceReason(true, false, false), now); err != nil {
+			if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, terminalCluster.ID, result.EvidenceID, eventReviewEvidenceProvenanceReasonExact, now); err != nil {
 				return result, err
 			}
 			if terminalResolution != nil && terminalResolution.AppliedAutoResolution != nil {
@@ -1187,7 +1187,7 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 		if err := fillEventReviewEvidenceEventIDTx(ctx, tx, result.EvidenceID, stageInput.EventID, now); err != nil {
 			return result, err
 		}
-		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, terminalCluster.ID, result.EvidenceID, terminalEvidenceProvenanceReason(exactReplay, compatibleFresh, false), now); err != nil {
+		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, terminalCluster.ID, result.EvidenceID, eventReviewEvidenceProvenanceReasonCompatible, now); err != nil {
 			return result, err
 		}
 		if terminalResolution != nil && terminalResolution.AppliedAutoResolution != nil {
@@ -1248,7 +1248,7 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	if err := linkEventReviewIdentityKeysToClusterTx(ctx, tx, successorCluster.ID, identityRows, now); err != nil {
 		return result, err
 	}
-	if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, successorCluster.ID, result.EvidenceID, terminalEvidenceProvenanceReason(false, false, true), now); err != nil {
+	if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, successorCluster.ID, result.EvidenceID, eventReviewEvidenceProvenanceReasonRevised, now); err != nil {
 		return result, err
 	}
 	if !successorCreated {
@@ -1278,19 +1278,6 @@ func eventReviewObservationScopeForClusterSummary(summary seedstore.EventReviewC
 		return ""
 	}
 	return scope
-}
-
-func terminalEvidenceProvenanceReason(exactReplay, compatibleFresh, successor bool) string {
-	if exactReplay {
-		return eventReviewEvidenceProvenanceReasonExact
-	}
-	if compatibleFresh {
-		return eventReviewEvidenceProvenanceReasonCompatible
-	}
-	if successor {
-		return eventReviewEvidenceProvenanceReasonRevised
-	}
-	return eventReviewEvidenceProvenanceReasonStaged
 }
 
 func upsertEventReviewEvidenceTx(ctx context.Context, tx interface {
