@@ -796,7 +796,6 @@ type eventReviewClusterReport struct {
 }
 
 type eventReviewClusterReportItem struct {
-	ID                   int64   `json:"-"`
 	ClusterID            int64   `json:"cluster_id,omitempty"`
 	Title                string  `json:"title"`
 	CandidateCount       int     `json:"candidate_count"`
@@ -1611,7 +1610,6 @@ func createEventReviewClustersFromReport(ctx context.Context, st eventReviewClus
 		}
 		supersededClusterIDs := mergeStageSupersededClusterIDs(results)
 		stage.EventReviewClusters = append(stage.EventReviewClusters, eventReviewClusterReportItem{
-			ID:                   clusterID,
 			ClusterID:            clusterID,
 			Title:                cluster.Title,
 			CandidateCount:       len(cluster.Candidates),
