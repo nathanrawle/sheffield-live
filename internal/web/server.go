@@ -1949,14 +1949,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "expected version is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canSaveEventReviewSourceIdentityChoices(cluster) {
@@ -2032,14 +2026,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "expected version is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveHistoricalDuplicateEventReviewCluster(cluster) {
@@ -2066,14 +2054,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canKeepHistoricalDuplicateEventReviewClusterSeparate(cluster) {
@@ -2111,14 +2093,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canOverrideHistoricalDuplicateEventReviewClusterActions(cluster) {
@@ -2144,14 +2120,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "expected version is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptImportReviewEventReviewCluster(cluster) {
@@ -2173,14 +2143,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "expected version is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSelectedImportCandidateEventReviewCluster(cluster) {
@@ -2217,14 +2181,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "supported target basis is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSupportingSourceEventReviewCluster(cluster) {
@@ -2262,14 +2220,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "target event id is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSupportingSourceEventReviewCluster(cluster) {
@@ -2309,14 +2261,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 				return
 			}
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveAuthoritativeImportEventReviewCluster(cluster, evidenceID) {
@@ -2358,14 +2304,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "expected version is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveTitleRepairEventReviewCluster(cluster) {
@@ -2397,14 +2337,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "slug conflict event id is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveTitleRepairSlugConflictEventReviewCluster(cluster) {
@@ -2432,19 +2366,28 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// loadEventReviewCluster writes the HTTP error response itself when it returns false.
+func (s *Server) loadEventReviewCluster(w http.ResponseWriter, r *http.Request, clusterID int64) (store.EventReviewClusterDetail, bool) {
+	cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
+	if err != nil {
+		s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
+		http.Error(w, "load event review cluster", http.StatusInternalServerError)
+		return store.EventReviewClusterDetail{}, false
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return store.EventReviewClusterDetail{}, false
+	}
+	return cluster, true
+}
+
 func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Request, clusterID int64) {
 	if s.eventReviewStore == nil {
 		http.NotFound(w, r)
 		return
 	}
-	cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-	if err != nil {
-		s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-		http.Error(w, "load event review cluster", http.StatusInternalServerError)
-		return
-	}
+	cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
 	data := PageData{
