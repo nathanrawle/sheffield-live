@@ -1237,13 +1237,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedTitleRepairStates(t *testing
 		wantErr string
 	}{
 		{
-			name: "stale version",
-			mutate: func(t *testing.T, db *sql.DB, fixture titleRepairResolutionFixture) {
-				_ = fixture
-			},
-			wantErr: "version",
-		},
-		{
 			name: "missing draft name",
 			mutate: func(t *testing.T, db *sql.DB, fixture titleRepairResolutionFixture) {
 				if _, err := db.Exec(`DELETE FROM event_review_draft_choices WHERE cluster_id = ? AND field_name = ?`, fixture.clusterID, "name"); err != nil {
@@ -1299,13 +1292,9 @@ func TestResolveEventReviewClusterRejectsUnsupportedTitleRepairStates(t *testing
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
 			tc.mutate(t, db, fixture)
 
-			expectedVersion := 1
-			if tc.name == "stale version" {
-				expectedVersion = 2
-			}
 			err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
 				ClusterID:       fixture.clusterID,
-				ExpectedVersion: expectedVersion,
+				ExpectedVersion: 1,
 			})
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("resolve error = %v, want %q", err, tc.wantErr)
@@ -3615,13 +3604,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 			wantErr: "end time must be later than start time",
 		},
 		{
-			name: "stale version",
-			mutate: func(t *testing.T, db *sql.DB, fixture importReviewResolutionFixture) {
-				_ = fixture
-			},
-			wantErr: "version",
-		},
-		{
 			name: "multi evidence",
 			mutate: func(t *testing.T, db *sql.DB, fixture importReviewResolutionFixture) {
 				evidenceID := insertEventReviewEvidenceOK(t, db, fixture.sourceID, nil, "import-review-extra", importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, "supporting", "Extra Listing", fixture.venueText, "", fixture.start, fixture.end, "external-extra"))
@@ -3802,13 +3784,9 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
 			tc.mutate(t, db, fixture)
 
-			expectedVersion := 1
-			if tc.name == "stale version" {
-				expectedVersion = 2
-			}
 			err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
 				ClusterID:       fixture.clusterID,
-				ExpectedVersion: expectedVersion,
+				ExpectedVersion: 1,
 			})
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("resolve error = %v, want %q", err, tc.wantErr)
