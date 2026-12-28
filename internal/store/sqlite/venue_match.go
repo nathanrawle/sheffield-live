@@ -558,9 +558,6 @@ func displayNameFromSlug(slug string) string {
 		return ""
 	}
 	for i, part := range parts {
-		if part == "" {
-			continue
-		}
 		parts[i] = strings.ToUpper(part[:1]) + strings.ToLower(part[1:])
 	}
 	return strings.Join(parts, " ")
