@@ -762,27 +762,15 @@ func findExistingAuthoritativeEventForDescriptionRepairTx(ctx context.Context, t
 	} else if ok {
 		return legacy, true, nil
 	}
-	if matched, found, ambiguous, err := uniqueLiveEventMatchForEventSourceTx(ctx, tx, incoming, sourceID); err != nil {
-		return eventRecord{}, false, err
-	} else if found && !ambiguous {
-		return matched, true, nil
-	}
-	return eventRecord{}, false, nil
-}
 
-func uniqueLiveEventMatchForEventSourceTx(ctx context.Context, q queryer, event domain.Event, sourceID int64) (eventRecord, bool, bool, error) {
-	result, err := matchLiveEventsBySourceIdentityTx(ctx, q, sourceID, event.Slug, event.Name, event.VenueSlug, event.Start)
+	matches, err := loadLiveEventRecordsByFingerprintAndSourceTx(ctx, tx, sourceID, incoming.Name, incoming.VenueSlug, incoming.Start)
 	if err != nil {
-		return eventRecord{}, false, false, err
+		return eventRecord{}, false, err
 	}
-	switch len(result) {
-	case 0:
-		return eventRecord{}, false, false, nil
-	case 1:
-		return result[0], true, false, nil
-	default:
-		return eventRecord{}, false, true, nil
+	if len(matches) != 1 {
+		return eventRecord{}, false, nil
 	}
+	return matches[0], true, nil
 }
 
 func matchLiveEventsByIdentityTx(ctx context.Context, q queryer, slug, name, venueSlug string, start time.Time) ([]eventRecord, error) {
@@ -799,34 +787,6 @@ func matchLiveEventsByIdentityTx(ctx context.Context, q queryer, slug, name, ven
 	}
 
 	records, err := loadLiveEventRecordsByFingerprintTx(ctx, q, name, venueSlug, start)
-	if err != nil {
-		return nil, err
-	}
-	for _, record := range records {
-		matched[record.ID] = record
-	}
-
-	out := make([]eventRecord, 0, len(matched))
-	for _, record := range matched {
-		out = append(out, record)
-	}
-	return out, nil
-}
-
-func matchLiveEventsBySourceIdentityTx(ctx context.Context, q queryer, sourceID int64, slug, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	matched := make(map[int64]eventRecord)
-
-	if strings.TrimSpace(slug) != "" {
-		record, ok, err := loadLiveEventRecordBySlugAndSourceTx(ctx, q, slug, sourceID)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			matched[record.ID] = record
-		}
-	}
-
-	records, err := loadLiveEventRecordsByFingerprintAndSourceTx(ctx, q, sourceID, name, venueSlug, start)
 	if err != nil {
 		return nil, err
 	}
@@ -1664,41 +1624,6 @@ func loadLiveEventRecordBySlugTx(ctx context.Context, q queryer, slug string) (e
 		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
 		LIMIT 1
 	`, slug, string(domain.OriginLive), string(domain.PublicationStateWithheld))
-}
-
-func loadLiveEventRecordBySlugAndSourceTx(ctx context.Context, q queryer, slug string, sourceID int64) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
-		WHERE e.slug = ? AND e.source_id = ? AND e.origin = ?
-		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-		LIMIT 1
-	`, slug, sourceID, string(domain.OriginLive), string(domain.PublicationStateWithheld))
 }
 
 func loadLiveEventRecordsByFingerprintTx(ctx context.Context, q queryer, name, venueSlug string, start time.Time) ([]eventRecord, error) {
