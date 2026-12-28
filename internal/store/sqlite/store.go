@@ -751,8 +751,8 @@ func insertEvent(ctx context.Context, tx execer, event domain.Event, venueID, so
 		nullableRFC3339UTC(event.End),
 		event.Genre, event.Status, event.Description,
 		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
@@ -1161,10 +1161,6 @@ func normalizedImageFocus(x, y int) ingest.ImageFocus {
 		X: ingest.NormalizeExplicitImageFocusValue(x),
 		Y: ingest.NormalizeExplicitImageFocusValue(y),
 	}
-}
-
-func normalizedImageFocusValue(value int) int {
-	return ingest.NormalizeExplicitImageFocusValue(value)
 }
 
 type decoratedEventLinks struct {

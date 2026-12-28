@@ -542,7 +542,7 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 			calendar_url = ?,
 			last_checked_at = ?
 		WHERE id = ?
-	`, nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
+	`, nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusX), ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
 		return err
 	}
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
@@ -1001,8 +1001,8 @@ func insertEventTx(ctx context.Context, tx interface {
 		nullableRFC3339UTC(event.End),
 		event.Genre, event.Status, event.Description,
 		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
@@ -1088,7 +1088,7 @@ func updateEventAuthoritativelyTx(ctx context.Context, tx interface {
 			origin = ?,
 			publication_state = ?
 		WHERE id = ?
-	`, venueID, sourceID, updated.Name, formatRFC3339UTC(updated.Start), nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), string(updated.Origin), string(updated.PublicationState), existing.ID); err != nil {
+	`, venueID, sourceID, updated.Name, formatRFC3339UTC(updated.Start), nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusX), ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), string(updated.Origin), string(updated.PublicationState), existing.ID); err != nil {
 		return domain.Event{}, err
 	}
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
@@ -2317,8 +2317,8 @@ func upsertEventTx(ctx context.Context, tx interface {
 		nullableRFC3339UTC(event.End),
 		event.Genre, event.Status, event.Description,
 		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
@@ -2427,8 +2427,8 @@ func updateEventRecordFieldsTx(ctx context.Context, tx interface {
 		incomingImageURL, strings.TrimSpace(event.ImageAlt),
 		incomingImageURL, event.ImageWidth,
 		incomingImageURL, event.ImageHeight,
-		incomingImageURL, normalizedImageFocusValue(event.ImageFocusX),
-		incomingImageURL, normalizedImageFocusValue(event.ImageFocusY),
+		incomingImageURL, ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		incomingImageURL, ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
