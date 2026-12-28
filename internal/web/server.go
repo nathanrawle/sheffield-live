@@ -143,11 +143,9 @@ type PageData struct {
 	Active                                           string
 	Content                                          template.HTML
 	Now                                              time.Time
-	Events                                           []domain.Event
 	EventBoard                                       EventBoard
 	EventDetail                                      EventDetailView
 	VenueNames                                       map[string]string
-	Event                                            domain.Event
 	EventSecondarySources                            []store.EventSecondarySourceInfo
 	EventGenres                                      []genre.Match
 	Venues                                           []domain.Venue
@@ -1512,7 +1510,6 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 		MetaDescription:       venue.Description,
 		Now:                   s.now(),
 		Venue:                 venue,
-		VenueNames:            map[string]string{venue.Slug: venue.Name},
 		VenueEvents:           sortEventsForDisplay(upcomingEvents(events, s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
@@ -2814,9 +2811,7 @@ func (s *Server) serveEvent(w http.ResponseWriter, r *http.Request, event domain
 		MetaDescription:       event.Description,
 		Active:                "events",
 		Now:                   s.now(),
-		Event:                 event,
 		EventDetail:           newEventPresenter(venueNames, map[string]string{venue.Slug: venue.Neighbourhood}, s.localLocation).Detail(event, venue, sourceImages),
-		VenueNames:            venueNames,
 		EventSecondarySources: secondarySources,
 		EventGenres:           eventGenres,
 		Venue:                 venue,
@@ -2875,7 +2870,6 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 		Active:          "venues",
 		Now:             now,
 		Venue:           venue,
-		VenueNames:      venueNames,
 		VenueEvents:     venueEvents,
 		VenueTimelineSections: buildVenueTimelineSections(
 			venueEvents,
