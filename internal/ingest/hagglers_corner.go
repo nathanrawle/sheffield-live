@@ -432,9 +432,8 @@ func hagglersCornerParseDate(value string, loc *time.Location) (time.Time, error
 	if len(fields) == 0 {
 		return time.Time{}, fmt.Errorf("missing date")
 	}
+	fields[0] = dayOrdinalPattern.ReplaceAllString(fields[0], "$1")
 	value = strings.Join(fields, " ")
-	value = strings.NewReplacer("st ", " ", "nd ", " ", "rd ", " ", "th ", " ").Replace(value)
-	value = strings.TrimSpace(strings.NewReplacer("st", "", "nd", "", "rd", "", "th", "").Replace(value))
 
 	layouts := []string{
 		"2 January 2006",

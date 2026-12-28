@@ -60,6 +60,19 @@ func TestParseHagglersCornerDetailPageParsesMusicEvent(t *testing.T) {
 	}
 }
 
+func TestParseHagglersCornerDetailPageParsesAugust(t *testing.T) {
+	for _, date := range []string{"Sat 15th August 2026", "15th Aug 2026", "15/08/2026", "2026-08-15"} {
+		body := hagglersCornerDetailHTML("Saturday DJ Set", "<p>"+date+", 7pm</p>")
+		result := ParseHagglersCornerDetailPage("https://hagglerscorner.co.uk/saturday-dj-set/", body)
+		if len(result.Candidates) != 1 {
+			t.Fatalf("%s: expected one candidate, got %#v", date, result)
+		}
+		if got, want := result.Candidates[0].StartAt, "2026-08-15T18:00:00Z"; got != want {
+			t.Errorf("%s: start at = %q, want %q", date, got, want)
+		}
+	}
+}
+
 func TestParseHagglersCornerDetailPageRejectsNonMusicEvents(t *testing.T) {
 	tests := []struct {
 		name       string

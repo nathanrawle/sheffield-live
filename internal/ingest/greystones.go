@@ -23,7 +23,7 @@ var greystonesParagraphPattern = regexp.MustCompile(`(?is)<p\b[^>]*>(.*?)</p>`)
 var greystonesPageYearPattern = regexp.MustCompile(`(?i)\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b`)
 var greystonesTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
 var greystonesSpacePattern = regexp.MustCompile(`\s+`)
-var greystonesOrdinalPattern = regexp.MustCompile(`\b(\d{1,2})(st|nd|rd|th)\b`)
+var dayOrdinalPattern = regexp.MustCompile(`\b(\d{1,2})(st|nd|rd|th)\b`)
 
 func ExtractTheGreystonesMonthLinks(baseURL string, body []byte, limit int) ([]string, error) {
 	if limit <= 0 {
@@ -222,7 +222,7 @@ func greystonesStartAt(meta string, year int) (time.Time, error) {
 
 func greystonesDatePart(value string, year int) string {
 	value = strings.TrimSpace(value)
-	value = greystonesOrdinalPattern.ReplaceAllString(value, "$1")
+	value = dayOrdinalPattern.ReplaceAllString(value, "$1")
 	return value + fmt.Sprintf(" %d", year)
 }
 
