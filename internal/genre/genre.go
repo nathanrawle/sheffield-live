@@ -223,11 +223,6 @@ func Infer(descriptions []string, rules []Rule) ([]Match, error) {
 			continue
 		}
 		earliest := positions[0]
-		for _, pos := range positions[1:] {
-			if pos < earliest {
-				earliest = pos
-			}
-		}
 		existing, ok := byName[rule.Name]
 		if !ok {
 			byName[rule.Name] = aggregate{name: rule.Name, mentionCount: len(positions), earliestPosition: earliest}
@@ -319,9 +314,7 @@ func matchPositions(corpus string, rule Rule) ([]int, error) {
 		indexes := re.FindAllStringSubmatchIndex(corpus, -1)
 		positions := make([]int, 0, len(indexes))
 		for _, idx := range indexes {
-			if len(idx) >= 6 && idx[4] >= 0 {
-				positions = append(positions, idx[4])
-			}
+			positions = append(positions, idx[4])
 		}
 		return positions, nil
 	case MatchTypeRegex:
