@@ -468,17 +468,9 @@ func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestComma
 	fs.StringVar(&cfg.contact, "contact", "", "contact detail for the default HTTP User-Agent header; use none|null|false to suppress contact info")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "skip event-review staging; import snapshots are still written")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	cfg.httpUserAgent = userAgentFlag.value
 	cfg.sourceSet = sourceFlag.set
 	cfg.allSources = !sourceFlag.set
@@ -563,17 +555,9 @@ func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedString
 	fs.StringVar(&cfg.contact, "contact", "", "contact detail for the default HTTP User-Agent header; use none|null|false to suppress contact info")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "skip repair writes; import snapshots are still written")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	cfg.httpUserAgent = userAgentFlag.value
 	cfg.sourceSet = sourceFlag.set
 	cfg.allSources = !sourceFlag.set
@@ -593,17 +577,9 @@ func parseHistoricalDuplicateFixArgs(args []string, globalDB trackedStringFlag) 
 	fs := newIngestFlagSet("ingest fix historical-duplicates")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report historical duplicate repairs without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
@@ -615,17 +591,9 @@ func parseImageFocusFixArgs(args []string, globalDB trackedStringFlag) (ingestCo
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.StringVar(&cfg.mediaRoot, "media-root", "", "local media root")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report image focus repairs without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
@@ -638,17 +606,9 @@ func parseMediaFixArgs(args []string, globalDB trackedStringFlag) (ingestCommand
 	fs.StringVar(&cfg.mediaRoot, "media-root", "", "local media root")
 	fs.StringVar(&cfg.mediaURLPrefix, "media-url-prefix", "", "public media URL prefix")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report media cleanup without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
@@ -658,17 +618,9 @@ func parseSnapshotFixArgs(args []string, globalDB trackedStringFlag) (ingestComm
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix snapshots")
 	fs.Var(&dbFlag, "db", "SQLite database path")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
@@ -684,6 +636,21 @@ func newIngestFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return fs
+}
+
+func (cfg *ingestCommandConfig) parseFlags(fs *flag.FlagSet, args []string, globalDB trackedStringFlag, localDB *trackedStringFlag) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	dbPath, err := mergeDBPath(globalDB, *localDB)
+	if err != nil {
+		return err
+	}
+	cfg.dbPath = dbPath
+	return nil
 }
 
 func leadingGlobalDBForSubcommand(args []string) (trackedStringFlag, []string, bool, error) {
