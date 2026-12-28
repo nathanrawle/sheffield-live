@@ -416,15 +416,14 @@ func normalizeSourceVenueSlugs(values []string) []string {
 	return out
 }
 
-func (c *Catalog) registeredSourceKeys() []string {
+func (c *Catalog) Keys() []string {
+	if c == nil {
+		return nil
+	}
 	return append([]string(nil), c.sourceOrder...)
 }
 
-func (c *Catalog) Keys() []string {
-	return c.registeredSourceKeys()
-}
-
-func (c *Catalog) configForSource(source string) (sourceConfig, error) {
+func (c *Catalog) ConfigForSource(source string) (sourceConfig, error) {
 	if c == nil {
 		return sourceConfig{}, errors.New("catalog is nil")
 	}
@@ -439,12 +438,8 @@ func (c *Catalog) configForSource(source string) (sourceConfig, error) {
 	return cfg, nil
 }
 
-func (c *Catalog) ConfigForSource(source string) (sourceConfig, error) {
-	return c.configForSource(source)
-}
-
 func (c *Catalog) OwnedVenueSlugForSource(source string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return ""
 	}
@@ -452,7 +447,7 @@ func (c *Catalog) OwnedVenueSlugForSource(source string) string {
 }
 
 func (c *Catalog) OwnedVenueSlugsForSource(source string) []string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return nil
 	}
@@ -460,7 +455,7 @@ func (c *Catalog) OwnedVenueSlugsForSource(source string) []string {
 }
 
 func (c *Catalog) DefaultMissingLocationToOwnedVenueForSource(source string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil || !cfg.DefaultMissingLocationToOwnedVenue {
 		return ""
 	}
@@ -468,7 +463,7 @@ func (c *Catalog) DefaultMissingLocationToOwnedVenueForSource(source string) str
 }
 
 func (c *Catalog) ReviewStageSourceNameForSource(source string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		source = strings.TrimSpace(source)
 		if source == "" {
@@ -479,7 +474,7 @@ func (c *Catalog) ReviewStageSourceNameForSource(source string) string {
 	return cfg.ReviewStageSourceName
 }
 
-func (c *Catalog) ownedVenueSlugForReviewStageSourceName(sourceName string) string {
+func (c *Catalog) OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
 	if c == nil {
 		return ""
 	}
@@ -490,11 +485,7 @@ func (c *Catalog) ownedVenueSlugForReviewStageSourceName(sourceName string) stri
 	return cfg.ownedVenueSlug()
 }
 
-func (c *Catalog) OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
-	return c.ownedVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func (c *Catalog) ownedVenueSlugsForReviewStageSourceName(sourceName string) []string {
+func (c *Catalog) OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
 	if c == nil {
 		return nil
 	}
@@ -503,10 +494,6 @@ func (c *Catalog) ownedVenueSlugsForReviewStageSourceName(sourceName string) []s
 		return nil
 	}
 	return cfg.ownedVenueSlugs()
-}
-
-func (c *Catalog) OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
-	return c.ownedVenueSlugsForReviewStageSourceName(sourceName)
 }
 
 func (c *Catalog) nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
@@ -521,7 +508,7 @@ func (c *Catalog) nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sou
 }
 
 func (c *Catalog) guardedNearMatchDisabledForSource(source string) bool {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return false
 	}
@@ -533,7 +520,7 @@ func (c *Catalog) GuardedNearMatchDisabledForSource(source string) bool {
 }
 
 func (c *Catalog) guardedNearMatchWindowForSource(source string) time.Duration {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return 75 * time.Minute
 	}
@@ -544,7 +531,7 @@ func (c *Catalog) GuardedNearMatchWindowForSource(source string) time.Duration {
 	return c.guardedNearMatchWindowForSource(source)
 }
 
-func (c *Catalog) guardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
+func (c *Catalog) GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
 	if c == nil {
 		return false
 	}
@@ -555,11 +542,7 @@ func (c *Catalog) guardedNearMatchDisabledForReviewStageSourceName(sourceName st
 	return cfg.guardedNearMatchDisabled()
 }
 
-func (c *Catalog) GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
-	return c.guardedNearMatchDisabledForReviewStageSourceName(sourceName)
-}
-
-func (c *Catalog) guardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
+func (c *Catalog) GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
 	if c == nil {
 		return 75 * time.Minute
 	}
@@ -568,10 +551,6 @@ func (c *Catalog) guardedNearMatchWindowForReviewStageSourceName(sourceName stri
 		return 75 * time.Minute
 	}
 	return cfg.guardedNearMatchWindow()
-}
-
-func (c *Catalog) GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
-	return c.guardedNearMatchWindowForReviewStageSourceName(sourceName)
 }
 
 func (c *Catalog) ListingsURLForSourceName(sourceName string) string {
@@ -594,7 +573,7 @@ func (c *Catalog) ListingsURLForSourceName(sourceName string) string {
 }
 
 func (c *Catalog) VenueSlugForSourceLocation(source, value string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return VenueSlugFromText(value)
 	}
@@ -688,5 +667,5 @@ func configForSource(source string) (sourceConfig, error) {
 	if err != nil {
 		return sourceConfig{}, err
 	}
-	return catalog.configForSource(source)
+	return catalog.ConfigForSource(source)
 }
