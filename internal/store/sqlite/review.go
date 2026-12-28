@@ -1231,19 +1231,6 @@ func sourceIdentityInputForKey(raw string) ingest.SourceIdentityInput {
 	return ingest.SourceIdentityInput{ExternalID: raw}
 }
 
-func authoritativeSourceCandidateForApply(selected map[review.Field]review.Candidate, canonical review.Candidate, staged []review.Candidate) review.Candidate {
-	if candidate, ok := selected[review.FieldSourceURL]; ok {
-		return candidate
-	}
-	if candidate, ok := selected[review.FieldSourceName]; ok {
-		return candidate
-	}
-	if len(staged) > 0 {
-		return staged[0]
-	}
-	return canonical
-}
-
 func reviewCandidateSourceIdentities(candidate review.CandidateInput) ingest.SourceIdentitySet {
 	return ingest.SourceIdentities(sourceIdentityInputFromCandidateInput(candidate))
 }
