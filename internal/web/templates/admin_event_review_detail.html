@@ -50,7 +50,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Start</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.DisplayStartAt}}{{dateShortPtr .}} {{timeShortPtr .}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Conflict</div>
@@ -68,12 +67,10 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Candidate count</div>
       <div class="review-summary-value">{{.CandidateCount}} active evidence row{{if ne .CandidateCount 1}}s{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Ready for new-listing resolver</div>
       <div class="review-summary-value">{{if .NewListingScope}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Blocking reasons</div>
@@ -84,7 +81,6 @@
         </ul>
         {{else}}No blocking reasons.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Payload warnings</div>
@@ -95,7 +91,6 @@
         </ul>
         {{else}}No payload warnings.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   <h3>Active evidence candidates</h3>
@@ -263,7 +258,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Comparison scope</div>
       <div class="review-summary-value">{{if .CandidateComparisonScope}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Comparison blocking reasons</div>
@@ -274,7 +268,6 @@
         </ul>
         {{else}}No blocking reasons.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   <div class="review-matrix-wrap">
@@ -404,7 +397,6 @@
       <div class="review-summary-row">
         <div class="review-summary-label">Ready to accept selected candidate</div>
         <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Blocking reasons</div>
@@ -415,27 +407,22 @@
           </ul>
           {{else}}No blocking reasons.{{end}}
         </div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Selected evidence</div>
         <div class="review-summary-value">{{if .EvidenceID}}evidence #{{.EvidenceID}}<br><small><code>{{.EvidenceFingerprint}}</code></small>{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Title</div>
         <div class="review-summary-value">{{blankValue .Title}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Venue</div>
         <div class="review-summary-value">{{if .VenueSlug}}<code>{{.VenueSlug}}</code>{{if .VenueText}}<br>{{.VenueText}}{{end}}{{else if .VenueText}}{{.VenueText}}{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Start</div>
         <div class="review-summary-value">{{with .StartAt}}{{dateShortPtr .}} {{timeShortPtr .}}{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
     </div>
     {{if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptSelectedImportCandidate}}
@@ -667,17 +654,14 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Proposed title</div>
       <div class="review-summary-value">{{if .DraftTitle}}{{.DraftTitle}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Proposed slug</div>
       <div class="review-summary-value">{{if .DraftSlug}}{{.DraftSlug}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Ready to apply</div>
       <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Blocking reasons</div>
@@ -688,7 +672,6 @@
         </ul>
         {{else}}No blocking reasons.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     {{if .SlugConflictEventID}}
     <div class="review-summary-row">
@@ -857,22 +840,18 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Recorded</div>
       <div class="review-summary-value">{{dateShort .CreatedAt}} {{timeShort .CreatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Updated</div>
       <div class="review-summary-value">{{dateShort .UpdatedAt}} {{timeShort .UpdatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Discard reason</div>
       <div class="review-summary-value">{{blankValue .DiscardReason}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Repair run</div>
       <div class="review-summary-value">{{with .RepairRunID}}run #{{.}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     {{with .AppliedImportListing}}
     <div class="review-summary-row">
@@ -900,7 +879,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Applied title repair</div>
       <div class="review-summary-value">event #{{.EventID}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Old title</div>
@@ -917,7 +895,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Resolved title slug conflict</div>
       <div class="review-summary-value">{{.Mode}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Original event</div>
@@ -945,7 +922,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Superseded by</div>
       <div class="review-summary-value">{{with .SupersededByClusterID}}<a href="/admin/event-review/{{.}}">cluster #{{.}}</a>{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   {{if .SnapshotParseWarning}}
@@ -1012,12 +988,10 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Status</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.Status}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Version</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.Version}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Staging key</div>
@@ -1037,22 +1011,18 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Evidence</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.EvidenceCount}} active evidence link{{if ne .EventReviewDetail.Summary.EvidenceCount 1}}s{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Updated</div>
       <div class="review-summary-value">{{dateShort .EventReviewDetail.Summary.UpdatedAt}} {{timeShort .EventReviewDetail.Summary.UpdatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Latest import run</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.LatestImportRunID}}{{if $.HasImportRunDetail}}<a href="/admin/import-runs/{{.}}">run #{{.}}</a>{{else}}run #{{.}}{{end}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Latest repair run</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.LatestRepairRunID}}run #{{.}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
 </section>
