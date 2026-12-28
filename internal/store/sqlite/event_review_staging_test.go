@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -2608,6 +2609,90 @@ func TestStageEventReviewEvidenceFindsTerminalClusterViaProvenanceOnlyEvidence(t
 	}
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 2 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 2", got)
+	}
+}
+
+func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t *testing.T) {
+	for _, successor := range []bool{false, true} {
+		name := "compatible reuse"
+		if successor {
+			name = "open successor"
+		}
+		t.Run(name, func(t *testing.T) {
+			st, db := openEventReviewSchemaStore(t)
+			defer db.Close()
+
+			sourceID := insertStoreTestSource(t, db)
+			terminalCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, nil)
+			insertEventReviewResolutionOK(t, db, terminalCluster, seedstore.EventReviewResolutionStatusResolved, `{"applied_auto_resolution":{"event_id":999,"event_slug":"resolved-event","result":"canonical_exact_match"}}`, "")
+			identityKey := "fresh-terminal-evidence"
+			identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
+			identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
+			evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "seed-fingerprint", `{"payload":"terminal"}`)
+			if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, identityKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
+				t.Fatalf("insert evidence identity: %v", err)
+			}
+			if _, err := insertEventReviewClusterEvidence(t, db, terminalCluster, evidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "seed terminal"); err != nil {
+				t.Fatalf("insert evidence link: %v", err)
+			}
+
+			var eventID *int64
+			if successor {
+				insertLegacyEvent(t, db, "different-event", lookupStoreVenueID(t, db, "leadmill"), sourceID, domain.OriginLive)
+				eventID = int64Ptr(lookupEventIDBySlug(t, db, "different-event"))
+			}
+			runID := mustCreateImportRun(t, st, name)
+			result, err := st.StageEventReviewEvidence(context.Background(), seedstore.StageEventReviewEvidenceInput{
+				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
+				SourceID:            sourceID,
+				EventID:             eventID,
+				EvidenceFingerprint: "fresh-fingerprint",
+				Payload:             `{"payload":"terminal"}`,
+				ExactIdentityKeys:   []string{identityKey},
+				StagingKey:          eventReviewTestStagingKey("fresh-fingerprint"),
+				StagingKeyVersion:   1,
+			})
+			if err != nil {
+				t.Fatalf("stage evidence: %v", err)
+			}
+
+			want := seedstore.StageEventReviewEvidenceResult{
+				EvidenceID:         result.EvidenceID,
+				ClusterID:          terminalCluster,
+				ClusterStatus:      seedstore.EventReviewClusterStatusResolved,
+				Version:            1,
+				Created:            true,
+				ClusterReused:      true,
+				AutoResolved:       true,
+				AutoResolvedResult: "canonical_exact_match",
+				CanonicalEventSlug: "resolved-event",
+			}
+			if successor {
+				want = seedstore.StageEventReviewEvidenceResult{
+					EvidenceID:        result.EvidenceID,
+					ClusterID:         result.ClusterID,
+					ClusterStatus:     seedstore.EventReviewClusterStatusOpen,
+					Version:           1,
+					Created:           true,
+					Attached:          true,
+					ClusterCreated:    true,
+					PreviousClusterID: int64Ptr(terminalCluster),
+				}
+				if result.ClusterID == terminalCluster {
+					t.Fatalf("cluster id = %d, want a new successor", result.ClusterID)
+				}
+			}
+			if !reflect.DeepEqual(result, want) {
+				t.Fatalf("result = %#v, want %#v", result, want)
+			}
+			var linkedCluster int64
+			if err := db.QueryRow(`SELECT cluster_id FROM import_run_event_review_clusters WHERE import_run_id = ?`, runID).Scan(&linkedCluster); err != nil {
+				t.Fatalf("load committed run link: %v", err)
+			}
+			if linkedCluster != result.ClusterID {
+				t.Fatalf("run linked to cluster %d, want %d", linkedCluster, result.ClusterID)
+			}
+		})
 	}
 }
 

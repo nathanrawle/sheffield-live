@@ -100,22 +100,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 				}
 				return result, err
 			}
-			result.EvidenceID = terminalEvidenceResult.EvidenceID
-			result.Created = terminalEvidenceResult.Created
-			result.Reused = terminalEvidenceResult.Reused
-			result.ClusterID = terminalEvidenceResult.ClusterID
-			result.ClusterStatus = terminalEvidenceResult.ClusterStatus
-			result.Version = terminalEvidenceResult.Version
-			result.ClusterCreated = terminalEvidenceResult.ClusterCreated
-			result.ClusterReused = terminalEvidenceResult.ClusterReused
-			result.Attached = terminalEvidenceResult.Attached
-			result.PreviousClusterID = terminalEvidenceResult.PreviousClusterID
-			result.CanonicalEventID = terminalEvidenceResult.CanonicalEventID
-			result.ConflictType = terminalEvidenceResult.ConflictType
-			result.ConflictReason = terminalEvidenceResult.ConflictReason
-			result.AutoResolved = terminalEvidenceResult.AutoResolved
-			result.AutoResolvedResult = terminalEvidenceResult.AutoResolvedResult
-			result.CanonicalEventSlug = terminalEvidenceResult.CanonicalEventSlug
+			result = terminalEvidenceResult
 			if err := linkEventReviewRunToClusterTx(ctx, tx, stageInput.RunRef, result.ClusterID, now); err != nil {
 				return result, err
 			}
@@ -375,34 +360,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 			}
 			return result, err
 		}
-		result.EvidenceID = terminalEvidenceResult.EvidenceID
-		result.Created = terminalEvidenceResult.Created
-		result.Reused = terminalEvidenceResult.Reused
-		result.ClusterID = terminalEvidenceResult.ClusterID
-		result.ClusterStatus = terminalEvidenceResult.ClusterStatus
-		result.Version = terminalEvidenceResult.Version
-		result.ClusterCreated = terminalEvidenceResult.ClusterCreated
-		result.ClusterReused = terminalEvidenceResult.ClusterReused
-		result.Attached = terminalEvidenceResult.Attached
-		result.PreviousClusterID = terminalEvidenceResult.PreviousClusterID
-		result.CanonicalEventID = terminalEvidenceResult.CanonicalEventID
-		result.ConflictType = terminalEvidenceResult.ConflictType
-		result.ConflictReason = terminalEvidenceResult.ConflictReason
-		result.AutoResolved = terminalEvidenceResult.AutoResolved
-		result.AutoResolvedResult = terminalEvidenceResult.AutoResolvedResult
-		result.CanonicalEventSlug = terminalEvidenceResult.CanonicalEventSlug
-		terminalResolution, err := loadEventReviewClusterResolutionTx(ctx, tx, result.ClusterID, terminalCluster.SupersededByClusterID)
-		if err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
-			return result, err
-		}
-		if terminalResolution != nil && terminalResolution.AppliedAutoResolution != nil {
-			result.AutoResolved = true
-			result.AutoResolvedResult = terminalResolution.AppliedAutoResolution.Result
-			result.CanonicalEventSlug = terminalResolution.AppliedAutoResolution.EventSlug
-		}
+		result = terminalEvidenceResult
 		if err := linkEventReviewRunToClusterTx(ctx, tx, stageInput.RunRef, result.ClusterID, now); err != nil {
 			return result, err
 		}
