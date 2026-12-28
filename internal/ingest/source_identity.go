@@ -116,14 +116,6 @@ func SourceIdentityLookupKeys(keys []string) []string {
 	return lookupKeys
 }
 
-func NormalizeDetailURL(raw string) (string, bool) {
-	parsed := parseAbsoluteHTTPURL(raw)
-	if parsed == nil || looksLikeFallbackSourceURL(parsed) {
-		return "", false
-	}
-	return normalizeSourceURL(parsed), true
-}
-
 func NormalizeEventIdentityURL(raw string) (string, bool) {
 	parsed := parseAbsoluteHTTPURL(raw)
 	if parsed == nil {
