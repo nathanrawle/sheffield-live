@@ -418,9 +418,6 @@ func normalizeSourceVenueSlugs(values []string) []string {
 }
 
 func (c *Catalog) registeredSourceKeys() []string {
-	if c == nil {
-		return nil
-	}
 	return append([]string(nil), c.sourceOrder...)
 }
 
@@ -480,13 +477,7 @@ func (c *Catalog) ReviewStageSourceNameForSource(source string) string {
 		}
 		return source + " manual ingest"
 	}
-	if strings.TrimSpace(cfg.ReviewStageSourceName) != "" {
-		return cfg.ReviewStageSourceName
-	}
-	if strings.TrimSpace(cfg.Key) == "" || cfg.Key == DefaultSource {
-		return reviewStageDefaultSourceName
-	}
-	return cfg.Key + " manual ingest"
+	return cfg.ReviewStageSourceName
 }
 
 func (c *Catalog) ownedVenueSlugForReviewStageSourceName(sourceName string) string {
@@ -604,9 +595,6 @@ func (c *Catalog) ListingsURLForSourceName(sourceName string) string {
 }
 
 func (c *Catalog) VenueSlugForSourceLocation(source, value string) string {
-	if c == nil {
-		return VenueSlugFromText(value)
-	}
 	cfg, err := c.configForSource(source)
 	if err != nil {
 		return VenueSlugFromText(value)
@@ -619,9 +607,6 @@ func (c *Catalog) VenueSlugForSourceLocation(source, value string) string {
 }
 
 func (c *Catalog) detectReplaySourcePageSnapshot(decoded []decodedReplaySnapshot) (sourceConfig, decodedReplaySnapshot, error) {
-	if c == nil {
-		return sourceConfig{}, decodedReplaySnapshot{}, errors.New("catalog is nil")
-	}
 	var matchedCfg sourceConfig
 	var matchedSnapshot decodedReplaySnapshot
 	found := false
