@@ -415,7 +415,7 @@ func parseHallamshireHotelStructuredDetail(pageURL string, raw []byte) eventDeta
 func hallamshireHotelStructuredDetailFromNode(pageURL string, node map[string]any) eventDetailDescription {
 	name := yellowArchJSONString(node["name"])
 	description := semanticDescriptionText(yellowArchJSONString(node["description"]))
-	if !descriptionLooksClean(description) {
+	if !DescriptionLooksClean(description) {
 		description = ""
 	}
 	startAt := ""
@@ -815,7 +815,7 @@ func parseSidneyAndMatildaStructuredDetail(pageURL string, raw []byte) eventDeta
 		for _, node := range nodes {
 			name := yellowArchJSONString(node["name"])
 			description := semanticDescriptionText(yellowArchJSONString(node["description"]))
-			if !descriptionLooksClean(description) {
+			if !DescriptionLooksClean(description) {
 				continue
 			}
 			startAt := ""
@@ -928,7 +928,8 @@ func detailSummaryStartKey(summary, startAt string) string {
 	return summary + "\x00" + startAt
 }
 
-func descriptionLooksClean(value string) bool {
+// DescriptionLooksClean reports whether a scraped description looks like usable prose.
+func DescriptionLooksClean(value string) bool {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return false

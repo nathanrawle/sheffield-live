@@ -34,10 +34,6 @@ func hallamshire_hotel_cfg_filestring(baseURL string, body []byte, limit int) ([
 	return []string{"https://calendar.google.com/calendar/ical/" + url.QueryEscape(id) + "/public/basic.ics"}, nil
 }
 
-func ParseHallamshireHotelICS(raw []byte) ParseResult {
-	return parseHallamshireHotelICSAt(raw, time.Time{})
-}
-
 func parseHallamshireHotelICSAt(raw []byte, capturedAt time.Time) ParseResult {
 	today, err := londonDayStart(capturedAt)
 	if err != nil {

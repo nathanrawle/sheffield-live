@@ -10,6 +10,7 @@ import (
 func TestExtractSameHostLinks(t *testing.T) {
 	body := []byte(`
 		<a href="/events/one?ref=home#tickets">One</a>
+		<a href="/events/one?ref=two&amp;amp;id=3">Variant</a>
 		<a href="https://example.test/events/two">Two</a>
 		<a href="https://other.test/events/skip">Other</a>
 		<a href="/news/skip">News</a>
@@ -25,6 +26,7 @@ func TestExtractSameHostLinks(t *testing.T) {
 
 	want := []string{
 		"https://www.example.test/events/one?ref=home",
+		"https://www.example.test/events/one?ref=two&id=3",
 		"https://example.test/events/two",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -104,5 +106,16 @@ func TestParseLabeledFields(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %#v, want %#v", got, want)
+	}
+}
+
+func TestExtractSameHostLinksPreservesQuery(t *testing.T) {
+	body := []byte(`<a href="/x?e=1&amp;region=uk">Tickets</a>`)
+	got, err := ExtractSameHostLinks("https://venue.test/", body, 1, nil)
+	if err != nil {
+		t.Fatalf("extract links: %v", err)
+	}
+	if want := []string{"https://venue.test/x?e=1&region=uk"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %#v, want %#v", got, want)
 	}
 }

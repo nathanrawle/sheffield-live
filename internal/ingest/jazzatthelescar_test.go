@@ -3,7 +3,7 @@ package ingest
 import "testing"
 
 func TestParseJazzAtTheLescarPage(t *testing.T) {
-	result := ParseJazzAtTheLescarPage(readFixture(t, "jazz_at_the_lescar.html"))
+	result := parseJazzAtTheLescarPage("", readFixture(t, "jazz_at_the_lescar.html"))
 
 	if len(result.Errors) != 0 {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -73,7 +73,7 @@ func TestParseJazzAtTheLescarSourcePageAppliesLimit(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPagePreservesDescriptionBreaks(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`
+	result := parseJazzAtTheLescarPage("", []byte(`
 		<div class="menu">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
 		<div class="art">KO Quartet</div>
 		<div class="ttl">15th April / The Lescar / £10</div>
@@ -91,7 +91,7 @@ func TestParseJazzAtTheLescarPagePreservesDescriptionBreaks(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPageFailsWithoutMetadata(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`<div class="art">KO Quartet</div><div class="ttl">15th April / The Lescar / £10</div><div class="dsc">Desc</div>`))
+	result := parseJazzAtTheLescarPage("", []byte(`<div class="art">KO Quartet</div><div class="ttl">15th April / The Lescar / £10</div><div class="dsc">Desc</div>`))
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -102,7 +102,7 @@ func TestParseJazzAtTheLescarPageFailsWithoutMetadata(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPageRejectsCommentedOutProgramme(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`
+	result := parseJazzAtTheLescarPage("", []byte(`
 		<div id="menuDoors">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
 		<!--
 		<div class="art">KO Quartet</div>
@@ -142,5 +142,32 @@ func TestParseJazzAtTheLescarPageIsolatesIncompleteListing(t *testing.T) {
 		got.Location != "The Lescar" || got.Description != "Our final gig of the year is **sold out**." ||
 		got.ImageSourceURL != "http://www.jazzatthelescar.com/img/xhosa_mark.jpg" {
 		t.Fatalf("unexpected listing %#v", got)
+	}
+}
+
+func TestParseJazzAtTheLescarSourcePageStripsListingMarkup(t *testing.T) {
+	result := ParseJazzAtTheLescarSourcePage("https://example.test/", []byte(`
+		<div class="menu">Doors 8pm, music 8:30pm.</div>
+		<div class="art">KO <i>Quartet</i></div>
+		<div class="ttl">16th December <span class=alt>SOLD OUT</span> / The Lescar / £10</div>
+		<div class="dsc">First gig.</div>
+		<div class="art">A &amp; B
+			<b>&lt;Live&gt;</b></div>
+		<div class="ttl">17th December / The <i>Lescar</i> / <span>start 7pm</span></div>
+		<div class="dsc">Second gig.</div>
+		<div class="upd">Page last updated: 14th December 2026</div>
+	`), 10)
+
+	if len(result.Candidates) != 2 || len(result.Errors) != 0 || len(result.Skips) != 0 {
+		t.Fatalf("expected two listings, got %#v", result)
+	}
+	for i, want := range []struct{ title, start string }{
+		{"KO Quartet", "2026-12-16T20:30:00Z"},
+		{"A & B <Live>", "2026-12-17T19:00:00Z"},
+	} {
+		got := result.Candidates[i]
+		if got.Summary != want.title || got.ImageAlt != want.title || got.Location != "The Lescar" || got.StartAt != want.start {
+			t.Errorf("listing %d = %#v, want %q at The Lescar at %s", i, got, want.title, want.start)
+		}
 	}
 }

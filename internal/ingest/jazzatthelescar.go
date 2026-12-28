@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"fmt"
-	"html"
 	"regexp"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ var (
 	jazzAtTheLescarCommentPattern     = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)`)
 	jazzAtTheLescarArtistPattern      = regexp.MustCompile(`(?i)<div\s+class=["']art["']>`)
 	jazzAtTheLescarBlockPattern       = regexp.MustCompile(`(?is)^(.*?)</div>\s*<div\s+class=["']ttl["']>(.*?)</div>(.*?)<div\s+class=["']dsc["']>(.*?)</div>`)
-	jazzAtTheLescarWhitespacePattern  = regexp.MustCompile(`\s+`)
 	jazzAtTheLescarDefaultTimePattern = regexp.MustCompile(`(?i)music\s+(\d{1,2}(?::\d{2})?\s*[ap]m)`)
 	jazzAtTheLescarInlineTimePattern  = regexp.MustCompile(`(?i)\b(?:music|start)\s*:?\s*(\d{1,2}(?::\d{2})?\s*[ap]m)\b`)
 	jazzAtTheLescarUpdatedPattern     = regexp.MustCompile(`(?i)Page\s+last\s+updated:\s*(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+(\d{4})`)
@@ -22,10 +20,6 @@ var (
 
 func ParseJazzAtTheLescarSourcePage(pageURL string, raw []byte, limit int) ParseResult {
 	return limitParseResult(parseJazzAtTheLescarPage(pageURL, raw), limit)
-}
-
-func ParseJazzAtTheLescarPage(raw []byte) ParseResult {
-	return parseJazzAtTheLescarPage("", raw)
 }
 
 func parseJazzAtTheLescarPage(pageURL string, raw []byte) ParseResult {
@@ -203,7 +197,5 @@ func jazzAtTheLescarDescription(raw string) string {
 }
 
 func jazzAtTheLescarCleanText(value string) string {
-	value = html.UnescapeString(value)
-	value = jazzAtTheLescarWhitespacePattern.ReplaceAllString(strings.TrimSpace(value), " ")
-	return strings.TrimSpace(value)
+	return strings.Join(strings.Fields(semanticInlineText(value)), " ")
 }

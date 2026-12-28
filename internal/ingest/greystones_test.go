@@ -272,3 +272,11 @@ func TestParseTheGreystonesMonthPagePreservesEntities(t *testing.T) {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 }
+
+func TestGreystonesSectionURLPreservesQuery(t *testing.T) {
+	section := []byte(`<h3><a href="https://tickets.test/x?e=1&amp;region=uk">Tickets</a></h3>`)
+	got := greystonesSectionURL("https://venue.test/april/", section)
+	if want := "https://tickets.test/x?e=1&region=uk"; got != want {
+		t.Fatalf("ticket URL = %q, want %q", got, want)
+	}
+}

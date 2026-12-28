@@ -57,6 +57,18 @@ func TestAlderListingLinksOnlyFollowsAlderSkiddleDetails(t *testing.T) {
 	}
 }
 
+func TestParseAlderMusicEventWithIncidentalNonMusicWords(t *testing.T) {
+	const page = "https://www.eventbrite.com/e/benefit-gig-tickets-123"
+	node := alderEventbriteNode(page, "Benefit gig", "Live music from Sheffield legends ... for community causes",
+		"Alder", "Percy Street, Unit 111, Neepsend, S3 8BT", "2027-02-09T18:30:00+00:00", "")
+	node["@type"] = "MusicEvent"
+
+	result := ParseAlderEventDetailPage(page, alderEventbriteFixture(t, node))
+	if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 || result.Candidates[0].UID != page {
+		t.Fatalf("expected the benefit gig, got %+v", result)
+	}
+}
+
 func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
 	for _, tc := range []struct{ kind, title, description string }{
 		{"EducationEvent", "Print a Tote Bag Using Styrofoam", "Design your own band merchandise."},

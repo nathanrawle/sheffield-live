@@ -201,3 +201,55 @@ func TestParseCafeNo9DetailPageExtractsEventInformation(t *testing.T) {
 		t.Fatalf("description = %q, want %q", got, want)
 	}
 }
+
+func TestParseCafeNo9PageListingMetadata(t *testing.T) {
+	const listing = `
+		<h2><a href="/event/700001">An evening with Ellie Gowers at Cafe No9</a></h2>
+		<p>0 SHEFFIELD: Cafe No9</p>
+		<p>P Sunday 10th May, 2026</p>
+		<p>N Door time: 7:00pm, Start time: 7:30pm</p>`
+
+	for _, tc := range []struct {
+		name, body, description string
+		nonMusic                bool
+	}{
+		{"explicit category", "<p>C Spoken Word</p>", "", true},
+		{"weekday prose", "<p>C Music</p><p>Friday favourites return</p>", "Friday favourites return", false},
+		{"music prose", "<p>C Music</p><p>Music from the hills</p>", "Music from the hills", false},
+		{"legacy category", "<p>Comedy</p>", "", true},
+		{"weekday with number", "<p>C Music</p><p>Friday 5 piece band</p>", "Friday 5 piece band", false},
+		{"prose before category", "<p>Music from the hills</p><p>C Music</p>", "Music from the hills", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := ParseCafeNo9Page("https://www.wegottickets.com/Cafe9/page/2", []byte(listing+tc.body))
+			if len(result.Errors) != 0 {
+				t.Fatalf("errors = %v", result.Errors)
+			}
+			if tc.nonMusic {
+				if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "non-music category" {
+					t.Fatalf("expected a non-music skip, got %+v", result)
+				}
+				return
+			}
+			if len(result.Candidates) != 1 || len(result.Skips) != 0 {
+				t.Fatalf("expected one listing, got %+v", result)
+			}
+			got := result.Candidates[0]
+			if got.StartAt != "2026-05-10T18:30:00Z" || got.Description != tc.description {
+				t.Fatalf("start = %q, description = %q, want 2026-05-10T18:30:00Z and %q", got.StartAt, got.Description, tc.description)
+			}
+		})
+	}
+}
+
+func TestParseCafeNo9PageUnmarkedMetadata(t *testing.T) {
+	result := ParseCafeNo9Page("https://www.wegottickets.com/listings", []byte(`
+		<h2><a href="/event/700001">Ellie Gowers</a></h2>
+		<p>SHEFFIELD: Cafe No9</p>
+		<p>Sunday 10th May, 2026</p>
+		<p>Start time: 7:30pm</p>
+		<p>Music - Folk</p>`))
+	if len(result.Candidates) != 1 || result.Candidates[0].Description != "" {
+		t.Fatalf("expected one listing with no description, got %+v", result)
+	}
+}

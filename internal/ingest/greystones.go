@@ -111,7 +111,7 @@ func greystonesMonthURL(base *url.URL, raw string) (string, bool) {
 		return "", false
 	}
 	resolved := base.ResolveReference(parsed)
-	if normalizeCorporationHost(resolved.Host) != normalizeCorporationHost(base.Host) {
+	if sameHostKey(resolved.Host) != sameHostKey(base.Host) {
 		return "", false
 	}
 	if !greystonesMonthPathPattern.MatchString(strings.ToLower(resolved.EscapedPath())) {
@@ -248,7 +248,7 @@ func greystonesSectionURL(pageURL string, section []byte) string {
 			if href == "" || strings.HasPrefix(href, "#") {
 				continue
 			}
-			u, err := base.Parse(html.UnescapeString(href))
+			u, err := base.Parse(href)
 			if err != nil || !isAbsoluteHTTPURL(u.String()) {
 				continue
 			}
