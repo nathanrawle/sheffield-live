@@ -970,7 +970,6 @@ func historicalDuplicateRepairPairEvidenceTier(left, right historicalDuplicateRe
 
 func historicalDuplicateRepairBestClusterEvidenceTier(event historicalDuplicateRepairEvent, cluster []historicalDuplicateRepairEvent, window time.Duration) string {
 	bestTier := ""
-	bestRank := -1
 	for _, other := range cluster {
 		if other.record.ID == event.record.ID {
 			continue
@@ -979,9 +978,7 @@ func historicalDuplicateRepairBestClusterEvidenceTier(event historicalDuplicateR
 		if !ok {
 			continue
 		}
-		rank := historicalDuplicateEvidenceTierRank(tier)
-		if rank > bestRank {
-			bestRank = rank
+		if bestTier == "" || historicalDuplicateEvidenceTierRank(tier) < historicalDuplicateEvidenceTierRank(bestTier) {
 			bestTier = tier
 		}
 	}
