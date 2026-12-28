@@ -184,3 +184,39 @@ func TestParseJazzAtTheLescarPageUsesSingleListingTimeOverride(t *testing.T) {
 		t.Fatalf("start = %q, want %q", got, want)
 	}
 }
+
+func TestParseJazzAtTheLescarSourcePageFooterYear(t *testing.T) {
+	for _, tt := range []struct {
+		name, updated, date, music, wantStart string
+	}{
+		{"next leap day", "14 December 2027", "29th February", "8:30pm", "2028-02-29T20:30:00Z"},
+		{"leap footer year", "14 December 2028", "29th February", "8pm", "2028-02-29T20:00:00Z"},
+		{"earlier ordinary date", "14 December 2027", "28th February", "8pm", "2027-02-28T20:00:00Z"},
+		{"January update", "31 January 2027", "29th February", "8pm", ""},
+		{"February update", "28 February 2027", "29th February", "8pm", ""},
+		{"next year not leap", "14 December 2026", "29th February", "8pm", ""},
+		{"explicit year", "14 December 2027", "29th February 2028", "8pm", ""},
+		{"invalid day", "14 December 2027", "30th February", "8pm", ""},
+		{"invalid time", "14 December 2027", "29th February", "13pm", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := []byte(`
+				<div class="menu">Music ` + tt.music + `</div>
+				<div class="art">Quartet</div>
+				<div class="ttl">` + tt.date + ` / The Lescar / £10</div>
+				<div class="dsc">Live jazz</div>
+				<div class="footer">Page last updated: ` + tt.updated + `</div>`)
+			result := ParseJazzAtTheLescarSourcePage("", raw, 0)
+			if tt.wantStart == "" {
+				if len(result.Errors) != 1 || len(result.Candidates) != 0 || len(result.Skips) != 0 {
+					t.Fatalf("want one parse error, got %#v", result)
+				}
+				return
+			}
+			if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 ||
+				result.Candidates[0].StartAt != tt.wantStart {
+				t.Fatalf("want one listing at %s, got %#v", tt.wantStart, result)
+			}
+		})
+	}
+}
