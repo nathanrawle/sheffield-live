@@ -1760,48 +1760,41 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 
 	now := time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC)
 	later := now.Add(5 * time.Minute)
-	if _, err := db.Exec(`
-		INSERT INTO event_source_attribute_observations (
-			run_scope,
-			source_id,
-			source_identity_key,
-			source_authority,
-			target_kind,
-			event_review_cluster_id,
-			field_name,
-			incoming_raw,
-			incoming_normalized,
-			canonical_before_raw,
-			canonical_before_normalized,
-			outcome,
-			is_conflict,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "import:301", sourceID, "beta-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindEventReviewCluster), clusterID, "title", "Raw beta title", "Normalized beta title", "Canonical before beta", "Canonical normalized beta", "applied", 0, now.Format(time.RFC3339), later.Format(time.RFC3339)); err != nil {
-		t.Fatalf("insert beta cluster observation: %v", err)
+	insertObservation := func(db execer, row seedstore.SourceAttributeObservationInput, createdAt, updatedAt time.Time) {
+		t.Helper()
+		_, err := db.ExecContext(context.Background(), `
+			INSERT INTO event_source_attribute_observations (
+				run_scope, source_id, source_identity_key, source_authority,
+				target_kind, event_review_cluster_id, event_id, review_group_id,
+				field_name, incoming_raw, incoming_normalized,
+				canonical_before_raw, canonical_before_normalized,
+				outcome, is_conflict, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, row.RunScope, row.SourceID, row.SourceIdentityKey, row.SourceAuthority,
+			row.TargetKind, row.EventReviewClusterID, row.EventID, row.ReviewGroupID,
+			row.FieldName, row.IncomingRaw, row.IncomingNormalized,
+			row.CanonicalBeforeRaw, row.CanonicalBeforeNormalized,
+			row.Outcome, boolInt(row.IsConflict), createdAt.Format(time.RFC3339), updatedAt.Format(time.RFC3339))
+		if err != nil {
+			t.Fatalf("insert observation for %q: %v", row.SourceIdentityKey, err)
+		}
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_attribute_observations (
-			run_scope,
-			source_id,
-			source_identity_key,
-			source_authority,
-			target_kind,
-			event_review_cluster_id,
-			field_name,
-			incoming_raw,
-			incoming_normalized,
-			canonical_before_raw,
-			canonical_before_normalized,
-			outcome,
-			is_conflict,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "import:301", sourceID, "alpha-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindEventReviewCluster), clusterID, "genre", "Raw alpha genre", "Normalized alpha genre", "", "", "conflict_observed", 1, now.Format(time.RFC3339), later.Format(time.RFC3339)); err != nil {
-		t.Fatalf("insert alpha cluster observation: %v", err)
-	}
+
+	insertObservation(db, seedstore.SourceAttributeObservationInput{
+		RunScope: "import:301", SourceID: sourceID, SourceIdentityKey: "beta-identity",
+		SourceAuthority: seedstore.SourceAuthoritySupporting,
+		TargetKind:      seedstore.ObservationTargetKindEventReviewCluster, EventReviewClusterID: &clusterID,
+		FieldName: "title", IncomingRaw: "Raw beta title", IncomingNormalized: "Normalized beta title",
+		CanonicalBeforeRaw: "Canonical before beta", CanonicalBeforeNormalized: "Canonical normalized beta",
+		Outcome: "applied",
+	}, now, later)
+	insertObservation(db, seedstore.SourceAttributeObservationInput{
+		RunScope: "import:301", SourceID: sourceID, SourceIdentityKey: "alpha-identity",
+		SourceAuthority: seedstore.SourceAuthoritySupporting,
+		TargetKind:      seedstore.ObservationTargetKindEventReviewCluster, EventReviewClusterID: &clusterID,
+		FieldName: "genre", IncomingRaw: "Raw alpha genre", IncomingNormalized: "Normalized alpha genre",
+		Outcome: "conflict_observed", IsConflict: true,
+	}, now, later)
 
 	conn, err := db.Conn(context.Background())
 	if err != nil {
@@ -1810,48 +1803,22 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 	if _, err := conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`); err != nil {
 		t.Fatalf("disable foreign keys: %v", err)
 	}
-	if _, err := conn.ExecContext(context.Background(), `
-		INSERT INTO event_source_attribute_observations (
-			run_scope,
-			source_id,
-			source_identity_key,
-			source_authority,
-			target_kind,
-			event_review_cluster_id,
-			field_name,
-			incoming_raw,
-			incoming_normalized,
-			canonical_before_raw,
-			canonical_before_normalized,
-			outcome,
-			is_conflict,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "repair:77", 999, "missing-source-identity", string(seedstore.SourceAuthorityAuthoritative), string(seedstore.ObservationTargetKindEventReviewCluster), clusterID, "venue", "Raw missing venue", "", "", "", "missing_source", 0, now.Add(-time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339)); err != nil {
-		t.Fatalf("insert missing-source cluster observation: %v", err)
-	}
-	if _, err := conn.ExecContext(context.Background(), `
-		INSERT INTO event_source_attribute_observations (
-			run_scope,
-			source_id,
-			source_identity_key,
-			source_authority,
-			target_kind,
-			event_id,
-			field_name,
-			incoming_raw,
-			incoming_normalized,
-			canonical_before_raw,
-			canonical_before_normalized,
-			outcome,
-			is_conflict,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "import:302", sourceID, "noise-event-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindEvent), noiseEventID, "title", "Noise title", "Noise normalized", "", "", "staged_for_review", 0, now.Add(2*time.Minute).Format(time.RFC3339), now.Add(2*time.Minute).Format(time.RFC3339)); err != nil {
-		t.Fatalf("insert noise event observation: %v", err)
-	}
+	missingAt := now.Add(-time.Minute)
+	insertObservation(conn, seedstore.SourceAttributeObservationInput{
+		RunScope: "repair:77", SourceID: 999, SourceIdentityKey: "missing-source-identity",
+		SourceAuthority: seedstore.SourceAuthorityAuthoritative,
+		TargetKind:      seedstore.ObservationTargetKindEventReviewCluster, EventReviewClusterID: &clusterID,
+		FieldName: "venue", IncomingRaw: "Raw missing venue",
+		Outcome: "missing_source",
+	}, missingAt, missingAt)
+	noiseAt := now.Add(2 * time.Minute)
+	insertObservation(conn, seedstore.SourceAttributeObservationInput{
+		RunScope: "import:302", SourceID: sourceID, SourceIdentityKey: "noise-event-identity",
+		SourceAuthority: seedstore.SourceAuthoritySupporting,
+		TargetKind:      seedstore.ObservationTargetKindEvent, EventID: &noiseEventID,
+		FieldName: "title", IncomingRaw: "Noise title", IncomingNormalized: "Noise normalized",
+		Outcome: "staged_for_review",
+	}, noiseAt, noiseAt)
 	reviewGroupIDRes, err := conn.ExecContext(context.Background(), `
 		INSERT INTO review_groups (
 			title, source_name, source_url, status, notes, created_at, updated_at
@@ -1864,27 +1831,14 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("review group id: %v", err)
 	}
-	if _, err := conn.ExecContext(context.Background(), `
-		INSERT INTO event_source_attribute_observations (
-			run_scope,
-			source_id,
-			source_identity_key,
-			source_authority,
-			target_kind,
-			review_group_id,
-			field_name,
-			incoming_raw,
-			incoming_normalized,
-			canonical_before_raw,
-			canonical_before_normalized,
-			outcome,
-			is_conflict,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "repair:78", sourceID, "review-group-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindReviewGroup), reviewGroupID, "title", "Review group title", "Review group normalized", "", "", "staged_for_review", 0, now.Add(3*time.Minute).Format(time.RFC3339), now.Add(3*time.Minute).Format(time.RFC3339)); err != nil {
-		t.Fatalf("insert review group observation: %v", err)
-	}
+	groupAt := now.Add(3 * time.Minute)
+	insertObservation(conn, seedstore.SourceAttributeObservationInput{
+		RunScope: "repair:78", SourceID: sourceID, SourceIdentityKey: "review-group-identity",
+		SourceAuthority: seedstore.SourceAuthoritySupporting,
+		TargetKind:      seedstore.ObservationTargetKindReviewGroup, ReviewGroupID: &reviewGroupID,
+		FieldName: "title", IncomingRaw: "Review group title", IncomingNormalized: "Review group normalized",
+		Outcome: "staged_for_review",
+	}, groupAt, groupAt)
 	if _, err := conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`); err != nil {
 		t.Fatalf("re-enable foreign keys: %v", err)
 	}
