@@ -625,35 +625,7 @@ func TestValidateRejectsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testi
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := bootstrapUnit2DirtyStore(t)
-			db := mustRawDB(t, path)
-			_, eventID := insertUnit2ReferenceEvent(t, db, "exact-"+tc.name)
-			recreateDirtyExactIdentityTable(t, db)
-			if _, err := db.Exec(`
-				UPDATE events
-				SET origin = ?, publication_state = ?, withheld_reason = ?
-				WHERE id = ?
-			`, string(tc.origin), string(tc.publicationState), tc.withheldReason, eventID); err != nil {
-				t.Fatalf("update event state: %v", err)
-			}
-			if _, err := db.Exec(`
-				INSERT INTO event_exact_identities (
-					event_id,
-					identity_key,
-					key_version,
-					venue_slug,
-					utc_start_at,
-					clean_title,
-					active,
-					created_at,
-					updated_at,
-					deactivated_at,
-					deactivated_reason,
-					repair_run_id
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
-				t.Fatalf("insert active exact identity: %v", err)
-			}
+			_, db, _ := setupInvalidActiveExactIdentity(t, "exact-"+tc.name, tc.origin, tc.publicationState, tc.withheldReason)
 			if err := validateUnit2Schema(context.Background(), db); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("validate error = %v, want substring %q", err, tc.want)
 			}
@@ -689,35 +661,7 @@ func TestOpenBackfillsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testing
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := bootstrapUnit2DirtyStore(t)
-			db := mustRawDB(t, path)
-			_, eventID := insertUnit2ReferenceEvent(t, db, "open-"+tc.name)
-			recreateDirtyExactIdentityTable(t, db)
-			if _, err := db.Exec(`
-				UPDATE events
-				SET origin = ?, publication_state = ?, withheld_reason = ?
-				WHERE id = ?
-			`, string(tc.origin), string(tc.publicationState), tc.withheldReason, eventID); err != nil {
-				t.Fatalf("update event state: %v", err)
-			}
-			if _, err := db.Exec(`
-				INSERT INTO event_exact_identities (
-					event_id,
-					identity_key,
-					key_version,
-					venue_slug,
-					utc_start_at,
-					clean_title,
-					active,
-					created_at,
-					updated_at,
-					deactivated_at,
-					deactivated_reason,
-					repair_run_id
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
-				t.Fatalf("insert active exact identity: %v", err)
-			}
+			path, db, eventID := setupInvalidActiveExactIdentity(t, "open-"+tc.name, tc.origin, tc.publicationState, tc.withheldReason)
 			if err := db.Close(); err != nil {
 				t.Fatalf("close raw db: %v", err)
 			}
@@ -743,6 +687,41 @@ func TestOpenBackfillsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testing
 			}
 		})
 	}
+}
+
+func setupInvalidActiveExactIdentity(t *testing.T, slug string, origin domain.Origin, publicationState domain.PublicationState, withheldReason string) (string, *sql.DB, int64) {
+	t.Helper()
+
+	path := bootstrapUnit2DirtyStore(t)
+	db := mustRawDB(t, path)
+	_, eventID := insertUnit2ReferenceEvent(t, db, slug)
+	recreateDirtyExactIdentityTable(t, db)
+	if _, err := db.Exec(`
+		UPDATE events
+		SET origin = ?, publication_state = ?, withheld_reason = ?
+		WHERE id = ?
+	`, string(origin), string(publicationState), withheldReason, eventID); err != nil {
+		t.Fatalf("update event state: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO event_exact_identities (
+			event_id,
+			identity_key,
+			key_version,
+			venue_slug,
+			utc_start_at,
+			clean_title,
+			active,
+			created_at,
+			updated_at,
+			deactivated_at,
+			deactivated_reason,
+			repair_run_id
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
+		t.Fatalf("insert active exact identity: %v", err)
+	}
+	return path, db, eventID
 }
 
 func bootstrapUnit2DirtyStore(t *testing.T) string {
