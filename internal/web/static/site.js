@@ -108,9 +108,6 @@
 
 (() => {
   const carousels = document.querySelectorAll("[data-event-carousel]");
-  if (carousels.length === 0) {
-    return;
-  }
 
   carousels.forEach((carousel) => {
     const slides = Array.from(carousel.querySelectorAll("[data-carousel-slide]"));
