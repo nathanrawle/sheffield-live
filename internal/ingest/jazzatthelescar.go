@@ -90,7 +90,7 @@ func parseJazzAtTheLescarPageMetadata(raw []byte) (string, time.Time, error) {
 func jazzAtTheLescarCandidateFromBlock(pageURL string, rawTitle, rawTTL, rawImage, rawDescription []byte, defaultTime string, updatedDate time.Time) (EventCandidate, ParseSkip, error) {
 	title := jazzAtTheLescarCleanText(string(rawTitle))
 	ttl := jazzAtTheLescarCleanText(string(rawTTL))
-	description := jazzAtTheLescarDescription(string(rawDescription))
+	description := semanticDescriptionText(string(rawDescription))
 	skip := ParseSkip{Summary: title}
 
 	switch {
@@ -156,9 +156,6 @@ func jazzAtTheLescarExplicitTime(values ...string) (string, bool) {
 	for _, value := range values {
 		matches := jazzAtTheLescarInlineTimePattern.FindAllStringSubmatch(value, -1)
 		for _, match := range matches {
-			if len(match) < 2 {
-				continue
-			}
 			seen[strings.ToLower(strings.TrimSpace(match[1]))] = struct{}{}
 		}
 	}
@@ -199,10 +196,6 @@ func jazzAtTheLescarStartAt(datePart, startTime string, updatedDate time.Time) (
 		candidate = candidate.AddDate(1, 0, 0)
 	}
 	return candidate.UTC(), nil
-}
-
-func jazzAtTheLescarDescription(raw string) string {
-	return semanticDescriptionText(raw)
 }
 
 func jazzAtTheLescarCleanText(value string) string {
