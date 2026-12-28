@@ -123,9 +123,6 @@
     }
 
     let active = Math.max(0, slides.findIndex((slide) => !slide.hidden));
-    if (active >= slides.length) {
-      active = 0;
-    }
 
     function show(index) {
       active = (index + slides.length) % slides.length;
