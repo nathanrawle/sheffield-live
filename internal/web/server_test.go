@@ -4057,11 +4057,14 @@ func TestAdminRoomPostRequiresCSRF(t *testing.T) {
 		t.Fatalf("detail status = %d, want %d; body %q", rr.Code, http.StatusOK, rr.Body.String())
 	}
 	body := rr.Body.String()
-	assertContains(t, body, `<form method="post" class="review-actions">
-    <input type="hidden" name="csrf_token" value="`)
-	assertContains(t, body, `<form method="post" class="venue-edit-form">
-    <input type="hidden" name="csrf_token" value="`)
 	csrfToken := extractCSRFToken(t, body)
+	if csrfToken == "" {
+		t.Fatal("empty session CSRF token")
+	}
+	assertContains(t, body, `<form method="post" class="review-actions">
+    <input type="hidden" name="csrf_token" value="`+csrfToken+`">`)
+	assertContains(t, body, `<form method="post" class="venue-edit-form">
+    <input type="hidden" name="csrf_token" value="`+csrfToken+`">`)
 
 	form = url.Values{
 		"action":     {"validate"},
