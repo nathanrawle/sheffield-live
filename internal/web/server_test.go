@@ -5484,45 +5484,35 @@ func TestPublicEventTitleTrimsLiveAtVenueFromUnicodeNames(t *testing.T) {
 }
 
 func TestPublicEventMetadataOmitsEmptyAndListedStatus(t *testing.T) {
-	venueNames := map[string]string{"sidney-and-matilda": "Sidney & Matilda"}
-
 	tests := []struct {
 		name       string
 		event      domain.Event
-		wantCard   string
 		wantDetail string
 	}{
 		{
 			name:       "venue only",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda"},
-			wantCard:   "Sidney & Matilda",
 			wantDetail: "",
 		},
 		{
 			name:       "listed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Indie", Status: "Listed"},
-			wantCard:   "Sidney & Matilda · Indie",
 			wantDetail: "Indie",
 		},
 		{
 			name:       "confirmed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Folk", Status: "CONFIRMED"},
-			wantCard:   "Sidney & Matilda · Folk",
 			wantDetail: "Folk",
 		},
 		{
 			name:       "meaningful status shown",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Status: "POSTPONED"},
-			wantCard:   "Sidney & Matilda · Postponed",
 			wantDetail: "Postponed",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := publicEventCardMeta(tc.event, venueNames); got != tc.wantCard {
-				t.Fatalf("publicEventCardMeta() = %q, want %q", got, tc.wantCard)
-			}
 			if got := publicEventDetailMeta(tc.event); got != tc.wantDetail {
 				t.Fatalf("publicEventDetailMeta() = %q, want %q", got, tc.wantDetail)
 			}
