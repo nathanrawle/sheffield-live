@@ -1029,8 +1029,8 @@ func TestStageEventReviewEvidenceFillsEventIDAfterSafeRestageAndBlocksLaterSepar
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "duplicate-event-a", venueID, sourceID, domain.OriginLive)
 	insertLegacyEvent(t, db, "duplicate-event-b", venueID, sourceID, domain.OriginLive)
-	eventA := lookupEventIDBySlug(t, db, "duplicate-event-a")
-	eventB := lookupEventIDBySlug(t, db, "duplicate-event-b")
+	eventA := mustEventIDBySlug(t, db, "duplicate-event-a")
+	eventB := mustEventIDBySlug(t, db, "duplicate-event-b")
 
 	runOne := mustCreateImportRun(t, st, "duplicate-fingerprint-first")
 	first, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1256,7 +1256,7 @@ func TestStageEventReviewEvidenceRejectsSeparatedProposedEndpointsBeforeClusterC
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "proposed-separation-event", venueID, sourceID, domain.OriginLive)
-	eventID := lookupEventIDBySlug(t, db, "proposed-separation-event")
+	eventID := mustEventIDBySlug(t, db, "proposed-separation-event")
 	identityKey := "proposed-separation-identity"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
 	identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
@@ -1464,7 +1464,7 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "live-legacy-event-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "live-legacy-event-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "live-legacy-event-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -1672,7 +1672,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "ambiguous-canonical-exact-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "ambiguous-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "ambiguous-canonical-exact-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -1681,7 +1681,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 		t.Fatalf("mark ambiguous canonical event provisional: %v", err)
 	}
 	insertLegacyEvent(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		INSERT INTO event_source_links (
 			event_id,
@@ -1790,7 +1790,7 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 	supportingSourceID := insertStoreNamedSource(t, db, "Supporting canonical source", "https://supporting.example.test/listing")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "authoritative-canonical-exact-leadmill-20260510190000", venueID, authoritativeSourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "authoritative-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "authoritative-canonical-exact-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET genre = ?
@@ -1942,9 +1942,9 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000")
 	insertLegacyEvent(t, db, "conflicting-evidence-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "conflicting-evidence-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "conflicting-evidence-other-leadmill-20260510190000")
 
 	identityKey := "conflicting-evidence-canonical-exact"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -1993,7 +1993,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	sourceID := insertStoreNamedSource(t, db, "Authoritative conflict source", "https://authoritative-conflict.example.test/listing")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -2002,7 +2002,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 		t.Fatalf("mark authoritative conflicting canonical event provisional: %v", err)
 	}
 	insertLegacyEvent(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000")
 
 	identityKey := "authoritative-conflicting-evidence"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2088,7 +2088,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "canonical-mismatch-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "canonical-mismatch-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "canonical-mismatch-leadmill-20260510190000")
 
 	identityKey := "canonical-mismatch"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2149,7 +2149,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "canonical-inferred-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "canonical-inferred-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "canonical-inferred-leadmill-20260510190000")
 
 	identityKey := "canonical-inferred"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2420,7 +2420,7 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "rollback-auto-resolution-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	eventID := lookupEventIDBySlug(t, db, "rollback-auto-resolution-leadmill-20260510190000")
+	eventID := mustEventIDBySlug(t, db, "rollback-auto-resolution-leadmill-20260510190000")
 
 	identityKey := "rollback-auto-resolution"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2738,7 +2738,7 @@ func TestStageEventReviewEvidenceCarriesResolvedLineageParentOntoOpenSurvivor(t 
 	identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "resolved-lineage-open-canonical", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "resolved-lineage-open-canonical")
+	canonicalEventID := mustEventIDBySlug(t, db, "resolved-lineage-open-canonical")
 
 	openCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	resolvedCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, nil)
@@ -2925,7 +2925,7 @@ func TestStageEventReviewEvidenceResolvedClusterCreatesLineageCluster(t *testing
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "resolved-lineage-canonical", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "resolved-lineage-canonical")
+	canonicalEventID := mustEventIDBySlug(t, db, "resolved-lineage-canonical")
 
 	identityKey := "resolved-lineage"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -3094,8 +3094,8 @@ func stageSeparationBlocksAttach(t *testing.T, blockKind separationBlockKind) {
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "separation-existing", venueID, sourceID, domain.OriginLive)
 		insertLegacyEvent(t, db, "separation-new", venueID, sourceID, domain.OriginLive)
-		existing := lookupEventIDBySlug(t, db, "separation-existing")
-		newID := lookupEventIDBySlug(t, db, "separation-new")
+		existing := mustEventIDBySlug(t, db, "separation-existing")
+		newID := mustEventIDBySlug(t, db, "separation-new")
 		existingEventID = &existing
 		newEventID = &newID
 		firstSourceKeys = []string{"separator"}

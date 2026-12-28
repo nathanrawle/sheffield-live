@@ -3780,7 +3780,7 @@ func TestLoadEventReviewClusterIncludesAppliedAutoResolutionSummary(t *testing.T
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "resolution-auto-summary-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "resolution-auto-summary-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "resolution-auto-summary-leadmill-20260510190000")
 
 	identityKey := "resolution-auto-summary"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)

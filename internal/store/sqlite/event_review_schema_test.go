@@ -412,7 +412,7 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 		sourceID := insertStoreTestSource(t, db)
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "canonical-withheld", venueID, sourceID, domain.OriginLive)
-		canonicalEventID := lookupEventIDBySlug(t, db, "canonical-withheld")
+		canonicalEventID := mustEventIDBySlug(t, db, "canonical-withheld")
 		if _, err := db.Exec(`UPDATE events SET publication_state = ?, withheld_reason = ? WHERE id = ?`, string(domain.PublicationStateWithheld), "redacted", canonicalEventID); err != nil {
 			t.Fatalf("update canonical event to withheld: %v", err)
 		}
@@ -432,8 +432,8 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "canonical-live", venueID, sourceID, domain.OriginLive)
 		insertLegacyEvent(t, db, "choice-live", venueID, sourceID, domain.OriginLive)
-		canonicalEventID := lookupEventIDBySlug(t, db, "canonical-live")
-		choiceEventID := lookupEventIDBySlug(t, db, "choice-live")
+		canonicalEventID := mustEventIDBySlug(t, db, "canonical-live")
+		choiceEventID := mustEventIDBySlug(t, db, "choice-live")
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &canonicalEventID)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
 		if _, err := insertEventReviewCanonicalChoice(t, db, clusterID, "canonical_event_id", seedstore.EventReviewChoiceKindEvent, &choiceEventID, nil, "choice-live", time.Date(2026, time.May, 15, 10, 30, 0, 0, time.UTC)); err != nil {
@@ -1091,16 +1091,6 @@ func insertEventReviewSeparation(t *testing.T, db *sql.DB, endpointA, endpointB 
 	return res.LastInsertId()
 }
 
-func lookupEventIDBySlug(t *testing.T, db *sql.DB, slug string) int64 {
-	t.Helper()
-
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, slug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id %q: %v", slug, err)
-	}
-	return eventID
-}
-
 func lookupOrInsertTestEvent(t *testing.T, db *sql.DB, slug string) int64 {
 	t.Helper()
 
@@ -1116,5 +1106,5 @@ func lookupOrInsertTestEvent(t *testing.T, db *sql.DB, slug string) int64 {
 		t.Fatalf("source id for %q: %v", slug, err)
 	}
 	insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
-	return lookupEventIDBySlug(t, db, slug)
+	return mustEventIDBySlug(t, db, slug)
 }
