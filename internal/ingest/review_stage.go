@@ -163,25 +163,13 @@ func reviewStageAuthoritativeSource(catalog *Catalog, source, baseSourceName, ba
 	if len(ownedVenueSlugs) == 0 || len(candidates) == 0 {
 		return "", "", ""
 	}
-	ownedVenueSet := make(map[string]struct{}, len(ownedVenueSlugs))
-	for _, slug := range ownedVenueSlugs {
-		slug = strings.TrimSpace(slug)
-		if slug == "" {
-			continue
-		}
-		ownedVenueSet[slug] = struct{}{}
-	}
-	if len(ownedVenueSet) == 0 {
-		return "", "", ""
-	}
-
 	var authoritativeSourceName string
 	var authoritativeSourceURL string
 	var authoritativeSourceEventKey string
 	var authoritativeVenueSlug string
 	for _, candidate := range candidates {
 		venueSlug := strings.TrimSpace(candidate.VenueSlug)
-		if _, ok := ownedVenueSet[venueSlug]; !ok {
+		if !slices.Contains(ownedVenueSlugs, venueSlug) {
 			return "", "", ""
 		}
 		if authoritativeVenueSlug == "" {
