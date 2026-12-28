@@ -24,10 +24,6 @@ func ParseJazzAtTheLescarSourcePage(pageURL string, raw []byte, limit int) Parse
 	return limitParseResult(parseJazzAtTheLescarPage(pageURL, raw), limit)
 }
 
-func ParseJazzAtTheLescarPage(raw []byte) ParseResult {
-	return parseJazzAtTheLescarPage("", raw)
-}
-
 func parseJazzAtTheLescarPage(pageURL string, raw []byte) ParseResult {
 	// The source keeps an unfinished listing template in a comment above the first gig.
 	raw = jazzAtTheLescarCommentPattern.ReplaceAll(raw, nil)
