@@ -1154,9 +1154,6 @@ func appendUniqueString(values []string, candidate string) []string {
 }
 
 func normalizedImageFocus(x, y int) ingest.ImageFocus {
-	if x == 0 && y == 0 {
-		return ingest.ImageFocus{}
-	}
 	return ingest.ImageFocus{
 		X: ingest.NormalizeExplicitImageFocusValue(x),
 		Y: ingest.NormalizeExplicitImageFocusValue(y),
