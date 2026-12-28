@@ -120,8 +120,6 @@ type StageEventReviewEvidenceInput struct {
 	Payload             string
 	SourceIdentityKeys  []string
 	ExactIdentityKeys   []string
-	WeakEvidence        bool
-	WeakEvidenceReason  string
 }
 
 type StageEventReviewEvidenceResult struct {
@@ -134,21 +132,14 @@ type StageEventReviewEvidenceResult struct {
 	Attached             bool
 	ClusterCreated       bool
 	ClusterReused        bool
-	MergedClusterIDs     []int64
 	SupersededClusterIDs []int64
 	SkippedClusterIDs    []int64
-	PreviousClusterID    *int64
-	CanonicalEventID     *int64
-	ConflictType         string
-	ConflictReason       string
 	AutoResolved         bool
 	AutoResolvedResult   string
 	CanonicalEventSlug   string
-	RetryableConflict    bool
 }
 
 type StageRepairEventReviewEvidenceInput struct {
-	RunRef              EventReviewRunRef
 	SourceID            int64
 	SourceName          string
 	SourceURL           string
@@ -158,8 +149,6 @@ type StageRepairEventReviewEvidenceInput struct {
 	Payload             string
 	SourceIdentityKeys  []string
 	ExactIdentityKeys   []string
-	WeakEvidence        bool
-	WeakEvidenceReason  string
 }
 
 type EventReviewChoiceInput struct {
@@ -204,12 +193,9 @@ type StageRepairEventReviewClusterInput struct {
 
 type StageRepairEventReviewClusterResult struct {
 	ClusterID      int64
-	Version        int
 	Status         EventReviewClusterStatus
 	Created        bool
-	Reused         bool
 	TerminalReused bool
-	EvidenceIDs    []int64
 }
 
 type EventReviewClusterSummary struct {

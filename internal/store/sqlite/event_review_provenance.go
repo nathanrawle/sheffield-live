@@ -327,9 +327,6 @@ func loadOrCreateTerminalSuccessorClusterTx(ctx context.Context, tx interface {
 		return seedstore.EventReviewCluster{}, false, err
 	}
 	if ok {
-		if cluster.Status != seedstore.EventReviewClusterStatusOpen {
-			return seedstore.EventReviewCluster{}, false, fmt.Errorf("event review terminal successor cluster %q is not open", stagingKey)
-		}
 		return cluster, false, nil
 	}
 

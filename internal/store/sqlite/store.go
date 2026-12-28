@@ -112,6 +112,11 @@ type execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+type execQueryer interface {
+	execer
+	queryer
+}
+
 func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store, err error) {
 	if path == "" {
 		path = defaultPath
