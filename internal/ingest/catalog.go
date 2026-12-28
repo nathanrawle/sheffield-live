@@ -161,8 +161,6 @@ type SourceMetadataLookup interface {
 	OwnedVenueSlugForSource(source string) string
 	ReviewStageSourceNameForSource(source string) string
 	OwnedVenueSlugForReviewStageSourceName(sourceName string) string
-	NonAuthoritativeSingletonVenueSlugForSource(source string) string
-	NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string
 	GuardedNearMatchDisabledForSource(source string) bool
 	GuardedNearMatchWindowForSource(source string) time.Duration
 	GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool
@@ -530,18 +528,6 @@ func (c *Catalog) nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sou
 		return ""
 	}
 	return cfg.nonAuthoritativeSingletonVenueSlug()
-}
-
-func (c *Catalog) NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	cfg, err := c.configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.nonAuthoritativeSingletonVenueSlug()
-}
-
-func (c *Catalog) NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	return c.nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName)
 }
 
 func (c *Catalog) guardedNearMatchDisabledForSource(source string) bool {

@@ -38,20 +38,6 @@ func (testSupportingSourceMetadata) OwnedVenueSlugForReviewStageSourceName(strin
 	return ""
 }
 
-func (testSupportingSourceMetadata) NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	if source == "fixture-supporting" {
-		return "leadmill"
-	}
-	return ""
-}
-
-func (testSupportingSourceMetadata) NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	if sourceName == testSupportingSourceName {
-		return "leadmill"
-	}
-	return ""
-}
-
 func (testSupportingSourceMetadata) GuardedNearMatchDisabledForSource(string) bool {
 	return false
 }
