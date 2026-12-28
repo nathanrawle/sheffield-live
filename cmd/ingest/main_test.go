@@ -445,15 +445,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesSingletonAtNewProvisiona
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	report := ingest.Report{
 		Source:      ingest.TheGreystonesSource,
@@ -508,15 +500,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesOwnedSingletonAtNewProvi
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := alderSingletonReport(runID, "Alder New Music Night", "https://www.eventbrite.com/e/alder-new-music-night-tickets-1001", "Alder", "Alder, Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK", "2026-06-20T19:00:00Z")
@@ -559,15 +543,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesWashingtonWithoutExistin
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := ingest.Report{
@@ -631,15 +607,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesHallamshireMissingLocati
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := ingest.Report{
@@ -698,15 +666,7 @@ func TestCreateEventReviewClustersFromReportStagesOwnedSingletonWhenProvisionalV
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	input := ingest.ReviewStageClusterInput{
@@ -935,15 +895,7 @@ func TestCreateEventReviewClustersFromReportReusesExistingGroupWhenOnlySourceMet
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	importRunID, _, err := st.CreateImportRun(ctx, "succeeded", "event review staging test")
 	if err != nil {
 		t.Fatalf("create import run: %v", err)
@@ -1890,15 +1842,7 @@ func TestRunWithArgsReplayYellowArchUsesStoredSourcePath(t *testing.T) {
 		t.Fatalf("auto promoted source url = %q, want Yellow Arch events page", got)
 	}
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("reopen sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	if _, ok := st.EventBySlug(got.EventReviewClusters.AutoPromoted[0].EventSlug); !ok {
 		t.Fatalf("published event %q not found", got.EventReviewClusters.AutoPromoted[0].EventSlug)
@@ -1997,15 +1941,7 @@ func TestRunWithArgsReplayLeadmillUsesStoredSourcePath(t *testing.T) {
 	if got := got.EventReviewClusters.ReviewCandidateCount; got != 0 {
 		t.Fatalf("review candidate count = %d, want 0", got)
 	}
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("reopen sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	if got := len(got.EventReviewClusters.AutoPromoted); got != 1 {
 		t.Fatalf("auto promoted groups = %d, want 1", got)
@@ -4304,6 +4240,21 @@ func freezeCLINowUTC(t *testing.T, now time.Time) {
 	t.Cleanup(func() {
 		nowUTC = originalNow
 	})
+}
+
+func openCLIStore(t *testing.T, path string) *sqlite.Store {
+	t.Helper()
+
+	st, err := sqlite.Open(path)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close sqlite store: %v", err)
+		}
+	})
+	return st
 }
 
 func openRawDB(t *testing.T, path string) *sql.DB {
