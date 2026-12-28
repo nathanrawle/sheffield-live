@@ -177,7 +177,7 @@
           <td>
             {{if .BlockingReasons}}
             <ul>{{range .BlockingReasons}}<li>{{.}}</li>{{end}}</ul>
-            {{else if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptSupportingSource}}
+            {{else if $.EventReviewCanAcceptSupportingSource}}
             <form method="post" class="review-inline-form">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
@@ -438,7 +438,7 @@
         <div class="review-summary-candidate">&nbsp;</div>
       </div>
     </div>
-    {{if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptSelectedImportCandidate}}
+    {{if $.EventReviewCanAcceptSelectedImportCandidate}}
     <h4>Accept selected candidate</h4>
     <p class="notice">The store will recheck the selected candidate and current cluster version before applying the resolution.</p>
     <form method="post" class="review-form">
@@ -636,7 +636,7 @@
       </tbody>
     </table>
   </div>
-  {{if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptImportListing}}
+  {{if $.EventReviewCanAcceptImportListing}}
   <h3>Accept new listing</h3>
   <p class="notice">The store will recheck slug, exact identity, source, and near-match conflicts before insertion.</p>
   <form method="post" class="review-form">
