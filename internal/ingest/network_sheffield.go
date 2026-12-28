@@ -82,7 +82,7 @@ func networkSheffieldCandidateFromNode(pageURL string, node map[string]any) (Eve
 		return EventCandidate{}, skip, true, nil
 	}
 
-	locationName := networkSheffieldLocationName(node["location"])
+	locationName := yellowArchLocationName(node["location"])
 	venueText, roomText, rooms, ok := networkSheffieldVenueEvidence(title, locationName)
 	if !ok {
 		skip.Reason = "unsupported venue"
@@ -218,17 +218,6 @@ func networkSheffieldRejectedVenueText(value string) bool {
 
 func networkSheffieldNormalizedText(value string) string {
 	return strings.ToLower(normalizeEventTitleSpacing(html.UnescapeString(strings.TrimSpace(value))))
-}
-
-func networkSheffieldLocationName(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return yellowArchJSONString(typed)
-	case map[string]any:
-		return yellowArchJSONString(typed["name"])
-	default:
-		return ""
-	}
 }
 
 func networkSheffieldLocationRaw(venueText string, value any) string {
