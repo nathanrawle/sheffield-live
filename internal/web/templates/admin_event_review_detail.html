@@ -448,7 +448,6 @@
           </tr>
         </thead>
         <tbody>
-          {{if .SelectedSourceKeys}}
           {{range .SelectedSourceKeys}}
           <tr>
             <td>
@@ -468,7 +467,6 @@
               {{end}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No selected source keys.</td>
@@ -488,7 +486,6 @@
           </tr>
         </thead>
         <tbody>
-          {{if .ExactKeys}}
           {{range .ExactKeys}}
           <tr>
             <td><code>{{.NormalizedKey}}</code></td>
@@ -502,7 +499,6 @@
               {{end}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No exact identity keys.</td>
@@ -522,7 +518,6 @@
           </tr>
         </thead>
         <tbody>
-          {{if .SourceKeys}}
           {{range .SourceKeys}}
           <tr>
             <td><code>{{.SourceIdentityKey}}</code></td>
@@ -537,7 +532,6 @@
               {{end}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No source identity keys.</td>
@@ -948,10 +942,6 @@
           <th scope="row">event #{{.EventID}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</th>
           <td>{{.Action}}</td>
           <td>{{blankValue .Reason}}</td>
-        </tr>
-        {{else}}
-        <tr>
-          <td colspan="3" class="empty-state">No applied live actions recorded.</td>
         </tr>
         {{end}}
       </tbody>
