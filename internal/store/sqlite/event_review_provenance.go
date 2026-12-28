@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -236,6 +238,49 @@ func terminalEvidenceIdentityHashesForInput(input seedstore.StageEventReviewEvid
 		hashes = append(hashes, buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, key))
 	}
 	return uniqueNonEmptyStrings(hashes)
+}
+
+func terminalImportStartMatchesTx(ctx context.Context, q queryer, clusterID int64, input seedstore.StageEventReviewEvidenceInput) (bool, error) {
+	start, ok := explicitImportStart(input.Payload)
+	if !ok || len(input.SourceIdentityKeys) == 0 {
+		return true, nil
+	}
+
+	// A source UID can survive a reschedule. Compare only evidence sharing that identity.
+	ids, err := loadEventReviewClusterEvidenceIDsTx(ctx, q, clusterID)
+	if err != nil {
+		return false, err
+	}
+	conflict := false
+	for _, id := range ids {
+		prior, err := loadEventReviewEvidenceMaterialTx(ctx, q, id)
+		if err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(prior.SourceIdentityKeys, func(key string) bool {
+			return slices.Contains(input.SourceIdentityKeys, key)
+		}) {
+			continue
+		}
+		previous, ok := explicitImportStart(prior.Payload)
+		if !ok {
+			continue
+		}
+		if start.Equal(previous) {
+			return true, nil
+		}
+		conflict = true
+	}
+	return !conflict, nil
+}
+
+func explicitImportStart(payload string) (time.Time, bool) {
+	var candidate eventReviewClusterEvidencePayload
+	if json.Unmarshal([]byte(payload), &candidate) != nil || candidate.CandidateStartAtInferred {
+		return time.Time{}, false
+	}
+	start, err := parseRFC3339UTC(candidate.CandidateStartAt)
+	return start, err == nil
 }
 
 func terminalEvidenceOutcomeMatchesInputTx(ctx context.Context, q queryer, cluster seedstore.EventReviewCluster, resolution *seedstore.EventReviewResolutionSummary, input seedstore.StageEventReviewEvidenceInput) (bool, error) {
