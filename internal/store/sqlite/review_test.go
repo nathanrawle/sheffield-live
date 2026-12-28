@@ -721,14 +721,8 @@ func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testi
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate repaired event source links: %v", err)
 	}
-	canonicalKey, ok := ingest.SourceIdentityKey(uid)
-	if !ok {
-		t.Fatalf("canonical source identity key for %q not available", uid)
-	}
-	detailKey, ok := ingest.SourceIdentityKey(detailURL)
-	if !ok {
-		t.Fatalf("canonical source identity key for %q not available", detailURL)
-	}
+	canonicalKey := mustSourceIdentityKey(t, uid)
+	detailKey := mustSourceIdentityKey(t, detailURL)
 	for _, want := range []string{uid, canonicalKey, detailKey} {
 		if !linkedKeys[want] {
 			t.Fatalf("missing linked source event key %q in %#v", want, linkedKeys)
@@ -775,14 +769,8 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 		t.Fatalf("lookup other event id: %v", err)
 	}
 
-	uidKey, ok := ingest.SourceIdentityKey(uid)
-	if !ok {
-		t.Fatalf("normalize uid %q", uid)
-	}
-	urlKey, ok := ingest.SourceIdentityKey(detailURL)
-	if !ok {
-		t.Fatalf("normalize detail url %q", detailURL)
-	}
+	uidKey := mustSourceIdentityKey(t, uid)
+	urlKey := mustSourceIdentityKey(t, detailURL)
 	if _, err := db.Exec(`
 		INSERT INTO event_source_links (
 			event_id,
@@ -1842,10 +1830,7 @@ func TestPromoteSingletonReviewClusterIfMissingPromotesNetworkRoomUnderCanonical
 
 	sourceName := "Network Sheffield manual ingest"
 	sourceURL := "https://www.networksheffield.co.uk/event/godeth-network-sheffield/"
-	sourceEventKey, ok := ingest.SourceIdentityKey(sourceURL)
-	if !ok {
-		t.Fatalf("source identity key not available for %q", sourceURL)
-	}
+	sourceEventKey := mustSourceIdentityKey(t, sourceURL)
 
 	slug, promoted, err := st.PromoteSingletonReviewClusterIfMissing(ctx, ingest.ReviewStageClusterInput{
 		Title:                       "Network Sheffield singleton",
