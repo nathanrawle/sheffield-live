@@ -13,10 +13,6 @@ import (
 	seedstore "sheffield-live/internal/store"
 )
 
-func normalizeEventRooms(event domain.Event) []domain.VenueRoom {
-	return normalizeRoomsForVenue(event.VenueSlug, event.Rooms)
-}
-
 func normalizeRoomsForVenue(venueSlug string, rooms []domain.VenueRoom) []domain.VenueRoom {
 	venueSlug = strings.TrimSpace(venueSlug)
 	out := make([]domain.VenueRoom, 0, len(rooms))
@@ -199,7 +195,7 @@ func replaceEventRoomsTx(ctx context.Context, tx interface {
 	`, eventID); err != nil {
 		return err
 	}
-	for i, room := range normalizeEventRooms(event) {
+	for i, room := range normalizeRoomsForVenue(event.VenueSlug, event.Rooms) {
 		roomID, _, err := ensureVenueRoomTx(ctx, tx, room)
 		if err != nil {
 			return err
