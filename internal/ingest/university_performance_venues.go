@@ -261,6 +261,10 @@ func universityPerformanceVenuesParseDates(value string) ([]time.Time, string, e
 	for _, chunk := range chunks {
 		part := universityPerformanceVenuesParseDateChunk(chunk)
 		if part.ignore {
+			// A comma can separate a date from its explicit year.
+			if last := len(parts) - 1; last >= 0 && part.year != 0 && parts[last].year == 0 {
+				parts[last].year = part.year
+			}
 			continue
 		}
 		if part.err != nil {
@@ -327,7 +331,10 @@ func universityPerformanceVenuesParseDateChunk(chunk string) universityPerforman
 		return universityPerformanceVenuesDatePart{ignore: true}
 	}
 	if universityPerformanceVenuesYearPattern.MatchString(chunk) && !strings.ContainsAny(chunk, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-		year, err := time.Parse("2006", universityPerformanceVenuesYearPattern.FindString(chunk))
+		if len(chunk) != 4 {
+			return universityPerformanceVenuesDatePart{ignore: true}
+		}
+		year, err := time.Parse("2006", chunk)
 		if err != nil {
 			return universityPerformanceVenuesDatePart{err: err}
 		}
