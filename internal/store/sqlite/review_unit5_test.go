@@ -16,7 +16,7 @@ const (
 	reviewUnit5SourceURL  = "https://example.test/review-test"
 )
 
-func TestAuthoritativeLinkedEventIDTxResolvesAllowlistedCalendarIdentity(t *testing.T) {
+func TestResolveLiveEventIDBySourceIdentitiesTxResolvesAllowlistedCalendarIdentity(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
@@ -46,22 +46,21 @@ func TestAuthoritativeLinkedEventIDTxResolvesAllowlistedCalendarIdentity(t *test
 	}
 	mustInsertAuthoritativeSourceLink(t, db, slug, sourceName, sourceURL, sourceKey)
 
-	targetID, ok, ambiguous, err := authoritativeLinkedEventIDTx(ctx, db, reviewGroupAuthoritativeLink{
-		SourceName:     sourceName,
-		SourceURL:      sourceURL,
-		SourceEventKey: sourceKey,
-	})
+	targetID, ok, ambiguous, err := resolveLiveEventIDBySourceIdentitiesTx(ctx, db, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{
+		SourceURL:   sourceURL,
+		CalendarURL: calendarURL,
+	}))
 	if err != nil {
-		t.Fatalf("authoritative linked event id: %v", err)
+		t.Fatalf("resolved event id: %v", err)
 	}
 	if ambiguous {
-		t.Fatal("authoritative linked event ambiguous = true, want false")
+		t.Fatal("resolved event ambiguous = true, want false")
 	}
 	if !ok {
-		t.Fatal("authoritative link not resolved")
+		t.Fatal("calendar source identity not resolved")
 	}
 	if got, want := targetID, eventID; got != want {
-		t.Fatalf("authoritative linked event id = %d, want %d", got, want)
+		t.Fatalf("resolved event id = %d, want %d", got, want)
 	}
 }
 

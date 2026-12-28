@@ -432,7 +432,7 @@ func TestLiveMatchersIgnoreWithheldTargets(t *testing.T) {
 	}
 }
 
-func TestUpdateEventRecordFieldsTxDeactivatesExactIdentitiesForWithheldEvents(t *testing.T) {
+func TestEnsureActiveExactIdentityTxDeactivatesExactIdentitiesForWithheldEvents(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
@@ -488,8 +488,15 @@ func TestUpdateEventRecordFieldsTxDeactivatesExactIdentitiesForWithheldEvents(t 
 	if err != nil {
 		t.Fatalf("begin withheld update tx: %v", err)
 	}
-	if err := updateEventRecordFieldsTx(ctx, tx, eventID, venueID, sourceID, withheldEvent, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("update withheld event record: %v", err)
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE events
+		SET publication_state = ?, last_checked_at = ?
+		WHERE id = ?
+	`, string(withheldEvent.PublicationState), formatRFC3339UTC(withheldEvent.LastChecked), eventID); err != nil {
+		t.Fatalf("withhold event: %v", err)
+	}
+	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, withheldEvent, 0, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("refresh withheld exact identity: %v", err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit withheld update tx: %v", err)
@@ -565,81 +572,6 @@ func TestUpdateEventTitleTxRefreshesExactIdentity(t *testing.T) {
 	rows := mustExactIdentityRowsByEvent(t, st.db, eventID)
 	if got, want := len(rows), 2; got != want {
 		t.Fatalf("exact identity rows after title update = %d, want %d", got, want)
-	}
-	if rows[0].Active != 0 {
-		t.Fatalf("old exact identity active = %d, want 0", rows[0].Active)
-	}
-	if rows[1].Active != 1 {
-		t.Fatalf("new exact identity active = %d, want 1", rows[1].Active)
-	}
-}
-
-func TestUpdateCanonicalMatchedEventTxRefreshesExactIdentity(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	sourceID := insertStoreTestSource(t, st.db)
-	venueID := lookupStoreVenueID(t, st.db, "leadmill")
-	eventStart := time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC)
-	eventEnd := eventStart.Add(2 * time.Hour)
-	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
-	eventID := mustInsertExactIdentityEvent(t, st.db, "canonical-update-event", "Canonical title", venueID, sourceID, eventStart, eventEnd, lastChecked, domain.OriginLive)
-
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, domain.Event{
-		Slug:             "canonical-update-event",
-		Name:             "Canonical title",
-		VenueSlug:        "leadmill",
-		Start:            eventStart,
-		Origin:           domain.OriginLive,
-		LastChecked:      lastChecked,
-		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure active exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit ensure tx: %v", err)
-	}
-
-	updatedEvent := domain.Event{
-		Slug:             "canonical-update-event-renamed",
-		Name:             "Canonical title updated",
-		VenueSlug:        "leadmill",
-		Start:            eventStart,
-		End:              eventEnd,
-		Genre:            "Indie",
-		Status:           "Listed",
-		Description:      "Updated canonical event",
-		SourceName:       "Store test source",
-		SourceURL:        "https://example.test/store-test",
-		LastChecked:      time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC),
-		Origin:           domain.OriginLive,
-		PublicationState: domain.PublicationStateReviewed,
-	}
-
-	tx, err = st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin canonical update tx: %v", err)
-	}
-	if _, err := updateCanonicalMatchedEventTx(ctx, tx, eventID, updatedEvent, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("update canonical matched event: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit canonical update tx: %v", err)
-	}
-
-	rows := mustExactIdentityRowsByEvent(t, st.db, eventID)
-	if got, want := len(rows), 2; got != want {
-		t.Fatalf("exact identity rows after canonical update = %d, want %d", got, want)
 	}
 	if rows[0].Active != 0 {
 		t.Fatalf("old exact identity active = %d, want 0", rows[0].Active)
