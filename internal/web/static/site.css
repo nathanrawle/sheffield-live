@@ -814,7 +814,8 @@ a:focus-visible {
   height: 100%;
 }
 
-.event-detail-carousel-slide[hidden] {
+.event-detail-carousel-slide[hidden],
+.event-detail-carousel-controls[hidden] {
   display: none;
 }
 
