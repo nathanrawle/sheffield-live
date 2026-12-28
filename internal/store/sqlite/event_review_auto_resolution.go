@@ -362,7 +362,10 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 		SourceURL:     sourceCtx.SourceURL,
 		EvidenceCount: len(candidates),
 	}
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, &applied, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:          seedstore.EventReviewResolutionStatusResolved,
+		AppliedAutoResolution: &applied,
+	})
 	if err != nil {
 		return false, err
 	}
@@ -565,7 +568,10 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 		SourceURL:     sourceCtx.SourceURL,
 		EvidenceCount: len(candidates),
 	}
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, &appliedSnapshot, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:          seedstore.EventReviewResolutionStatusResolved,
+		AppliedAutoResolution: &appliedSnapshot,
+	})
 	if err != nil {
 		return false, err
 	}
