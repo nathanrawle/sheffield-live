@@ -1200,6 +1200,19 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 	}
 }
 
+func TestParseIngestArgsDBConflicts(t *testing.T) {
+	t.Parallel()
+	_, err := parseIngestArgs([]string{"-db=", "-db=a.db", "fix", "unknown"})
+	if err == nil || err.Error() != "global -db values must match" {
+		t.Fatalf("expected global DB conflict before subcommand validation, got %v", err)
+	}
+
+	_, err = parseIngestArgs([]string{"-db=a.db", "replay", "-db=", "42"})
+	if err == nil || err.Error() != "global -db and command -db values must match" {
+		t.Fatalf("expected conflict with empty command DB, got %v", err)
+	}
+}
+
 func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

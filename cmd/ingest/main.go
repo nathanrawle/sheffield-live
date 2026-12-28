@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -638,10 +639,7 @@ func mergeDBPath(global, local trackedStringFlag) (string, error) {
 	if local.set {
 		return local.value, nil
 	}
-	if global.set {
-		return global.value, nil
-	}
-	return "", nil
+	return global.value, nil
 }
 
 func descriptionRepairSourceSupported(source string) bool {
@@ -693,21 +691,11 @@ func (f *trackedStringFlag) Set(value string) error {
 	return nil
 }
 
-func conflictOnTrackedValues[T comparable](valueSets ...[]T) bool {
-	total := 0
-	for _, values := range valueSets {
-		total += len(values)
-	}
-	if total == 0 {
-		return false
-	}
-	seen := make(map[T]struct{}, total)
-	for _, values := range valueSets {
-		for _, value := range values {
-			seen[value] = struct{}{}
-		}
-	}
-	return len(seen) > 1
+func conflictOnTrackedValues(valueSets ...[]string) bool {
+	values := slices.Concat(valueSets...)
+	return len(values) > 0 && slices.ContainsFunc(values[1:], func(value string) bool {
+		return value != values[0]
+	})
 }
 
 type eventReviewClusterStore interface {
