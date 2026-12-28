@@ -76,14 +76,7 @@
       <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
       <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
@@ -407,14 +400,7 @@
         <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
-        <div class="review-summary-label">Blocking reasons</div>
-        <div class="review-summary-value">
-          {{if .BlockingReasons}}
-          <ul>
-            {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-          </ul>
-          {{else}}No blocking reasons.{{end}}
-        </div>
+        {{template "reviewBlockingReasons" .}}
         <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
@@ -680,14 +666,7 @@
       <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
       <div class="review-summary-candidate">&nbsp;</div>
     </div>
     {{if .SlugConflictEventID}}
@@ -1451,3 +1430,14 @@
     </table>
   </div>
 </section>
+
+{{define "reviewBlockingReasons"}}
+<div class="review-summary-label">Blocking reasons</div>
+<div class="review-summary-value">
+  {{if .BlockingReasons}}
+  <ul>
+    {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{else}}No blocking reasons.{{end}}
+</div>
+{{end}}
