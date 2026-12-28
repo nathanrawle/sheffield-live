@@ -458,7 +458,7 @@ func parseSubcommandArgs(args []string, globalDB trackedStringFlag) (ingestComma
 }
 
 func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandLive)
+	cfg := ingestCommandConfig{command: ingestCommandLive}
 	var sourceFlag, userAgentFlag, dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest")
 	fs.Var(&sourceFlag, "source", "source to ingest")
@@ -490,8 +490,7 @@ func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestComma
 }
 
 func parseReplayArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandReplay)
-	cfg.replayUseLatest = true
+	cfg := ingestCommandConfig{command: ingestCommandReplay, replayUseLatest: true}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest replay")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -550,8 +549,7 @@ func parseFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfi
 }
 
 func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = kind
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: kind}
 	cfg.repairEventTitles = kind == fixCommandTitles
 	cfg.repairDescriptions = kind == fixCommandDescriptions
 	var sourceFlag, userAgentFlag, dbFlag trackedStringFlag
@@ -587,8 +585,7 @@ func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedString
 }
 
 func parseHistoricalDuplicateFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandHistoricalDuplicates
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandHistoricalDuplicates}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix historical-duplicates")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -608,8 +605,7 @@ func parseHistoricalDuplicateFixArgs(args []string, globalDB trackedStringFlag) 
 }
 
 func parseImageFocusFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandImageFocus
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandImageFocus}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix image-focus")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -630,8 +626,7 @@ func parseImageFocusFixArgs(args []string, globalDB trackedStringFlag) (ingestCo
 }
 
 func parseMediaFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandMedia
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandMedia}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix media")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -653,8 +648,7 @@ func parseMediaFixArgs(args []string, globalDB trackedStringFlag) (ingestCommand
 }
 
 func parseSnapshotFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandSnapshots
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandSnapshots}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix snapshots")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -670,14 +664,6 @@ func parseSnapshotFixArgs(args []string, globalDB trackedStringFlag) (ingestComm
 	}
 	cfg.dbPath = dbPath
 	return cfg, nil
-}
-
-func defaultCommandConfig(command ingestCommand) ingestCommandConfig {
-	return ingestCommandConfig{
-		command: command,
-		limit:   ingest.DefaultLimit,
-		timeout: 10 * time.Second,
-	}
 }
 
 func newIngestFlagSet(name string) *flag.FlagSet {
