@@ -118,7 +118,14 @@ func TestEnsureSourceReturnsStableID(t *testing.T) {
 	const sourceName = "Replay source"
 	const sourceURL = "https://example.test/replay"
 
-	firstID, err := st.EnsureSource(ctx, sourceName, sourceURL)
+	if _, err := st.EnsureSource(ctx, " ", " "); err == nil || err.Error() != "source name is required" {
+		t.Fatalf("blank name and URL: %v", err)
+	}
+	if _, err := st.EnsureSource(ctx, sourceName, " "); err == nil || err.Error() != "source URL is required" {
+		t.Fatalf("blank URL: %v", err)
+	}
+
+	firstID, err := st.EnsureSource(ctx, " "+sourceName+" ", " "+sourceURL+" ")
 	if err != nil {
 		t.Fatalf("first ensure source: %v", err)
 	}
