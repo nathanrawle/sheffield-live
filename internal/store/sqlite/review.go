@@ -1853,84 +1853,14 @@ func loadEventRecords(ctx context.Context, q queryer, query string, args ...any)
 }
 
 func loadEventRecord(ctx context.Context, q queryer, query string, args ...any) (eventRecord, bool, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
+	records, err := loadEventRecords(ctx, q, query, args...)
 	if err != nil {
 		return eventRecord{}, false, err
 	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return eventRecord{}, false, err
-		}
+	if len(records) == 0 {
 		return eventRecord{}, false, nil
 	}
-
-	var record eventRecord
-	var origin string
-	var publicationState string
-	var startText string
-	var endText sql.NullString
-	var lastCheckedText string
-	if err := rows.Scan(
-		&record.ID,
-		&record.Event.Slug,
-		&record.Event.Name,
-		&record.Event.VenueSlug,
-		&startText,
-		&endText,
-		&record.Event.Genre,
-		&record.Event.Status,
-		&record.Event.Description,
-		&record.Event.ImageURL,
-		&record.Event.ImageSourceURL,
-		&record.Event.ImageAlt,
-		&record.Event.ImageWidth,
-		&record.Event.ImageHeight,
-		&record.Event.ImageFocusX,
-		&record.Event.ImageFocusY,
-		&record.Event.SourceName,
-		&record.Event.SourceURL,
-		&record.Event.OfficialListingURL,
-		&record.Event.CalendarURL,
-		&lastCheckedText,
-		&origin,
-		&publicationState,
-	); err != nil {
-		return eventRecord{}, false, err
-	}
-	start, err := parseRFC3339UTC(startText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q start time: %w", record.Event.Slug, err)
-	}
-	end, err := parseNullableRFC3339UTC(endText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q end time: %w", record.Event.Slug, err)
-	}
-	lastChecked, err := parseRFC3339UTC(lastCheckedText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q last checked time: %w", record.Event.Slug, err)
-	}
-	record.Event.Start = start
-	record.Event.End = end
-	record.Event.LastChecked = lastChecked
-	focus := normalizedImageFocus(record.Event.ImageFocusX, record.Event.ImageFocusY)
-	record.Event.ImageFocusX = focus.X
-	record.Event.ImageFocusY = focus.Y
-	record.Event.Origin = domain.Origin(origin)
-	record.Event.PublicationState = normalizedPublicationState(domain.PublicationState(publicationState))
-	if err := record.Event.ValidateCanonical(); err != nil {
-		return eventRecord{}, false, fmt.Errorf("event %q %w", record.Event.Slug, err)
-	}
-	if err := rows.Err(); err != nil {
-		return eventRecord{}, false, err
-	}
-	records := []eventRecord{record}
-	if err := hydrateEventRecordRooms(ctx, q, records); err != nil {
-		return eventRecord{}, false, err
-	}
-	record = records[0]
-	return record, true, nil
+	return records[0], true, nil
 }
 
 func firstNonEmptyReviewText(values ...string) string {
