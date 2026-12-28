@@ -34,7 +34,6 @@ type liveDetailDescriptionResult struct {
 
 var (
 	htmlHeadingPattern            = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>`)
-	htmlScriptStylePattern        = regexp.MustCompile(`(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)>`)
 	cafe9EventInfoPattern         = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>\s*Event\s+information\s*</h[1-6]>(.*?)(?:<h[1-6]\b|<footer\b|</main>|</body>|</html>)`)
 	htmlCanonicalLinkPattern      = regexp.MustCompile(`(?is)<link\b[^>]*rel\s*=\s*["']canonical["'][^>]*href\s*=\s*["']([^"']+)["'][^>]*>`)
 	htmlCanonicalHrefPattern      = regexp.MustCompile(`(?is)<link\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*rel\s*=\s*["']canonical["'][^>]*>`)
@@ -844,7 +843,7 @@ func htmlLines(raw []byte) []string {
 	if match := sidneyDetailTextPattern.FindSubmatch(raw); len(match) >= 2 {
 		body = match[1]
 	}
-	body = stripNonContentHTML(body)
+	body = descriptionScriptStylePattern.ReplaceAll(body, nil)
 	text := cafe9LineBreakPattern.ReplaceAllString(string(body), "\n")
 	text = cafe9TagPattern.ReplaceAllString(text, "\n")
 	text = html.UnescapeString(text)
@@ -872,10 +871,6 @@ func htmlParagraphs(raw []byte) []string {
 		paragraphs = append(paragraphs, part)
 	}
 	return paragraphs
-}
-
-func stripNonContentHTML(raw []byte) []byte {
-	return htmlScriptStylePattern.ReplaceAll(raw, nil)
 }
 
 func htmlCleanText(value string) string {
