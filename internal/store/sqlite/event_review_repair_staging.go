@@ -480,9 +480,6 @@ func validateEventReviewChoiceInput(choice seedstore.EventReviewChoiceInput) err
 	if choice.FieldName == "" {
 		return errors.New("event review choice field name is required")
 	}
-	if !choice.ChoiceKind.Valid() {
-		return fmt.Errorf("invalid event review choice kind %q", choice.ChoiceKind)
-	}
 	switch choice.ChoiceKind {
 	case seedstore.EventReviewChoiceKindEvent:
 		if choice.EventID == nil || *choice.EventID <= 0 {
