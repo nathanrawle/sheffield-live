@@ -137,10 +137,11 @@ func TestLocalImageStorageRejectsUnsupportedContentType(t *testing.T) {
 	_, err = storage.StoreImage(t.Context(), "https://example.test/show.txt", FetchResult{
 		StatusCode:  http.StatusOK,
 		ContentType: "text/plain",
-		Body:        []byte("not an image"),
+		Body:        testPNGWithDimensions(t, 1, 1),
 	})
-	if err == nil {
-		t.Fatalf("store image err = nil, want error")
+	const want = `unsupported image content type "text/plain"`
+	if err == nil || err.Error() != want {
+		t.Fatalf("store image err = %v, want %q", err, want)
 	}
 }
 

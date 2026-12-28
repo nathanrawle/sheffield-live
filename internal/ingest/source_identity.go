@@ -12,13 +12,6 @@ const (
 	sourceIdentityKindURL = "url"
 )
 
-type SourceIdentity struct {
-	Key        string
-	Kind       string
-	Raw        string
-	Normalized string
-}
-
 type SourceIdentityInput struct {
 	ExternalID  string
 	SourceURL   string
@@ -26,72 +19,36 @@ type SourceIdentityInput struct {
 }
 
 type SourceIdentitySet struct {
-	identities []SourceIdentity
+	keys []string
 }
 
 func (s SourceIdentitySet) Keys() []string {
-	keys := make([]string, 0, len(s.identities))
-	for _, identity := range s.identities {
-		keys = append(keys, identity.Key)
-	}
-	return keys
+	return append([]string{}, s.keys...)
 }
 
 func (s SourceIdentitySet) LookupKeys() []string {
-	return SourceIdentityLookupKeys(s.Keys())
+	return SourceIdentityLookupKeys(s.keys)
 }
 
 func (s SourceIdentitySet) PrimaryKey() string {
-	if len(s.identities) == 0 {
+	if len(s.keys) == 0 {
 		return ""
 	}
-	return s.identities[0].Key
+	return s.keys[0]
 }
 
 func SourceIdentities(input SourceIdentityInput) SourceIdentitySet {
-	identities := make([]SourceIdentity, 0, 3)
-	seen := make(map[string]struct{}, 3)
-
-	add := func(kind, raw, normalized string) {
-		raw = strings.TrimSpace(raw)
-		normalized = strings.TrimSpace(normalized)
-		if raw == "" || normalized == "" {
-			return
-		}
-		key := kind + ":" + normalized
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		identities = append(identities, SourceIdentity{
-			Key:        key,
-			Kind:       kind,
-			Raw:        raw,
-			Normalized: normalized,
-		})
+	keys := make([]string, 0, 3)
+	if key, ok := SourceIdentityKey(input.ExternalID); ok {
+		keys = append(keys, key)
 	}
-
-	if raw := strings.TrimSpace(input.ExternalID); raw != "" {
-		if normalized, ok := normalizeSourceIdentityURL(raw); ok {
-			add(sourceIdentityKindURL, raw, normalized)
-		} else if !isAbsoluteHTTPURL(raw) {
-			add(sourceIdentityKindUID, raw, raw)
-		}
+	if normalized, ok := NormalizeEventIdentityURL(input.SourceURL); ok {
+		keys = append(keys, sourceIdentityKindURL+":"+normalized)
 	}
-
-	if raw := strings.TrimSpace(input.SourceURL); raw != "" {
-		if normalized, ok := NormalizeEventIdentityURL(raw); ok {
-			add(sourceIdentityKindURL, raw, normalized)
-		}
+	if normalized, ok := normalizeAllowedCalendarIdentityURL(input.CalendarURL); ok {
+		keys = append(keys, sourceIdentityKindURL+":"+normalized)
 	}
-
-	if raw := strings.TrimSpace(input.CalendarURL); raw != "" {
-		if normalized, ok := normalizeAllowedCalendarIdentityURL(raw); ok {
-			add(sourceIdentityKindURL, raw, normalized)
-		}
-	}
-
-	return SourceIdentitySet{identities: identities}
+	return SourceIdentitiesFromKeys(keys)
 }
 
 func GoogleCalendarOccurrenceUID(calendarID, eventID, eventURL, iCalUID string) string {
@@ -107,7 +64,7 @@ func GoogleCalendarOccurrenceUID(calendarID, eventID, eventURL, iCalUID string) 
 }
 
 func SourceIdentitiesFromKeys(keys []string) SourceIdentitySet {
-	identities := make([]SourceIdentity, 0, len(keys))
+	unique := make([]string, 0, len(keys))
 	seen := make(map[string]struct{}, len(keys))
 
 	for _, key := range keys {
@@ -119,22 +76,9 @@ func SourceIdentitiesFromKeys(keys []string) SourceIdentitySet {
 			continue
 		}
 		seen[key] = struct{}{}
-
-		identity := SourceIdentity{
-			Key:        key,
-			Raw:        key,
-			Normalized: key,
-		}
-		if prefix, _, ok := strings.Cut(key, ":"); ok {
-			switch prefix {
-			case sourceIdentityKindUID, sourceIdentityKindURL:
-				identity.Kind = prefix
-			}
-		}
-		identities = append(identities, identity)
+		unique = append(unique, key)
 	}
-
-	return SourceIdentitySet{identities: identities}
+	return SourceIdentitySet{keys: unique}
 }
 
 func SourceIdentityLookupKeys(keys []string) []string {
@@ -172,21 +116,9 @@ func SourceIdentityLookupKeys(keys []string) []string {
 	return lookupKeys
 }
 
-func NormalizeDetailURL(raw string) (string, bool) {
-	return normalizeSourceURL(raw, false)
-}
-
 func NormalizeEventIdentityURL(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+	parsed := parseAbsoluteHTTPURL(raw)
+	if parsed == nil {
 		return "", false
 	}
 	if strings.Trim(strings.ToLower(strings.TrimSpace(parsed.EscapedPath())), "/") == "" {
@@ -199,7 +131,7 @@ func NormalizeEventIdentityURL(raw string) (string, bool) {
 		return "", false
 	}
 
-	return normalizeSourceURL(raw, false)
+	return normalizeSourceURL(parsed), true
 }
 
 func normalizeSourceIdentityURL(raw string) (string, bool) {
@@ -228,22 +160,11 @@ func SourceIdentityKey(raw string) (string, bool) {
 }
 
 func normalizeAllowedCalendarIdentityURL(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	parsed := parseAbsoluteHTTPURL(raw)
+	if parsed == nil || !isSidneyAndMatildaCalendarURL(parsed) || looksLikeFallbackSourceURL(parsed) {
 		return "", false
 	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
-		return "", false
-	}
-	if !isSidneyAndMatildaCalendarURL(parsed) {
-		return "", false
-	}
-	return normalizeSourceURL(raw, false)
+	return normalizeSourceURL(parsed), true
 }
 
 func isSidneyAndMatildaCalendarURL(parsed *url.URL) bool {
@@ -277,23 +198,7 @@ func isSidneyAndMatildaFeedShapedEventPathSegment(segment string) bool {
 	}
 }
 
-func normalizeSourceURL(raw string, allowFallback bool) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
-		return "", false
-	}
-	if !allowFallback && looksLikeFallbackSourceURL(parsed) {
-		return "", false
-	}
-
+func normalizeSourceURL(parsed *url.URL) string {
 	normalized := &url.URL{
 		Scheme: strings.ToLower(parsed.Scheme),
 		User:   parsed.User,
@@ -309,7 +214,7 @@ func normalizeSourceURL(raw string, allowFallback bool) (string, bool) {
 	normalized.Host = host
 	normalized.RawQuery = normalizeSourceURLQuery(parsed.Query())
 
-	return normalized.String(), true
+	return normalized.String()
 }
 
 func normalizeSourceURLPath(path string) string {
@@ -345,9 +250,6 @@ func normalizeSourceURLQuery(values url.Values) string {
 
 func isTrackingQueryParam(key string) bool {
 	key = strings.ToLower(strings.TrimSpace(key))
-	if key == "" {
-		return false
-	}
 	if strings.HasPrefix(key, "utm_") {
 		return true
 	}
@@ -370,12 +272,19 @@ func isDefaultHTTPPort(scheme, port string) bool {
 	}
 }
 
-func isAbsoluteHTTPURL(raw string) bool {
+func parseAbsoluteHTTPURL(raw string) *url.URL {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !parsed.IsAbs() {
-		return false
+		return nil
 	}
-	return strings.EqualFold(parsed.Scheme, "http") || strings.EqualFold(parsed.Scheme, "https")
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return nil
+	}
+	return parsed
+}
+
+func isAbsoluteHTTPURL(raw string) bool {
+	return parseAbsoluteHTTPURL(raw) != nil
 }
 
 func looksLikeFallbackSourceURL(parsed *url.URL) bool {

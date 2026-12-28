@@ -50,11 +50,6 @@ func TestSeedStoreMarksBootstrapRecordsLive(t *testing.T) {
 			t.Fatalf("venue %q validation state = %q, want validated", venue.Slug, venue.ValidationState)
 		}
 	}
-	for _, event := range st.Events() {
-		if event.Origin != domain.OriginLive {
-			t.Fatalf("event %q origin = %q, want live", event.Slug, event.Origin)
-		}
-	}
 }
 
 func TestSeedStoreIncludesVenueCoverageMetadata(t *testing.T) {
@@ -107,13 +102,5 @@ func TestValidateRejectsMissingVenueReference(t *testing.T) {
 
 	if err := st.Validate(context.Background()); err == nil {
 		t.Fatal("expected missing venue validation error")
-	}
-}
-
-func TestSeedStoreHasNoBootstrapEvents(t *testing.T) {
-	st := NewSeedStore()
-
-	if got := len(st.Events()); got != 0 {
-		t.Fatalf("events = %d, want 0", got)
 	}
 }

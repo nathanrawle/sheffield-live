@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestNormalizeDetailURL(t *testing.T) {
+func TestNormalizeEventIdentityURL(t *testing.T) {
 	cases := []struct {
 		name string
 		raw  string
@@ -37,19 +37,8 @@ func TestNormalizeDetailURL(t *testing.T) {
 			ok:   true,
 		},
 		{
-			name: "normalizes root slash",
-			raw:  "https://example.com:443",
-			want: "https://example.com/",
-			ok:   true,
-		},
-		{
 			name: "rejects calendar listing urls",
 			raw:  "https://example.com/events/",
-			ok:   false,
-		},
-		{
-			name: "rejects feed urls",
-			raw:  "https://example.com/calendar.ics",
 			ok:   false,
 		},
 		{
@@ -58,28 +47,6 @@ func TestNormalizeDetailURL(t *testing.T) {
 			want: "https://example.com/events/show-123",
 			ok:   true,
 		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := NormalizeDetailURL(tc.raw)
-			if ok != tc.ok {
-				t.Fatalf("ok = %v, want %v", ok, tc.ok)
-			}
-			if got != tc.want {
-				t.Fatalf("NormalizeDetailURL(%q) = %q, want %q", tc.raw, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestNormalizeEventIdentityURL(t *testing.T) {
-	cases := []struct {
-		name string
-		raw  string
-		want string
-		ok   bool
-	}{
 		{
 			name: "normalizes event detail urls",
 			raw:  "HTTPS://example.com:443/event/one/?utm_source=newsletter",

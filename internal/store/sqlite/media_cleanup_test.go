@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,7 +113,7 @@ func TestCleanupMediaClearsPassedManagedEventsAndDeletesUnreferencedAssets(t *te
 	if report.MissingFiles != 1 {
 		t.Fatalf("missing files = %d, want 1", report.MissingFiles)
 	}
-	if got, want := report.FilesToDelete, []string{"events/passed.jpg", "events/unused.jpg"}; !equalStringSlices(got, want) {
+	if got, want := report.FilesToDelete, []string{"events/passed.jpg", "events/unused.jpg"}; !slices.Equal(got, want) {
 		t.Fatalf("files to delete = %#v, want %#v", got, want)
 	}
 
@@ -124,7 +125,7 @@ func TestCleanupMediaClearsPassedManagedEventsAndDeletesUnreferencedAssets(t *te
 	assertMediaCleanupAssetExists(t, st, "https://images.example.test/shared-old.jpg", false)
 	assertMediaCleanupAssetExists(t, st, "https://images.example.test/passed.jpg", false)
 	assertMediaCleanupAssetExists(t, st, "https://images.example.test/missing.jpg", false)
-	if !stringSliceContains(report.RetainedPublicURLs, "/media/events/public-only.jpg") {
+	if !slices.Contains(report.RetainedPublicURLs, "/media/events/public-only.jpg") {
 		t.Fatalf("retained public URLs = %#v, want public-only image URL", report.RetainedPublicURLs)
 	}
 }
@@ -162,7 +163,7 @@ func TestCleanupMediaRetainsOpenReviewEvidenceWithInvalidPayloads(t *testing.T) 
 	}
 	assertMediaCleanupAssetExists(t, st, "https://images.example.test/malformed.jpg", true)
 	assertMediaCleanupAssetExists(t, st, "https://images.example.test/invalid-date.jpg", true)
-	if !stringSliceContains(report.RetainedStoragePaths, "events/malformed.jpg") || !stringSliceContains(report.RetainedStoragePaths, "events/invalid-date.jpg") {
+	if !slices.Contains(report.RetainedStoragePaths, "events/malformed.jpg") || !slices.Contains(report.RetainedStoragePaths, "events/invalid-date.jpg") {
 		t.Fatalf("retained storage paths = %#v, want both open review files", report.RetainedStoragePaths)
 	}
 }
@@ -198,8 +199,9 @@ func TestCleanupMediaDeletesPassedSourceImagesAndRetainsFutureSourceImages(t *te
 	})
 	passedEventID := mediaCleanupEventID(t, db, "passed-source-image")
 	futureEventID := mediaCleanupEventID(t, db, "future-source-image")
-	insertEventSourceImageRow(t, db, passedEventID, passedSourceID, "uid:passed-source", "/media/events/passed-source.jpg", "https://images.example.test/passed-source.jpg", "Passed source", 640, 480, 50, 50)
+	// Insert in reverse order so using the event ID would delete the future image.
 	insertEventSourceImageRow(t, db, futureEventID, futureSourceID, "uid:future-source", "/media/events/future-source.jpg", "https://images.example.test/future-source.jpg", "Future source", 640, 480, 50, 50)
+	insertEventSourceImageRow(t, db, passedEventID, passedSourceID, "uid:passed-source", "/media/events/passed-source.jpg", "https://images.example.test/passed-source.jpg", "Passed source", 640, 480, 50, 50)
 
 	report, err := st.CleanupMedia(ctx, MediaCleanupOptions{
 		Apply:          true,
@@ -217,7 +219,7 @@ func TestCleanupMediaDeletesPassedSourceImagesAndRetainsFutureSourceImages(t *te
 	if report.DeletedAssetRows != 1 {
 		t.Fatalf("deleted asset rows = %d, want 1", report.DeletedAssetRows)
 	}
-	if got, want := report.FilesToDelete, []string{"events/passed-source.jpg"}; !equalStringSlices(got, want) {
+	if got, want := report.FilesToDelete, []string{"events/passed-source.jpg"}; !slices.Equal(got, want) {
 		t.Fatalf("files to delete = %#v, want %#v", got, want)
 	}
 	assertMediaCleanupSourceImageCount(t, db, "passed-source-image", 0)
@@ -492,25 +494,4 @@ func assertMediaCleanupSourceImageCount(t *testing.T, db *sql.DB, slug string, w
 	if got != want {
 		t.Fatalf("event source images for %q = %d, want %d", slug, got, want)
 	}
-}
-
-func stringSliceContains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
-}
-
-func equalStringSlices(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }

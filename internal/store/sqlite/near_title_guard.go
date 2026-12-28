@@ -6,64 +6,46 @@ import (
 	"unicode"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
 
-const (
-	nearTitleMatchTierClean     = "clean_title_near"
-	nearTitleMatchTierVariant   = "title_variant_near"
-	nearTitleMatchTierHeadliner = "headliner_near"
-)
-
-type nearTitleGuardMatch struct {
-	record eventRecord
-	tier   string
-}
-
-func supportingNearTitleGuardMatchesTx(ctx context.Context, q queryer, event domain.Event, sourceMetadata ingest.SourceMetadataLookup) ([]nearTitleGuardMatch, bool, error) {
+func supportingNearTitleGuardMatchesTx(ctx context.Context, q queryer, event domain.Event, sourceMetadata ingest.SourceMetadataLookup) ([]eventRecord, error) {
 	if !guardedNearMatchEnabledForEventSource(sourceMetadata, event.SourceName) {
-		return nil, false, nil
+		return nil, nil
 	}
 
 	material, ok, err := exactIdentityMaterialForEvent(event)
 	if err != nil || !ok {
-		return nil, false, err
+		return nil, err
 	}
 
 	window := guardedNearMatchWindowForEventSource(sourceMetadata, event.SourceName)
 	records, err := loadLiveEventRecordsByVenueAndStartWindowTx(ctx, q, material.venueSlug, material.start.Add(-window), material.start.Add(window))
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
-	matches := make([]nearTitleGuardMatch, 0, len(records))
+	var matches []eventRecord
 	for _, record := range records {
-		tier := nearTitleMatchTier(material.venueSlug, event.Name, record.Event.Name)
-		if tier == "" {
-			continue
+		if nearTitleMatches(material.venueSlug, event.Name, record.Event.Name) {
+			matches = append(matches, record)
 		}
-		matches = append(matches, nearTitleGuardMatch{
-			record: record,
-			tier:   tier,
-		})
 	}
-	if len(matches) == 0 {
-		return nil, true, nil
-	}
-	return matches, true, nil
+	return matches, nil
 }
 
-func supportingNearTitleGuardMatchesForEvidenceTx(ctx context.Context, q queryer, event domain.Event, evidence seedstore.EventReviewClusterEvidenceSummary, sourceMetadata ingest.SourceMetadataLookup) ([]nearTitleGuardMatch, bool, error) {
+func supportingNearTitleGuardMatchesForEvidenceTx(ctx context.Context, q queryer, event domain.Event, evidence seedstore.EventReviewClusterEvidenceSummary, sourceMetadata ingest.SourceMetadataLookup) ([]eventRecord, error) {
 	return supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx, q, event, evidence.EvidenceFingerprint, evidence.EventID, sourceMetadata)
 }
 
-func supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx context.Context, q queryer, event domain.Event, evidenceFingerprint string, eventID *int64, sourceMetadata ingest.SourceMetadataLookup) ([]nearTitleGuardMatch, bool, error) {
-	matches, checked, err := supportingNearTitleGuardMatchesTx(ctx, q, event, sourceMetadata)
-	if err != nil || !checked || len(matches) == 0 {
-		return matches, checked, err
+func supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx context.Context, q queryer, event domain.Event, evidenceFingerprint string, eventID *int64, sourceMetadata ingest.SourceMetadataLookup) ([]eventRecord, error) {
+	matches, err := supportingNearTitleGuardMatchesTx(ctx, q, event, sourceMetadata)
+	if err != nil || len(matches) == 0 {
+		return matches, err
 	}
-	filtered := make([]nearTitleGuardMatch, 0, len(matches))
+	filtered := make([]eventRecord, 0, len(matches))
 	evidenceFingerprint = strings.TrimSpace(evidenceFingerprint)
 	evidenceKey := ""
 	if evidenceFingerprint != "" {
@@ -71,18 +53,18 @@ func supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx context.Context
 	}
 	for _, match := range matches {
 		if evidenceKey != "" {
-			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q, seedstore.EventReviewSeparationEventEndpointKey(match.record.ID), evidenceKey)
+			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q, seedstore.EventReviewSeparationEventEndpointKey(match.ID), evidenceKey)
 			if err != nil {
-				return nil, checked, err
+				return nil, err
 			}
 			if separated {
 				continue
 			}
 		}
 		if eventID != nil {
-			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q, seedstore.EventReviewSeparationEventEndpointKey(match.record.ID), seedstore.EventReviewSeparationEventEndpointKey(*eventID))
+			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q, seedstore.EventReviewSeparationEventEndpointKey(match.ID), seedstore.EventReviewSeparationEventEndpointKey(*eventID))
 			if err != nil {
-				return nil, checked, err
+				return nil, err
 			}
 			if separated {
 				continue
@@ -90,7 +72,7 @@ func supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx context.Context
 		}
 		filtered = append(filtered, match)
 	}
-	return filtered, checked, nil
+	return filtered, nil
 }
 
 func hasActiveEventReviewSeparationBetweenKeysTx(ctx context.Context, q queryer, a, b string) (bool, error) {
@@ -105,30 +87,26 @@ func hasActiveEventReviewSeparationBetweenKeysTx(ctx context.Context, q queryer,
 	})
 }
 
-func nearTitleMatchTier(venueSlug, incomingTitle, existingTitle string) string {
+func nearTitleMatches(venueSlug, incomingTitle, existingTitle string) bool {
 	incomingCleanKey := nearTitleCleanMatchKey(incomingTitle, venueSlug)
 	existingCleanKey := nearTitleCleanMatchKey(existingTitle, venueSlug)
 	if incomingCleanKey != "" && incomingCleanKey == existingCleanKey {
-		return nearTitleMatchTierClean
+		return true
 	}
 
 	incomingVariantKey := nearTitleVariantMatchKey(incomingTitle, venueSlug)
 	existingVariantKey := nearTitleVariantMatchKey(existingTitle, venueSlug)
 	if nearTitleHeuristicKeyUsable(incomingVariantKey) && incomingVariantKey == existingVariantKey {
-		return nearTitleMatchTierVariant
+		return true
 	}
 
 	incomingHeadlinerKey := nearTitleHeadlinerMatchKey(incomingTitle, venueSlug)
 	existingHeadlinerKey := nearTitleHeadlinerMatchKey(existingTitle, venueSlug)
-	if nearTitleHeuristicKeyUsable(incomingHeadlinerKey) && incomingHeadlinerKey == existingHeadlinerKey {
-		return nearTitleMatchTierHeadliner
-	}
-
-	return ""
+	return nearTitleHeuristicKeyUsable(incomingHeadlinerKey) && incomingHeadlinerKey == existingHeadlinerKey
 }
 
 func nearTitleCleanMatchKey(title, venueSlug string) string {
-	return strings.TrimSpace(normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(title, venueSlug)))
+	return strings.TrimSpace(eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(title, venueSlug)))
 }
 
 func nearTitleVariantMatchKey(title, venueSlug string) string {

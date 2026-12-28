@@ -11,60 +11,66 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
+
+const eventReviewClusterSummaryColumns = `
+c.id,
+c.status,
+c.version,
+c.staging_key,
+c.staging_key_version,
+c.conflict_type,
+c.conflict_reason,
+c.canonical_event_id,
+COALESCE(ec.slug, ''),
+COALESCE(display_ev.name, ''),
+COALESCE(display_v.slug, ''),
+COALESCE(display_v.name, ''),
+display_ev.start_at,
+COUNT(ce.id),
+c.updated_at,
+(
+	SELECT l.import_run_id
+	FROM import_run_event_review_clusters l
+	WHERE l.cluster_id = c.id
+	ORDER BY l.linked_at DESC, l.import_run_id DESC
+	LIMIT 1
+),
+(
+	SELECT l.repair_run_id
+	FROM repair_run_event_review_clusters l
+	WHERE l.cluster_id = c.id
+	ORDER BY l.linked_at DESC, l.repair_run_id DESC
+	LIMIT 1
+)`
+
+const eventReviewClusterSummaryJoins = `
+LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
+LEFT JOIN events ec ON ec.id = c.canonical_event_id
+LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
+	SELECT e2.id
+	FROM event_review_cluster_evidence ce2
+	JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
+	JOIN events e2 ON e2.id = ev2.event_id
+	WHERE ce2.cluster_id = c.id
+		AND ce2.active = 1
+		AND ev2.event_id IS NOT NULL
+	ORDER BY e2.id ASC
+	LIMIT 1
+))
+LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id`
 
 func (s *Store) ListOpenEventReviewClusters(ctx context.Context) ([]seedstore.EventReviewClusterSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		WHERE c.status = ?
 		GROUP BY c.id
 		ORDER BY c.updated_at DESC, c.id DESC
@@ -76,12 +82,9 @@ func (s *Store) ListOpenEventReviewClusters(ctx context.Context) ([]seedstore.Ev
 
 	var clusters []seedstore.EventReviewClusterSummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterSummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterSummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -96,36 +99,7 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			),
+		SELECT `+eventReviewClusterSummaryColumns+`,
 			r.id,
 			r.status,
 			COALESCE(r.discard_reason, ''),
@@ -133,20 +107,7 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 			r.updated_at,
 			c.superseded_by_cluster_id
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		JOIN event_review_resolutions r ON r.cluster_id = c.id
 		WHERE c.status IN (?, ?, ?)
 		GROUP BY c.id
@@ -160,12 +121,9 @@ func (s *Store) ListClosedEventReviewClusters(ctx context.Context, limit int) ([
 
 	var clusters []seedstore.EventReviewClusterHistorySummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterHistorySummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterHistorySummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -180,52 +138,10 @@ func (s *Store) ListEventReviewClustersForImportRun(ctx context.Context, importR
 		return nil, errors.New("import run id must be positive")
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
 		JOIN import_run_event_review_clusters l ON l.cluster_id = c.id AND l.import_run_id = ?
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		GROUP BY c.id
 		ORDER BY l.linked_at DESC, c.id DESC
 	`, importRunID)
@@ -236,12 +152,9 @@ func (s *Store) ListEventReviewClustersForImportRun(ctx context.Context, importR
 
 	var clusters []seedstore.EventReviewClusterSummary
 	for rows.Next() {
-		cluster, ok, err := scanEventReviewClusterSummaryRow(rows)
+		cluster, _, err := scanEventReviewClusterSummaryRow(rows)
 		if err != nil {
 			return nil, err
-		}
-		if !ok {
-			continue
 		}
 		clusters = append(clusters, cluster)
 	}
@@ -299,15 +212,11 @@ func (s *Store) LoadEventReviewCluster(ctx context.Context, id int64) (seedstore
 	}
 	var resolution *seedstore.EventReviewResolutionSummary
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
-		clusterMeta, ok, err := loadEventReviewClusterTx(ctx, tx, id)
+		clusterMeta, _, err := loadEventReviewClusterTx(ctx, tx, id)
 		if err != nil {
 			return seedstore.EventReviewClusterDetail{}, false, err
 		}
-		if ok {
-			resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, clusterMeta.SupersededByClusterID)
-		} else {
-			resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, nil)
-		}
+		resolution, err = loadEventReviewClusterResolutionTx(ctx, tx, id, clusterMeta.SupersededByClusterID)
 		if err != nil {
 			return seedstore.EventReviewClusterDetail{}, false, err
 		}
@@ -386,60 +295,14 @@ func (s *Store) LoadEventReviewCluster(ctx context.Context, id int64) (seedstore
 
 func loadEventReviewClusterSummaryByIDTx(ctx context.Context, q queryer, id int64) (seedstore.EventReviewClusterSummary, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.conflict_type,
-			c.conflict_reason,
-			c.canonical_event_id,
-			COALESCE(ec.slug, ''),
-			COALESCE(display_ev.name, ''),
-			COALESCE(display_v.slug, ''),
-			COALESCE(display_v.name, ''),
-			display_ev.start_at,
-			COUNT(ce.id),
-			c.updated_at,
-			(
-				SELECT l.import_run_id
-				FROM import_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.import_run_id DESC
-				LIMIT 1
-			),
-			(
-				SELECT l.repair_run_id
-				FROM repair_run_event_review_clusters l
-				WHERE l.cluster_id = c.id
-				ORDER BY l.linked_at DESC, l.repair_run_id DESC
-				LIMIT 1
-			)
+		SELECT `+eventReviewClusterSummaryColumns+`
 		FROM event_review_clusters c
-		LEFT JOIN event_review_cluster_evidence ce ON ce.cluster_id = c.id AND ce.active = 1
-		LEFT JOIN events ec ON ec.id = c.canonical_event_id
-		LEFT JOIN events display_ev ON display_ev.id = COALESCE(c.canonical_event_id, (
-			SELECT e2.id
-			FROM event_review_cluster_evidence ce2
-			JOIN event_review_evidence ev2 ON ev2.id = ce2.evidence_id
-			JOIN events e2 ON e2.id = ev2.event_id
-			WHERE ce2.cluster_id = c.id
-				AND ce2.active = 1
-				AND ev2.event_id IS NOT NULL
-			ORDER BY e2.id ASC
-			LIMIT 1
-		))
-		LEFT JOIN venues display_v ON display_v.id = display_ev.venue_id
+		`+eventReviewClusterSummaryJoins+`
 		WHERE c.id = ?
 		GROUP BY c.id
 		LIMIT 1
 	`, id)
-	cluster, ok, err := scanEventReviewClusterSummaryRow(row)
-	if err != nil || !ok {
-		return seedstore.EventReviewClusterSummary{}, ok, err
-	}
-	return cluster, true, nil
+	return scanEventReviewClusterSummaryRow(row)
 }
 
 func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterID int64, supersededByClusterID *int64) (*seedstore.EventReviewResolutionSummary, error) {
@@ -482,34 +345,18 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 
 	summary.Status = seedstore.EventReviewResolutionStatus(status)
 	summary.SnapshotRaw = snapshot
-	if supersededByClusterID != nil {
-		summary.SupersededByClusterID = supersededByClusterID
-	}
+	summary.SupersededByClusterID = supersededByClusterID
 
 	var parsed eventReviewResolutionSnapshotParsed
 	if err := json.Unmarshal([]byte(snapshot), &parsed); err != nil {
 		summary.SnapshotParseWarning = err.Error()
 	} else {
-		if parsed.RepairRunID != nil {
-			summary.RepairRunID = parsed.RepairRunID
-		}
-		if parsed.CanonicalEventID != nil {
-			summary.CanonicalEventID = parsed.CanonicalEventID
-		}
+		summary.RepairRunID = parsed.RepairRunID
+		summary.CanonicalEventID = parsed.CanonicalEventID
 		if summary.SupersededByClusterID == nil && parsed.SupersededByClusterID != nil {
 			summary.SupersededByClusterID = parsed.SupersededByClusterID
 		}
-		if parsed.AppliedAutoResolution != nil {
-			summary.AppliedAutoResolution = &seedstore.EventReviewResolutionAppliedAutoResolutionSummary{
-				EventID:       parsed.AppliedAutoResolution.EventID,
-				EventSlug:     parsed.AppliedAutoResolution.EventSlug,
-				Result:        parsed.AppliedAutoResolution.Result,
-				SourceID:      parsed.AppliedAutoResolution.SourceID,
-				SourceName:    parsed.AppliedAutoResolution.SourceName,
-				SourceURL:     parsed.AppliedAutoResolution.SourceURL,
-				EvidenceCount: parsed.AppliedAutoResolution.EvidenceCount,
-			}
-		}
+		summary.AppliedAutoResolution = (*seedstore.EventReviewResolutionAppliedAutoResolutionSummary)(parsed.AppliedAutoResolution)
 		if parsed.AppliedImportListing != nil {
 			appliedImportListing := &seedstore.EventReviewResolutionAppliedImportListingSummary{
 				EventID:    parsed.AppliedImportListing.EventID,
@@ -532,31 +379,8 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 			}
 			summary.AppliedImportListing = appliedImportListing
 		}
-		if parsed.AppliedSupportingSource != nil {
-			summary.AppliedSupportingSource = &seedstore.EventReviewResolutionAppliedSupportingSourceSummary{
-				EventID:        parsed.AppliedSupportingSource.EventID,
-				EventSlug:      parsed.AppliedSupportingSource.EventSlug,
-				Title:          parsed.AppliedSupportingSource.Title,
-				SourceID:       parsed.AppliedSupportingSource.SourceID,
-				SourceName:     parsed.AppliedSupportingSource.SourceName,
-				SourceURL:      parsed.AppliedSupportingSource.SourceURL,
-				EvidenceID:     parsed.AppliedSupportingSource.EvidenceID,
-				TargetBasis:    parsed.AppliedSupportingSource.TargetBasis,
-				PromotedReview: parsed.AppliedSupportingSource.PromotedReview,
-			}
-		}
-		if parsed.AppliedAuthoritativeImport != nil {
-			summary.AppliedAuthoritativeImport = &seedstore.EventReviewResolutionAppliedAuthoritativeImportSummary{
-				EventID:    parsed.AppliedAuthoritativeImport.EventID,
-				EventSlug:  parsed.AppliedAuthoritativeImport.EventSlug,
-				Title:      parsed.AppliedAuthoritativeImport.Title,
-				SourceID:   parsed.AppliedAuthoritativeImport.SourceID,
-				SourceName: parsed.AppliedAuthoritativeImport.SourceName,
-				SourceURL:  parsed.AppliedAuthoritativeImport.SourceURL,
-				EvidenceID: parsed.AppliedAuthoritativeImport.EvidenceID,
-				Result:     parsed.AppliedAuthoritativeImport.Result,
-			}
-		}
+		summary.AppliedSupportingSource = (*seedstore.EventReviewResolutionAppliedSupportingSourceSummary)(parsed.AppliedSupportingSource)
+		summary.AppliedAuthoritativeImport = (*seedstore.EventReviewResolutionAppliedAuthoritativeImportSummary)(parsed.AppliedAuthoritativeImport)
 		summary.AppliedSeparations = make([]seedstore.EventReviewResolutionAppliedSeparationSummary, 0, len(parsed.AppliedSeparations))
 		for _, separation := range parsed.AppliedSeparations {
 			summary.AppliedSeparations = append(summary.AppliedSeparations, seedstore.EventReviewResolutionAppliedSeparationSummary{
@@ -566,46 +390,19 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 				Reason:       strings.TrimSpace(separation.Reason),
 			})
 		}
-		if parsed.AppliedTitleRepair != nil {
-			summary.AppliedTitleRepair = &seedstore.EventReviewResolutionAppliedTitleRepairSummary{
-				EventID:  parsed.AppliedTitleRepair.EventID,
-				OldTitle: parsed.AppliedTitleRepair.OldTitle,
-				NewTitle: parsed.AppliedTitleRepair.NewTitle,
-				OldSlug:  parsed.AppliedTitleRepair.OldSlug,
-				NewSlug:  parsed.AppliedTitleRepair.NewSlug,
-			}
-		}
-		if parsed.AppliedTitleSlugConflict != nil {
-			summary.AppliedTitleSlugConflict = &seedstore.EventReviewResolutionAppliedTitleSlugConflictSummary{
-				Mode:                parsed.AppliedTitleSlugConflict.Mode,
-				OldCanonicalEventID: parsed.AppliedTitleSlugConflict.OldCanonicalEventID,
-				SlugConflictEventID: parsed.AppliedTitleSlugConflict.SlugConflictEventID,
-				SurvivingEventID:    parsed.AppliedTitleSlugConflict.SurvivingEventID,
-				OldTitle:            parsed.AppliedTitleSlugConflict.OldTitle,
-				NewTitle:            parsed.AppliedTitleSlugConflict.NewTitle,
-				OldSlug:             parsed.AppliedTitleSlugConflict.OldSlug,
-				NewSlug:             parsed.AppliedTitleSlugConflict.NewSlug,
-			}
-		}
+		summary.AppliedTitleRepair = (*seedstore.EventReviewResolutionAppliedTitleRepairSummary)(parsed.AppliedTitleRepair)
+		summary.AppliedTitleSlugConflict = (*seedstore.EventReviewResolutionAppliedTitleSlugConflictSummary)(parsed.AppliedTitleSlugConflict)
 		if parsed.AppliedHistoricalKeepSeparate != nil {
 			summary.AppliedHistoricalKeepSeparate = &seedstore.EventReviewResolutionAppliedHistoricalKeepSeparateSummary{
 				KeptEvents: make([]seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary, 0, len(parsed.AppliedHistoricalKeepSeparate.KeptEvents)),
 			}
 			for _, event := range parsed.AppliedHistoricalKeepSeparate.KeptEvents {
-				summary.AppliedHistoricalKeepSeparate.KeptEvents = append(summary.AppliedHistoricalKeepSeparate.KeptEvents, seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary{
-					EventID:   event.EventID,
-					EventSlug: event.EventSlug,
-				})
+				summary.AppliedHistoricalKeepSeparate.KeptEvents = append(summary.AppliedHistoricalKeepSeparate.KeptEvents, seedstore.EventReviewResolutionKeptHistoricalDuplicateEventSummary(event))
 			}
 		}
 		summary.AppliedLiveActions = make([]seedstore.EventReviewResolutionAppliedLiveActionSummary, 0, len(parsed.AppliedLiveActions))
 		for _, action := range parsed.AppliedLiveActions {
-			summary.AppliedLiveActions = append(summary.AppliedLiveActions, seedstore.EventReviewResolutionAppliedLiveActionSummary{
-				EventID:   action.EventID,
-				EventSlug: action.EventSlug,
-				Action:    action.Action,
-				Reason:    action.Reason,
-			})
+			summary.AppliedLiveActions = append(summary.AppliedLiveActions, seedstore.EventReviewResolutionAppliedLiveActionSummary(action))
 		}
 	}
 
@@ -623,106 +420,18 @@ func loadEventReviewClusterResolutionTx(ctx context.Context, q queryer, clusterI
 }
 
 type eventReviewResolutionSnapshotParsed struct {
-	RepairRunID                   *int64                                                          `json:"repair_run_id,omitempty"`
-	SupersededByClusterID         *int64                                                          `json:"superseded_by_cluster_id,omitempty"`
-	CanonicalEventID              *int64                                                          `json:"canonical_event_id,omitempty"`
-	AppliedAutoResolution         *eventReviewResolutionAppliedAutoResolutionSnapshotView         `json:"applied_auto_resolution,omitempty"`
-	AppliedImportListing          *eventReviewResolutionAppliedImportListingSnapshotView          `json:"applied_import_listing,omitempty"`
-	AppliedSupportingSource       *eventReviewResolutionAppliedSupportingSourceSnapshotView       `json:"applied_supporting_source,omitempty"`
-	AppliedAuthoritativeImport    *eventReviewResolutionAppliedAuthoritativeImportSnapshotView    `json:"applied_authoritative_import,omitempty"`
-	AppliedSeparations            []eventReviewResolutionAppliedSeparationSnapshotView            `json:"applied_separations,omitempty"`
-	AppliedTitleRepair            *eventReviewResolutionAppliedTitleRepairSnapshotView            `json:"applied_title_repair,omitempty"`
-	AppliedTitleSlugConflict      *eventReviewResolutionAppliedTitleSlugConflictSnapshotView      `json:"applied_title_slug_conflict,omitempty"`
-	AppliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshotView `json:"applied_historical_keep_separate,omitempty"`
-	AppliedLiveActions            []eventReviewResolutionAppliedLiveActionSnapshotView            `json:"applied_live_actions,omitempty"`
-}
-
-type eventReviewResolutionAppliedAutoResolutionSnapshotView struct {
-	EventID       int64  `json:"event_id"`
-	EventSlug     string `json:"event_slug,omitempty"`
-	Result        string `json:"result,omitempty"`
-	SourceID      int64  `json:"source_id,omitempty"`
-	SourceName    string `json:"source_name,omitempty"`
-	SourceURL     string `json:"source_url,omitempty"`
-	EvidenceCount int    `json:"evidence_count,omitempty"`
-}
-
-type eventReviewResolutionAppliedImportListingSnapshotView struct {
-	EventID    int64  `json:"event_id"`
-	EventSlug  string `json:"event_slug,omitempty"`
-	Title      string `json:"title,omitempty"`
-	VenueSlug  string `json:"venue_slug,omitempty"`
-	VenueName  string `json:"venue_name,omitempty"`
-	StartAt    string `json:"start_at,omitempty"`
-	SourceID   int64  `json:"source_id,omitempty"`
-	SourceName string `json:"source_name,omitempty"`
-	SourceURL  string `json:"source_url,omitempty"`
-	EvidenceID int64  `json:"evidence_id,omitempty"`
-}
-
-type eventReviewResolutionAppliedSupportingSourceSnapshotView struct {
-	EventID        int64                                  `json:"event_id"`
-	EventSlug      string                                 `json:"event_slug,omitempty"`
-	Title          string                                 `json:"title,omitempty"`
-	SourceID       int64                                  `json:"source_id,omitempty"`
-	SourceName     string                                 `json:"source_name,omitempty"`
-	SourceURL      string                                 `json:"source_url,omitempty"`
-	EvidenceID     int64                                  `json:"evidence_id,omitempty"`
-	TargetBasis    seedstore.EventReviewImportTargetBasis `json:"target_basis,omitempty"`
-	PromotedReview bool                                   `json:"promoted_review,omitempty"`
-}
-
-type eventReviewResolutionAppliedSeparationSnapshotView struct {
-	SeparationID int64  `json:"separation_id,omitempty"`
-	EndpointAKey string `json:"endpoint_a_key,omitempty"`
-	EndpointBKey string `json:"endpoint_b_key,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-}
-
-type eventReviewResolutionAppliedAuthoritativeImportSnapshotView struct {
-	EventID    int64  `json:"event_id"`
-	EventSlug  string `json:"event_slug,omitempty"`
-	Title      string `json:"title,omitempty"`
-	SourceID   int64  `json:"source_id,omitempty"`
-	SourceName string `json:"source_name,omitempty"`
-	SourceURL  string `json:"source_url,omitempty"`
-	EvidenceID int64  `json:"evidence_id,omitempty"`
-	Result     string `json:"result,omitempty"`
-}
-
-type eventReviewResolutionAppliedLiveActionSnapshotView struct {
-	EventID   int64                               `json:"event_id"`
-	EventSlug string                              `json:"event_slug,omitempty"`
-	Action    seedstore.EventReviewLiveActionKind `json:"action"`
-	Reason    string                              `json:"reason,omitempty"`
-}
-
-type eventReviewResolutionAppliedHistoricalKeepSeparateSnapshotView struct {
-	KeptEvents []eventReviewResolutionKeptHistoricalDuplicateEventSnapshotView `json:"kept_events,omitempty"`
-}
-
-type eventReviewResolutionKeptHistoricalDuplicateEventSnapshotView struct {
-	EventID   int64  `json:"event_id"`
-	EventSlug string `json:"event_slug,omitempty"`
-}
-
-type eventReviewResolutionAppliedTitleRepairSnapshotView struct {
-	EventID  int64  `json:"event_id"`
-	OldTitle string `json:"old_title,omitempty"`
-	NewTitle string `json:"new_title,omitempty"`
-	OldSlug  string `json:"old_slug,omitempty"`
-	NewSlug  string `json:"new_slug,omitempty"`
-}
-
-type eventReviewResolutionAppliedTitleSlugConflictSnapshotView struct {
-	Mode                seedstore.EventReviewTitleRepairSlugConflictMode `json:"mode"`
-	OldCanonicalEventID int64                                            `json:"old_canonical_event_id,omitempty"`
-	SlugConflictEventID int64                                            `json:"slug_conflict_event_id,omitempty"`
-	SurvivingEventID    int64                                            `json:"surviving_event_id,omitempty"`
-	OldTitle            string                                           `json:"old_title,omitempty"`
-	NewTitle            string                                           `json:"new_title,omitempty"`
-	OldSlug             string                                           `json:"old_slug,omitempty"`
-	NewSlug             string                                           `json:"new_slug,omitempty"`
+	RepairRunID                   *int64                                                      `json:"repair_run_id,omitempty"`
+	SupersededByClusterID         *int64                                                      `json:"superseded_by_cluster_id,omitempty"`
+	CanonicalEventID              *int64                                                      `json:"canonical_event_id,omitempty"`
+	AppliedAutoResolution         *eventReviewResolutionAppliedAutoResolutionSnapshot         `json:"applied_auto_resolution,omitempty"`
+	AppliedImportListing          *eventReviewResolutionAppliedImportListingSnapshot          `json:"applied_import_listing,omitempty"`
+	AppliedSupportingSource       *eventReviewResolutionAppliedSupportingSourceSnapshot       `json:"applied_supporting_source,omitempty"`
+	AppliedAuthoritativeImport    *eventReviewResolutionAppliedAuthoritativeImportSnapshot    `json:"applied_authoritative_import,omitempty"`
+	AppliedSeparations            []eventReviewResolutionAppliedSeparationSnapshot            `json:"applied_separations,omitempty"`
+	AppliedTitleRepair            *eventReviewResolutionAppliedTitleRepairSnapshot            `json:"applied_title_repair,omitempty"`
+	AppliedTitleSlugConflict      *eventReviewResolutionAppliedTitleSlugConflictSnapshot      `json:"applied_title_slug_conflict,omitempty"`
+	AppliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot `json:"applied_historical_keep_separate,omitempty"`
+	AppliedLiveActions            []eventReviewResolutionAppliedLiveActionSnapshot            `json:"applied_live_actions,omitempty"`
 }
 
 func scanEventReviewClusterSummaryRow(scanner interface {
@@ -893,8 +602,7 @@ func loadEventReviewClusterEvidenceSummariesTx(ctx context.Context, q queryer, c
 			COALESCE(ev.slug, ''),
 			e.evidence_fingerprint,
 			e.payload,
-			ce.linked_at,
-			ce.link_reason
+			ce.linked_at
 		FROM event_review_cluster_evidence ce
 		JOIN event_review_evidence e ON e.id = ce.evidence_id
 		LEFT JOIN sources s ON s.id = e.source_id
@@ -924,7 +632,6 @@ func loadEventReviewClusterEvidenceSummariesTx(ctx context.Context, q queryer, c
 			&row.EvidenceFingerprint,
 			&row.Payload,
 			&linkedAt,
-			&row.LinkReason,
 		); err != nil {
 			return nil, err
 		}
@@ -1071,53 +778,36 @@ func eventReviewClusterSeparationEndpointKeys(summary seedstore.EventReviewClust
 }
 
 type eventReviewClusterSeparationRow struct {
-	id                     int64
-	endpointAKind          string
-	endpointAKey           string
-	endpointAEventID       sql.NullInt64
-	endpointAEvidenceID    sql.NullInt64
-	endpointAIdentityKeyID sql.NullInt64
-	endpointACanonicalID   sql.NullInt64
-	endpointAEventSlug     string
-	endpointAEvidenceFP    string
-	endpointAIdentityHash  string
-	endpointAIdentityKind  string
-	endpointANormalizedKey string
-	endpointACanonicalSlug string
-	endpointBKind          string
-	endpointBKey           string
-	endpointBEventID       sql.NullInt64
-	endpointBEvidenceID    sql.NullInt64
-	endpointBIdentityKeyID sql.NullInt64
-	endpointBCanonicalID   sql.NullInt64
-	endpointBEventSlug     string
-	endpointBEvidenceFP    string
-	endpointBIdentityHash  string
-	endpointBIdentityKind  string
-	endpointBNormalizedKey string
-	endpointBCanonicalSlug string
-	reason                 string
-	createdAt              string
-	updatedAt              string
+	id        int64
+	endpointA eventReviewSeparationEndpointRow
+	endpointB eventReviewSeparationEndpointRow
+	reason    string
+	createdAt string
+	updatedAt string
 }
 
-type eventReviewClusterObservationSummaryRow struct {
-	id                        int64
-	runScope                  string
-	sourceID                  int64
-	sourceName                string
-	sourceURL                 string
-	sourceIdentityKey         string
-	sourceAuthority           string
-	fieldName                 string
-	incomingRaw               string
-	incomingNormalized        string
-	canonicalBeforeRaw        string
-	canonicalBeforeNormalized string
-	outcome                   string
-	isConflict                int
-	createdAt                 string
-	updatedAt                 string
+type eventReviewSeparationEndpointRow struct {
+	kind                string
+	key                 string
+	eventID             sql.NullInt64
+	evidenceID          sql.NullInt64
+	identityKeyID       sql.NullInt64
+	canonicalEventID    sql.NullInt64
+	eventSlug           string
+	evidenceFingerprint string
+	identityKeyHash     string
+	identityKeyKind     string
+	normalizedKey       string
+	canonicalEventSlug  string
+}
+
+func (r *eventReviewSeparationEndpointRow) appendScanDestinations(dest []any) []any {
+	return append(dest,
+		&r.kind, &r.key,
+		&r.eventID, &r.evidenceID, &r.identityKeyID, &r.canonicalEventID,
+		&r.eventSlug, &r.evidenceFingerprint, &r.identityKeyHash,
+		&r.identityKeyKind, &r.normalizedKey, &r.canonicalEventSlug,
+	)
 }
 
 type eventReviewClusterSourceIdentityLinkRow struct {
@@ -1132,22 +822,8 @@ type eventReviewClusterSourceIdentityLinkRow struct {
 	rawLinkedEventID          sql.NullInt64
 	rawLinkedEventSlug        string
 	rawLinkedPublicationState string
-	resolvedFromWithheld      int
 	authoritative             int
 	linkUpdatedAt             sql.NullString
-}
-
-type eventReviewClusterExactIdentityMatchRow struct {
-	identityKeyID        int64
-	identityKeyHash      string
-	keyVersion           int
-	normalizedKey        string
-	evidenceCount        int
-	linkedEventID        sql.NullInt64
-	linkedEventSlug      string
-	linkedEventTitle     string
-	linkedEventVenueSlug string
-	linkedEventStartAt   sql.NullString
 }
 
 func loadEventReviewClusterSeparationSummariesTx(ctx context.Context, q queryer, endpointKeys []string) ([]seedstore.EventReviewClusterSeparationSummary, error) {
@@ -1215,36 +891,12 @@ func loadEventReviewClusterSeparationSummariesTx(ctx context.Context, q queryer,
 	var separations []seedstore.EventReviewClusterSeparationSummary
 	for rows.Next() {
 		var row eventReviewClusterSeparationRow
-		if err := rows.Scan(
-			&row.id,
-			&row.endpointAKind,
-			&row.endpointAKey,
-			&row.endpointAEventID,
-			&row.endpointAEvidenceID,
-			&row.endpointAIdentityKeyID,
-			&row.endpointACanonicalID,
-			&row.endpointAEventSlug,
-			&row.endpointAEvidenceFP,
-			&row.endpointAIdentityHash,
-			&row.endpointAIdentityKind,
-			&row.endpointANormalizedKey,
-			&row.endpointACanonicalSlug,
-			&row.endpointBKind,
-			&row.endpointBKey,
-			&row.endpointBEventID,
-			&row.endpointBEvidenceID,
-			&row.endpointBIdentityKeyID,
-			&row.endpointBCanonicalID,
-			&row.endpointBEventSlug,
-			&row.endpointBEvidenceFP,
-			&row.endpointBIdentityHash,
-			&row.endpointBIdentityKind,
-			&row.endpointBNormalizedKey,
-			&row.endpointBCanonicalSlug,
-			&row.reason,
-			&row.createdAt,
-			&row.updatedAt,
-		); err != nil {
+		dest := make([]any, 0, 28)
+		dest = append(dest, &row.id)
+		dest = row.endpointA.appendScanDestinations(dest)
+		dest = row.endpointB.appendScanDestinations(dest)
+		dest = append(dest, &row.reason, &row.createdAt, &row.updatedAt)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		separations = append(separations, row.toSummary())
@@ -1284,28 +936,44 @@ func loadEventReviewClusterObservationSummariesTx(ctx context.Context, q queryer
 
 	var observations []seedstore.EventReviewClusterObservationSummary
 	for rows.Next() {
-		var row eventReviewClusterObservationSummaryRow
+		var obs seedstore.EventReviewClusterObservationSummary
+		var authority, createdAt, updatedAt string
+		var isConflict int
 		if err := rows.Scan(
-			&row.id,
-			&row.runScope,
-			&row.sourceID,
-			&row.sourceName,
-			&row.sourceURL,
-			&row.sourceIdentityKey,
-			&row.sourceAuthority,
-			&row.fieldName,
-			&row.incomingRaw,
-			&row.incomingNormalized,
-			&row.canonicalBeforeRaw,
-			&row.canonicalBeforeNormalized,
-			&row.outcome,
-			&row.isConflict,
-			&row.createdAt,
-			&row.updatedAt,
+			&obs.ID,
+			&obs.RunScope,
+			&obs.SourceID,
+			&obs.SourceName,
+			&obs.SourceURL,
+			&obs.SourceIdentityKey,
+			&authority,
+			&obs.FieldName,
+			&obs.IncomingRaw,
+			&obs.IncomingNormalized,
+			&obs.CanonicalBeforeRaw,
+			&obs.CanonicalBeforeNormalized,
+			&obs.Outcome,
+			&isConflict,
+			&createdAt,
+			&updatedAt,
 		); err != nil {
 			return nil, err
 		}
-		observations = append(observations, row.toSummary())
+		obs.RunScope = strings.TrimSpace(obs.RunScope)
+		obs.SourceName = strings.TrimSpace(obs.SourceName)
+		obs.SourceURL = strings.TrimSpace(obs.SourceURL)
+		obs.SourceIdentityKey = strings.TrimSpace(obs.SourceIdentityKey)
+		obs.SourceAuthority = seedstore.SourceAuthority(strings.TrimSpace(authority))
+		obs.FieldName = strings.TrimSpace(obs.FieldName)
+		obs.IncomingRaw = strings.TrimSpace(obs.IncomingRaw)
+		obs.IncomingNormalized = strings.TrimSpace(obs.IncomingNormalized)
+		obs.CanonicalBeforeRaw = strings.TrimSpace(obs.CanonicalBeforeRaw)
+		obs.CanonicalBeforeNormalized = strings.TrimSpace(obs.CanonicalBeforeNormalized)
+		obs.Outcome = strings.TrimSpace(obs.Outcome)
+		obs.IsConflict = isConflict != 0
+		obs.CreatedAt = mustParseSeparationTimestamp(createdAt)
+		obs.UpdatedAt = mustParseSeparationTimestamp(updatedAt)
+		observations = append(observations, obs)
 	}
 	return observations, rows.Err()
 }
@@ -1324,12 +992,6 @@ func loadEventReviewClusterSourceIdentityLinkSummariesTx(ctx context.Context, q 
 			linked_ev.id,
 			COALESCE(linked_ev.slug, ''),
 			COALESCE(linked_ev.publication_state, ''),
-			CASE
-				WHEN linked_ev.id IS NOT NULL
-					AND ev.id IS NOT NULL
-					AND linked_ev.id <> ev.id THEN 1
-				ELSE 0
-			END,
 			COALESCE(l.is_authoritative, 0),
 			l.updated_at
 		FROM event_review_cluster_evidence ce
@@ -1387,7 +1049,6 @@ func loadEventReviewClusterSourceIdentityLinkSummariesTx(ctx context.Context, q 
 			&row.rawLinkedEventID,
 			&row.rawLinkedEventSlug,
 			&row.rawLinkedPublicationState,
-			&row.resolvedFromWithheld,
 			&row.authoritative,
 			&row.linkUpdatedAt,
 		); err != nil {
@@ -1509,45 +1170,35 @@ func loadEventReviewClusterExactIdentityMatchSummariesTx(ctx context.Context, q 
 
 	var matches []seedstore.EventReviewClusterExactIdentityMatchSummary
 	for rows.Next() {
-		var row eventReviewClusterExactIdentityMatchRow
+		var match seedstore.EventReviewClusterExactIdentityMatchSummary
+		var linkedEventStartAt sql.NullString
 		if err := rows.Scan(
-			&row.identityKeyID,
-			&row.identityKeyHash,
-			&row.keyVersion,
-			&row.normalizedKey,
-			&row.evidenceCount,
-			&row.linkedEventID,
-			&row.linkedEventSlug,
-			&row.linkedEventTitle,
-			&row.linkedEventVenueSlug,
-			&row.linkedEventStartAt,
+			&match.IdentityKeyID,
+			&match.IdentityKeyHash,
+			&match.KeyVersion,
+			&match.NormalizedKey,
+			&match.EvidenceCount,
+			&match.LinkedEventID,
+			&match.LinkedEventSlug,
+			&match.LinkedEventTitle,
+			&match.LinkedEventVenueSlug,
+			&linkedEventStartAt,
 		); err != nil {
 			return nil, err
 		}
-		matches = append(matches, row.toSummary())
+		match.IdentityKeyHash = strings.TrimSpace(match.IdentityKeyHash)
+		match.NormalizedKey = strings.TrimSpace(match.NormalizedKey)
+		match.LinkedEventSlug = strings.TrimSpace(match.LinkedEventSlug)
+		match.LinkedEventTitle = strings.TrimSpace(match.LinkedEventTitle)
+		match.LinkedEventVenueSlug = strings.TrimSpace(match.LinkedEventVenueSlug)
+		if linkedEventStartAt.Valid {
+			if parsed, err := parseRFC3339UTC(linkedEventStartAt.String); err == nil {
+				match.LinkedEventStartAt = &parsed
+			}
+		}
+		matches = append(matches, match)
 	}
 	return matches, rows.Err()
-}
-
-func (r eventReviewClusterObservationSummaryRow) toSummary() seedstore.EventReviewClusterObservationSummary {
-	return seedstore.EventReviewClusterObservationSummary{
-		ID:                        r.id,
-		RunScope:                  strings.TrimSpace(r.runScope),
-		SourceID:                  r.sourceID,
-		SourceName:                strings.TrimSpace(r.sourceName),
-		SourceURL:                 strings.TrimSpace(r.sourceURL),
-		SourceIdentityKey:         strings.TrimSpace(r.sourceIdentityKey),
-		SourceAuthority:           seedstore.SourceAuthority(strings.TrimSpace(r.sourceAuthority)),
-		FieldName:                 strings.TrimSpace(r.fieldName),
-		IncomingRaw:               strings.TrimSpace(r.incomingRaw),
-		IncomingNormalized:        strings.TrimSpace(r.incomingNormalized),
-		CanonicalBeforeRaw:        strings.TrimSpace(r.canonicalBeforeRaw),
-		CanonicalBeforeNormalized: strings.TrimSpace(r.canonicalBeforeNormalized),
-		Outcome:                   strings.TrimSpace(r.outcome),
-		IsConflict:                r.isConflict != 0,
-		CreatedAt:                 mustParseSeparationTimestamp(r.createdAt),
-		UpdatedAt:                 mustParseSeparationTimestamp(r.updatedAt),
-	}
 }
 
 func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventReviewClusterSourceIdentityLinkSummary {
@@ -1561,7 +1212,6 @@ func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventRevi
 		LinkedEventTitle:          strings.TrimSpace(r.linkedEventTitle),
 		RawLinkedEventSlug:        strings.TrimSpace(r.rawLinkedEventSlug),
 		RawLinkedPublicationState: strings.TrimSpace(r.rawLinkedPublicationState),
-		ResolvedFromWithheld:      r.resolvedFromWithheld != 0,
 		Authoritative:             r.authoritative != 0,
 	}
 	if r.linkedEventID.Valid {
@@ -1578,87 +1228,39 @@ func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventRevi
 	return summary
 }
 
-func (r eventReviewClusterExactIdentityMatchRow) toSummary() seedstore.EventReviewClusterExactIdentityMatchSummary {
-	summary := seedstore.EventReviewClusterExactIdentityMatchSummary{
-		IdentityKeyID:        r.identityKeyID,
-		IdentityKeyHash:      strings.TrimSpace(r.identityKeyHash),
-		KeyVersion:           r.keyVersion,
-		NormalizedKey:        strings.TrimSpace(r.normalizedKey),
-		EvidenceCount:        r.evidenceCount,
-		LinkedEventSlug:      strings.TrimSpace(r.linkedEventSlug),
-		LinkedEventTitle:     strings.TrimSpace(r.linkedEventTitle),
-		LinkedEventVenueSlug: strings.TrimSpace(r.linkedEventVenueSlug),
-	}
-	if r.linkedEventID.Valid {
-		summary.LinkedEventID = &r.linkedEventID.Int64
-	}
-	if r.linkedEventStartAt.Valid {
-		if parsed, err := parseRFC3339UTC(r.linkedEventStartAt.String); err == nil {
-			summary.LinkedEventStartAt = &parsed
-		}
-	}
-	return summary
-}
-
 func (r eventReviewClusterSeparationRow) toSummary() seedstore.EventReviewClusterSeparationSummary {
 	return seedstore.EventReviewClusterSeparationSummary{
-		ID: r.id,
-		EndpointA: r.endpointSummary(
-			r.endpointAKind,
-			r.endpointAKey,
-			r.endpointAEventID,
-			r.endpointAEventSlug,
-			r.endpointAEvidenceID,
-			r.endpointAEvidenceFP,
-			r.endpointAIdentityKeyID,
-			r.endpointAIdentityHash,
-			r.endpointAIdentityKind,
-			r.endpointANormalizedKey,
-			r.endpointACanonicalID,
-			r.endpointACanonicalSlug,
-		),
-		EndpointB: r.endpointSummary(
-			r.endpointBKind,
-			r.endpointBKey,
-			r.endpointBEventID,
-			r.endpointBEventSlug,
-			r.endpointBEvidenceID,
-			r.endpointBEvidenceFP,
-			r.endpointBIdentityKeyID,
-			r.endpointBIdentityHash,
-			r.endpointBIdentityKind,
-			r.endpointBNormalizedKey,
-			r.endpointBCanonicalID,
-			r.endpointBCanonicalSlug,
-		),
+		ID:        r.id,
+		EndpointA: r.endpointA.toSummary(),
+		EndpointB: r.endpointB.toSummary(),
 		Reason:    r.reason,
 		CreatedAt: mustParseSeparationTimestamp(r.createdAt),
 		UpdatedAt: mustParseSeparationTimestamp(r.updatedAt),
 	}
 }
 
-func (r eventReviewClusterSeparationRow) endpointSummary(kindText, key string, eventID sql.NullInt64, eventSlug string, evidenceID sql.NullInt64, evidenceFingerprint string, identityKeyID sql.NullInt64, identityKeyHash, identityKeyKind, normalizedKey string, canonicalEventID sql.NullInt64, canonicalEventSlug string) seedstore.EventReviewSeparationEndpointSummary {
+func (r eventReviewSeparationEndpointRow) toSummary() seedstore.EventReviewSeparationEndpointSummary {
 	summary := seedstore.EventReviewSeparationEndpointSummary{
-		Kind:                seedstore.EventReviewSeparationEndpointKind(kindText),
-		Key:                 key,
-		EventSlug:           strings.TrimSpace(eventSlug),
-		EvidenceFingerprint: strings.TrimSpace(evidenceFingerprint),
-		IdentityKeyHash:     strings.TrimSpace(identityKeyHash),
-		IdentityKeyKind:     seedstore.EventReviewIdentityKeyKind(strings.TrimSpace(identityKeyKind)),
-		NormalizedKey:       strings.TrimSpace(normalizedKey),
-		CanonicalEventSlug:  strings.TrimSpace(canonicalEventSlug),
+		Kind:                seedstore.EventReviewSeparationEndpointKind(r.kind),
+		Key:                 r.key,
+		EventSlug:           strings.TrimSpace(r.eventSlug),
+		EvidenceFingerprint: strings.TrimSpace(r.evidenceFingerprint),
+		IdentityKeyHash:     strings.TrimSpace(r.identityKeyHash),
+		IdentityKeyKind:     seedstore.EventReviewIdentityKeyKind(strings.TrimSpace(r.identityKeyKind)),
+		NormalizedKey:       strings.TrimSpace(r.normalizedKey),
+		CanonicalEventSlug:  strings.TrimSpace(r.canonicalEventSlug),
 	}
-	if eventID.Valid {
-		summary.EventID = &eventID.Int64
+	if r.eventID.Valid {
+		summary.EventID = &r.eventID.Int64
 	}
-	if evidenceID.Valid {
-		summary.EvidenceID = &evidenceID.Int64
+	if r.evidenceID.Valid {
+		summary.EvidenceID = &r.evidenceID.Int64
 	}
-	if identityKeyID.Valid {
-		summary.IdentityKeyID = &identityKeyID.Int64
+	if r.identityKeyID.Valid {
+		summary.IdentityKeyID = &r.identityKeyID.Int64
 	}
-	if canonicalEventID.Valid {
-		summary.CanonicalEventID = &canonicalEventID.Int64
+	if r.canonicalEventID.Valid {
+		summary.CanonicalEventID = &r.canonicalEventID.Int64
 	}
 	return summary
 }
@@ -1710,12 +1312,8 @@ func loadEventReviewTitleRepairReadinessTx(ctx context.Context, q queryer, summa
 		readiness.BlockingReasons = append(readiness.BlockingReasons, "draft slug is required")
 	}
 
-	supportedConflictReason := false
 	switch summary.ConflictReason {
-	case eventTitleRepairConflictReasonSupportingCleanTitle:
-		supportedConflictReason = true
-	case eventTitleRepairConflictReasonAuthoritativeSlugConflict:
-		supportedConflictReason = true
+	case eventTitleRepairConflictReasonSupportingCleanTitle, eventTitleRepairConflictReasonAuthoritativeSlugConflict:
 	case "":
 		readiness.BlockingReasons = append(readiness.BlockingReasons, "unsupported title repair conflict reason")
 	default:
@@ -1745,7 +1343,7 @@ func loadEventReviewTitleRepairReadinessTx(ctx context.Context, q queryer, summa
 				readiness.SlugConflictBlockingReasons = append(readiness.SlugConflictBlockingReasons, reason)
 			} else {
 				readiness.BlockingReasons = append(readiness.BlockingReasons, "target slug already belongs to another live event")
-				if supportedConflictReason && baseBlockingReasons == 0 {
+				if baseBlockingReasons == 0 {
 					readiness.SlugConflictResolutionAvailable = true
 				}
 			}
@@ -1822,7 +1420,6 @@ func loadEventReviewHistoricalDuplicateReadinessTx(ctx context.Context, q querye
 	}
 
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
-		appendUniqueImportReadinessReason(&readiness.LiveActionBlockingReasons, "cluster is not open")
 		appendUniqueImportReadinessReason(&readiness.KeepSeparateBlockingReasons, "cluster is not open")
 	}
 	if len(eventIDs) < 2 {
@@ -1963,6 +1560,7 @@ type eventReviewImportCandidatePayload struct {
 	Title                             string                                      `json:"candidate_title"`
 	VenueSlug                         string                                      `json:"candidate_venue_slug"`
 	VenueText                         string                                      `json:"candidate_venue_text"`
+	VenueLocationRaw                  string                                      `json:"candidate_venue_location_raw,omitempty"`
 	RoomText                          string                                      `json:"candidate_room_text,omitempty"`
 	Rooms                             []eventReviewImportReviewListingRoomPayload `json:"candidate_rooms,omitempty"`
 	StartAt                           string                                      `json:"candidate_start_at"`
@@ -1987,12 +1585,6 @@ type eventReviewImportCandidatePayload struct {
 
 type eventReviewImportComparisonCandidate struct {
 	EvidenceID          int64
-	EvidenceFingerprint string
-	SourceID            int64
-	SourceName          string
-	SourceURL           string
-	EventID             *int64
-	EventSlug           string
 	RawSourceName       string
 	RawSourceURL        string
 	RawExternalID       string
@@ -2015,21 +1607,15 @@ type eventReviewImportComparisonCandidate struct {
 
 func newEventReviewImportComparisonCandidate(row seedstore.EventReviewClusterEvidenceSummary, payload eventReviewImportCandidatePayload, candidate seedstore.EventReviewImportCandidateSummary) eventReviewImportComparisonCandidate {
 	analysis := eventReviewImportComparisonCandidate{
-		EvidenceID:          row.EvidenceID,
-		EvidenceFingerprint: row.EvidenceFingerprint,
-		SourceID:            row.SourceID,
-		SourceName:          row.SourceName,
-		SourceURL:           row.SourceURL,
-		EventID:             row.EventID,
-		EventSlug:           row.EventSlug,
-		RawSourceName:       row.SourceName,
-		RawSourceURL:        row.SourceURL,
-		RawExternalID:       strings.TrimSpace(payload.ExternalID),
-		RawCalendarURL:      strings.TrimSpace(payload.CalendarURL),
-		RawTitle:            strings.TrimSpace(payload.Title),
-		RawVenueSlug:        strings.TrimSpace(payload.VenueSlug),
-		RawVenueText:        strings.TrimSpace(payload.VenueText),
-		RawStartAt:          strings.TrimSpace(payload.StartAt),
+		EvidenceID:     row.EvidenceID,
+		RawSourceName:  row.SourceName,
+		RawSourceURL:   row.SourceURL,
+		RawExternalID:  strings.TrimSpace(payload.ExternalID),
+		RawCalendarURL: strings.TrimSpace(payload.CalendarURL),
+		RawTitle:       strings.TrimSpace(payload.Title),
+		RawVenueSlug:   strings.TrimSpace(payload.VenueSlug),
+		RawVenueText:   strings.TrimSpace(payload.VenueText),
+		RawStartAt:     strings.TrimSpace(payload.StartAt),
 	}
 
 	venueSlug := analysis.RawVenueSlug
@@ -2043,16 +1629,14 @@ func newEventReviewImportComparisonCandidate(row seedstore.EventReviewClusterEvi
 		analysis.NormalizedVenueSlug = venueSlug
 	}
 	if analysis.RawTitle != "" && analysis.NormalizedVenueSlug != "" {
-		analysis.NormalizedTitle = normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(analysis.RawTitle, analysis.NormalizedVenueSlug))
+		analysis.NormalizedTitle = eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(analysis.RawTitle, analysis.NormalizedVenueSlug))
 	}
 	if candidate.StartAt != nil {
 		start := candidate.StartAt.UTC()
 		analysis.NormalizedDate = start.Format("2006-01-02")
 		analysis.NormalizedStart = formatRFC3339UTC(start)
-	}
-	if analysis.NormalizedTitle != "" && analysis.NormalizedVenueSlug != "" && analysis.NormalizedStart != "" {
-		if start, err := parseRFC3339UTC(analysis.NormalizedStart); err == nil {
-			analysis.ExactIdentity = buildExactIdentityKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start.UTC(), analysis.NormalizedTitle)
+		if analysis.NormalizedTitle != "" && analysis.NormalizedVenueSlug != "" {
+			analysis.ExactIdentity = eventidentity.BuildKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start, analysis.NormalizedTitle)
 		}
 	}
 	if analysis.NormalizedTitle == "" {
@@ -2090,9 +1674,6 @@ func buildEventReviewImportComparisonReadiness(summary seedstore.EventReviewClus
 			appendComparisonBlocker("evidence already references existing event")
 			break
 		}
-	}
-	if len(analyses) == 0 {
-		appendComparisonBlocker("payload could not be parsed")
 	}
 	for _, analysis := range analyses {
 		if analysis.ParseWarning != "" {
@@ -2134,7 +1715,7 @@ func buildEventReviewImportComparisonReadiness(summary seedstore.EventReviewClus
 		identityRows[1].Values = append(identityRows[1].Values, seedstore.EventReviewImportIdentityValue{
 			EvidenceID: analysis.EvidenceID,
 			Normalized: analysis.NormalizedVenueSlug,
-			Raw:        firstNonEmptyImportReviewText(analysis.RawVenueSlug, analysis.RawVenueText),
+			Raw:        firstNonEmptyReviewString(analysis.RawVenueSlug, analysis.RawVenueText),
 			Warning:    analysis.VenueWarning,
 		})
 		identityRows[2].Values = append(identityRows[2].Values, seedstore.EventReviewImportIdentityValue{
@@ -2238,24 +1819,6 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 	readiness := &seedstore.EventReviewImportReadiness{
 		CandidateCount: len(evidence),
 	}
-	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
-	for _, match := range exactIdentityMatches {
-		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
-			exactMatchByKey[key] = match
-		}
-	}
-	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
-	for _, link := range sourceIdentityLinks {
-		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
-			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
-		}
-	}
-	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
-	for _, choice := range sourceIdentityChoices {
-		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
-			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
-		}
-	}
 	candidateStatuses := make([]seedstore.EventReviewImportCandidateIdentityStatus, 0, len(evidence))
 	candidateStatusIndex := make(map[int64]int, len(evidence))
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
@@ -2304,16 +1867,10 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 			candidateStatuses = append(candidateStatuses, status)
 			candidateStatusIndex[row.EvidenceID] = len(candidateStatuses) - 1
 			comparisonCandidates = append(comparisonCandidates, eventReviewImportComparisonCandidate{
-				EvidenceID:          row.EvidenceID,
-				EvidenceFingerprint: row.EvidenceFingerprint,
-				SourceID:            row.SourceID,
-				SourceName:          row.SourceName,
-				SourceURL:           row.SourceURL,
-				EventID:             row.EventID,
-				EventSlug:           row.EventSlug,
-				RawSourceName:       row.SourceName,
-				RawSourceURL:        row.SourceURL,
-				ParseWarning:        "payload could not be parsed",
+				EvidenceID:    row.EvidenceID,
+				RawSourceName: row.SourceName,
+				RawSourceURL:  row.SourceURL,
+				ParseWarning:  "payload could not be parsed",
 			})
 			continue
 		}
@@ -2330,18 +1887,9 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		} else if candidate.VenueText != "" {
 			status.VenueSlug = ingest.VenueSlugFromText(candidate.VenueText)
 		}
-		startValid := false
-		startBlockAdded := false
-		if startText := strings.TrimSpace(payload.StartAt); startText != "" {
-			startAt, err := parseRFC3339UTC(startText)
-			if err != nil {
-				readiness.BlockingReasons = append(readiness.BlockingReasons, "candidate start is required")
-				startBlockAdded = true
-			} else {
-				candidate.StartAt = &startAt
-				status.StartAt = &startAt
-				startValid = true
-			}
+		if startAt, err := parseRFC3339UTC(payload.StartAt); err == nil {
+			candidate.StartAt = &startAt
+			status.StartAt = &startAt
 		}
 		if endText := strings.TrimSpace(payload.EndAt); endText != "" {
 			endAt, err := parseRFC3339UTC(endText)
@@ -2352,7 +1900,7 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		if candidate.Title == "" {
 			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate title is required")
 		}
-		if !startValid && !startBlockAdded {
+		if candidate.StartAt == nil {
 			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate start is required")
 		}
 		if candidate.VenueSlug == "" && candidate.VenueText == "" {
@@ -2368,45 +1916,24 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		readiness.NewListingScope = true
 	}
 	readiness.IdentityRows, readiness.RawRows, readiness.ComparisonBlockingReasons, readiness.CandidateComparisonScope = buildEventReviewImportComparisonReadiness(summary, readiness.Candidates, comparisonCandidates)
-	readiness.CandidateIdentityStatuses = buildEventReviewCandidateIdentityStatuses(candidateStatuses, candidateStatusIndex, evidenceIdentityKeys, exactMatchByKey, sourceLinkByKey, sourceChoiceByKey)
+	readiness.CandidateIdentityStatuses = buildEventReviewCandidateIdentityStatuses(candidateStatuses, candidateStatusIndex, evidenceIdentityKeys, exactIdentityMatches, sourceIdentityLinks, sourceIdentityChoices)
 	readiness.ExistingEventTargets = normalizeEventReviewImportExistingEventTargets(buildEventReviewImportExistingEventTargets(summary, readiness.Candidates, readiness.CandidateIdentityStatuses))
 	readiness.SelectedCandidateReadiness = buildEventReviewSelectedCandidateReadiness(summary, readiness.Candidates, readiness.CandidateIdentityStatuses)
 	return readiness
 }
 
 func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClusterSummary, candidates []seedstore.EventReviewImportCandidateSummary, statuses []seedstore.EventReviewImportCandidateIdentityStatus) []seedstore.EventReviewImportExistingEventTarget {
-	type targetKey struct {
-		evidenceID int64
-		eventID    int64
-		basis      seedstore.EventReviewImportTargetBasis
-	}
 	candidateAuthorityByEvidenceID := make(map[int64]seedstore.SourceAuthority, len(candidates))
 	for _, candidate := range candidates {
 		candidateAuthorityByEvidenceID[candidate.EvidenceID] = candidate.SourceAuthority
 	}
-	targets := make(map[targetKey]*seedstore.EventReviewImportExistingEventTarget)
+	var targets []seedstore.EventReviewImportExistingEventTarget
 	addTarget := func(target seedstore.EventReviewImportExistingEventTarget) {
-		if target.EvidenceID <= 0 || target.EventID <= 0 || !target.TargetBasis.Valid() {
-			return
+		authority := candidateAuthorityByEvidenceID[target.EvidenceID]
+		if authority != "" && authority != seedstore.SourceAuthoritySupporting {
+			appendUniqueImportReadinessReason(&target.BlockingReasons, "candidate is not a supporting source")
 		}
-		key := targetKey{evidenceID: target.EvidenceID, eventID: target.EventID, basis: target.TargetBasis}
-		existing := targets[key]
-		if existing == nil {
-			target.SourceIdentityKeys = normalizedImportReadinessStrings(target.SourceIdentityKeys)
-			target.ExactIdentityKeys = normalizedImportReadinessStrings(target.ExactIdentityKeys)
-			target.BlockingReasons = normalizedImportReadinessStrings(target.BlockingReasons)
-			targets[key] = &target
-			return
-		}
-		existing.SourceIdentityKeys = normalizedImportReadinessStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
-		existing.ExactIdentityKeys = normalizedImportReadinessStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
-		existing.BlockingReasons = normalizedImportReadinessStrings(append(existing.BlockingReasons, target.BlockingReasons...))
-		if existing.EventSlug == "" {
-			existing.EventSlug = target.EventSlug
-		}
-		if existing.EventTitle == "" {
-			existing.EventTitle = target.EventTitle
-		}
+		targets = append(targets, target)
 	}
 
 	for _, candidate := range candidates {
@@ -2447,12 +1974,22 @@ func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClu
 				ExactIdentityKeys:   []string{exactKey.NormalizedKey},
 			})
 		}
+		selectedEvents := make(map[int64]bool)
+		for _, sourceKey := range status.SourceKeys {
+			if sourceKey.LinkedEventID != nil && sourceKey.ChoiceSelected {
+				selectedEvents[*sourceKey.LinkedEventID] = true
+			}
+		}
 		for _, sourceKey := range status.SourceKeys {
 			if sourceKey.LinkedEventID == nil {
 				continue
 			}
 			var blockingReasons []string
 			if sourceChoicesPresent && !sourceKey.ChoiceSelected {
+				// Keep wholly unselected targets visible, but only merge selected keys into an action.
+				if selectedEvents[*sourceKey.LinkedEventID] {
+					continue
+				}
 				blockingReasons = append(blockingReasons, "source identity is not selected")
 			}
 			addTarget(seedstore.EventReviewImportExistingEventTarget{
@@ -2466,21 +2003,12 @@ func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClu
 				RawLinkedEventID:          sourceKey.RawLinkedEventID,
 				RawLinkedEventSlug:        sourceKey.RawLinkedEventSlug,
 				RawLinkedPublicationState: sourceKey.RawLinkedPublicationState,
-				ResolvedFromWithheld:      sourceKey.ResolvedFromWithheld,
 				BlockingReasons:           blockingReasons,
 			})
 		}
 	}
 
-	out := make([]seedstore.EventReviewImportExistingEventTarget, 0, len(targets))
-	for _, target := range targets {
-		if candidateAuthorityByEvidenceID[target.EvidenceID] != "" &&
-			candidateAuthorityByEvidenceID[target.EvidenceID] != seedstore.SourceAuthoritySupporting {
-			appendUniqueImportReadinessReason(&target.BlockingReasons, "candidate is not a supporting source")
-		}
-		out = append(out, *target)
-	}
-	return applyEventReviewImportUnresolvedSourceLinkBlockers(out, statuses)
+	return targets
 }
 
 func eventReviewImportSourceChoicesPresent(sourceKeys []seedstore.EventReviewImportCandidateSourceIdentityStatus) bool {
@@ -2498,14 +2026,6 @@ func applyEventReviewImportExistingTargetBlockersTx(ctx context.Context, tx inte
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, targets []seedstore.EventReviewImportExistingEventTarget) ([]seedstore.EventReviewImportExistingEventTarget, error) {
 	if len(targets) == 0 {
 		return targets, nil
-	}
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
 	}
 	evidenceByID := make(map[int64]seedstore.EventReviewClusterEvidenceSummary, len(evidence))
 	for _, row := range evidence {
@@ -2554,7 +2074,7 @@ func applyEventReviewImportExistingTargetBlockersTx(ctx context.Context, tx inte
 		result := materialByEvidenceID[target.EvidenceID]
 		if !result.loaded {
 			result.loaded = true
-			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_existing_target_readiness", reviewSourceIdentitySupporting, now)
+			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_existing_target_readiness", reviewSourceIdentitySupporting, now)
 			materialByEvidenceID[target.EvidenceID] = result
 		}
 		if result.err != nil {
@@ -2588,15 +2108,15 @@ func normalizeEventReviewImportExistingEventTargets(targets []seedstore.EventRev
 		key := targetKey{evidenceID: target.EvidenceID, eventID: target.EventID, basis: target.TargetBasis}
 		existing := merged[key]
 		if existing == nil {
-			target.SourceIdentityKeys = normalizedImportReadinessStrings(target.SourceIdentityKeys)
-			target.ExactIdentityKeys = normalizedImportReadinessStrings(target.ExactIdentityKeys)
-			target.BlockingReasons = normalizedImportReadinessStrings(target.BlockingReasons)
+			target.SourceIdentityKeys = uniqueNonEmptyStrings(target.SourceIdentityKeys)
+			target.ExactIdentityKeys = uniqueNonEmptyStrings(target.ExactIdentityKeys)
+			target.BlockingReasons = uniqueNonEmptyStrings(target.BlockingReasons)
 			merged[key] = &target
 			continue
 		}
-		existing.SourceIdentityKeys = normalizedImportReadinessStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
-		existing.ExactIdentityKeys = normalizedImportReadinessStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
-		existing.BlockingReasons = normalizedImportReadinessStrings(append(existing.BlockingReasons, target.BlockingReasons...))
+		existing.SourceIdentityKeys = uniqueNonEmptyStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
+		existing.ExactIdentityKeys = uniqueNonEmptyStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
+		existing.BlockingReasons = uniqueNonEmptyStrings(append(existing.BlockingReasons, target.BlockingReasons...))
 		if existing.EventSlug == "" {
 			existing.EventSlug = target.EventSlug
 		}
@@ -2614,9 +2134,6 @@ func normalizeEventReviewImportExistingEventTargets(targets []seedstore.EventRev
 		}
 		if existing.RawLinkedPublicationState == "" {
 			existing.RawLinkedPublicationState = target.RawLinkedPublicationState
-		}
-		if target.ResolvedFromWithheld {
-			existing.ResolvedFromWithheld = true
 		}
 	}
 
@@ -2747,10 +2264,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, targets []seedstore.EventReviewImportExistingEventTarget) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if len(targets) == 0 ||
-		summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if len(targets) == 0 || summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return targets, nil
 	}
 	hardTargetEvidenceIDs := make(map[int64]struct{})
@@ -2768,20 +2282,6 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 	for _, row := range evidence {
 		evidenceByID[row.EvidenceID] = row
 	}
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
-	type materialResult struct {
-		material importReviewCandidateMaterial
-		err      error
-		loaded   bool
-	}
-	materialByEvidenceID := make(map[int64]materialResult, len(hardTargetEvidenceIDs))
 	out := make([]seedstore.EventReviewImportExistingEventTarget, len(targets))
 	copy(out, targets)
 	now := time.Now().UTC()
@@ -2790,19 +2290,14 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		if !ok {
 			continue
 		}
-		result := materialByEvidenceID[evidenceID]
-		if !result.loaded {
-			result.loaded = true
-			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
-			materialByEvidenceID[evidenceID] = result
-		}
-		if result.err != nil {
-			if isImportReviewCandidateMaterializationError(result.err) {
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
+		if err != nil {
+			if isImportReviewCandidateMaterializationError(err) {
 				continue
 			}
-			return nil, result.err
+			return nil, err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, result.material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
@@ -2813,7 +2308,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		var nearTargetID int64
 		if len(nearMatches) == 1 {
 			reason = "near-title target disagrees with hard target"
-			nearTargetID = nearMatches[0].record.ID
+			nearTargetID = nearMatches[0].ID
 		}
 		for i := range out {
 			if out[i].EvidenceID != evidenceID || out[i].TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle {
@@ -2829,10 +2324,6 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 }
 
 func assignSelectedCandidateExistingEventTargets(readiness *seedstore.EventReviewImportReadiness) {
-	if readiness == nil || readiness.SelectedCandidateReadiness == nil {
-		return
-	}
-	readiness.SelectedCandidateReadiness.ExistingEventTargets = nil
 	for _, target := range readiness.ExistingEventTargets {
 		if target.EvidenceID == readiness.SelectedCandidateReadiness.EvidenceID {
 			readiness.SelectedCandidateReadiness.ExistingEventTargets = append(readiness.SelectedCandidateReadiness.ExistingEventTargets, target)
@@ -2841,28 +2332,18 @@ func assignSelectedCandidateExistingEventTargets(readiness *seedstore.EventRevie
 }
 
 func finalizeEventReviewImportNewListingScope(readiness *seedstore.EventReviewImportReadiness) {
-	if readiness == nil || !readiness.NewListingScope {
+	if !readiness.NewListingScope || len(readiness.ExistingEventTargets) == 0 {
 		return
 	}
-	targetEvidenceID := int64(0)
-	if len(readiness.Candidates) == 1 {
-		targetEvidenceID = readiness.Candidates[0].EvidenceID
-	}
-	for _, target := range readiness.ExistingEventTargets {
-		if targetEvidenceID > 0 && target.EvidenceID != targetEvidenceID {
-			continue
-		}
-		readiness.NewListingScope = false
-		if target.TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle {
-			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate matches existing live event by near title")
-			return
-		}
-		if len(target.BlockingReasons) > 0 {
-			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate existing-event target requires review")
-			return
-		}
+	readiness.NewListingScope = false
+	target := readiness.ExistingEventTargets[0]
+	switch {
+	case target.TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle:
+		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate matches existing live event by near title")
+	case len(target.BlockingReasons) > 0:
+		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate existing-event target requires review")
+	default:
 		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate resolves to existing live event")
-		return
 	}
 }
 
@@ -2870,29 +2351,18 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	now := time.Now().UTC()
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	targets := make([]seedstore.EventReviewImportExistingEventTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
-		}
-		blockingReasons := []string(nil)
-		if material.SourceAuthority != seedstore.SourceAuthoritySupporting {
-			blockingReasons = append(blockingReasons, "candidate is not a supporting source")
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if record, ok, err := loadLiveEventRecordBySlugTx(ctx, tx, material.Event.Slug); err != nil {
 			return nil, err
@@ -2905,7 +2375,6 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 				EventTitle:          record.Event.Name,
 				PublicationState:    string(record.Event.PublicationState),
 				TargetBasis:         seedstore.EventReviewImportTargetBasisSlug,
-				BlockingReasons:     append([]string(nil), blockingReasons...),
 			})
 		}
 		if records, err := loadLiveEventRecordsByFingerprintTx(ctx, tx, material.Event.Name, material.Event.VenueSlug, material.Event.Start); err != nil {
@@ -2920,7 +2389,6 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 				EventTitle:          record.Event.Name,
 				PublicationState:    string(record.Event.PublicationState),
 				TargetBasis:         seedstore.EventReviewImportTargetBasisExactTitleVenueStart,
-				BlockingReasons:     append([]string(nil), blockingReasons...),
 			})
 		}
 	}
@@ -2931,29 +2399,22 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, statuses []seedstore.EventReviewImportCandidateIdentityStatus) ([]seedstore.EventReviewImportAuthoritativeTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	now := time.Now().UTC()
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	statusByEvidenceID := make(map[int64]seedstore.EventReviewImportCandidateIdentityStatus, len(statuses))
 	for _, status := range statuses {
 		statusByEvidenceID[status.EvidenceID] = status
 	}
 	targets := make([]seedstore.EventReviewImportAuthoritativeTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if material.SourceAuthority != seedstore.SourceAuthorityAuthoritative {
 			continue
@@ -2971,7 +2432,7 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 			continue
 		}
 		if len(effectiveSourceKeys) > 0 {
-			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, effectiveSourceKeys, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, effectiveSourceKeys, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
 			if err != nil {
 				appendUniqueImportReadinessReason(&target.BlockingReasons, "authoritative source identity keys could not be materialized")
 				targets = append(targets, target)
@@ -2984,8 +2445,8 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 			}
 		}
 		applySourceCtx := material.SourceCtx
-		applySourceCtx.SourceName = firstNonEmptyImportReviewText(row.SourceName, material.SourceCtx.SourceName)
-		applySourceCtx.SourceURL = firstNonEmptyImportReviewText(row.SourceURL, material.SourceCtx.SourceURL)
+		applySourceCtx.SourceName = firstNonEmptyReviewString(row.SourceName, material.SourceCtx.SourceName)
+		applySourceCtx.SourceURL = firstNonEmptyReviewString(row.SourceURL, material.SourceCtx.SourceURL)
 		sourceID := row.SourceID
 		if resolvedSourceID, ok, err := loadSourceIDByNameURLTx(ctx, tx, applySourceCtx.SourceName, applySourceCtx.SourceURL); err != nil {
 			return nil, err
@@ -3056,9 +2517,7 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, hardTargets []seedstore.EventReviewImportExistingEventTarget) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	hardTargetByEvidenceID := make(map[int64]struct{}, len(hardTargets))
@@ -3076,25 +2535,21 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 		if row.EventID != nil {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, seedstore.EventReviewCluster{
-			ID:               summary.ID,
-			Status:           summary.Status,
-			Version:          summary.Version,
-			CanonicalEventID: summary.CanonicalEventID,
-			ConflictType:     summary.ConflictType,
-			ConflictReason:   summary.ConflictReason,
-		}, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
 		if len(nearMatches) != 1 {
 			continue
 		}
-		target := nearMatches[0].record
+		target := nearMatches[0]
 		targets = append(targets, seedstore.EventReviewImportExistingEventTarget{
 			EvidenceID:          row.EvidenceID,
 			EvidenceFingerprint: row.EvidenceFingerprint,
@@ -3120,28 +2575,36 @@ func eventReviewImportTargetSuppressesNearTitle(target seedstore.EventReviewImpo
 	return true
 }
 
-func normalizedImportReadinessStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func buildEventReviewCandidateIdentityStatuses(statuses []seedstore.EventReviewImportCandidateIdentityStatus, indexByEvidenceID map[int64]int, evidenceIdentityKeys []seedstore.EventReviewEvidenceIdentityKeySummary, exactMatchByKey map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, sourceLinkByKey map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, sourceChoiceByKey map[string]seedstore.EventReviewSourceIdentityChoice) []seedstore.EventReviewImportCandidateIdentityStatus {
+func buildEventReviewCandidateIdentityStatuses(
+	statuses []seedstore.EventReviewImportCandidateIdentityStatus,
+	indexByEvidenceID map[int64]int,
+	evidenceIdentityKeys []seedstore.EventReviewEvidenceIdentityKeySummary,
+	exactIdentityMatches []seedstore.EventReviewClusterExactIdentityMatchSummary,
+	sourceIdentityLinks []seedstore.EventReviewClusterSourceIdentityLinkSummary,
+	sourceIdentityChoices []seedstore.EventReviewSourceIdentityChoice,
+) []seedstore.EventReviewImportCandidateIdentityStatus {
 	if len(statuses) == 0 {
 		return nil
 	}
+	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
+	for _, match := range exactIdentityMatches {
+		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
+			exactMatchByKey[key] = match
+		}
+	}
+	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
+	for _, link := range sourceIdentityLinks {
+		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
+			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
+		}
+	}
+	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
+	for _, choice := range sourceIdentityChoices {
+		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
+			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
+		}
+	}
+
 	exactSeen := make(map[int64]map[string]struct{}, len(statuses))
 	sourceSeen := make(map[int64]map[string]struct{}, len(statuses))
 	for _, row := range evidenceIdentityKeys {
@@ -3203,7 +2666,6 @@ func buildEventReviewCandidateIdentityStatuses(statuses []seedstore.EventReviewI
 				rowStatus.RawLinkedEventID = link.RawLinkedEventID
 				rowStatus.RawLinkedEventSlug = link.RawLinkedEventSlug
 				rowStatus.RawLinkedPublicationState = link.RawLinkedPublicationState
-				rowStatus.ResolvedFromWithheld = link.ResolvedFromWithheld
 				rowStatus.Authoritative = link.Authoritative
 			}
 			if choice, ok := sourceChoiceByKey[key]; ok {
@@ -3394,10 +2856,6 @@ func loadEventReviewTitleRepairEventRow(ctx context.Context, q queryer, query st
 }
 
 func eventReviewChoiceValueByFieldName(choices []seedstore.EventReviewClusterChoiceSummary, fieldName string) string {
-	fieldName = strings.TrimSpace(fieldName)
-	if fieldName == "" {
-		return ""
-	}
 	var value string
 	for _, choice := range choices {
 		if strings.EqualFold(strings.TrimSpace(choice.FieldName), fieldName) {

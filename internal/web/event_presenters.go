@@ -137,14 +137,6 @@ var cardArt = [...]string{
 	"keyboard", "speakers", "vinyl", "mirrorball",
 }
 
-func (p eventPresenter) Cards(events []domain.Event, mode eventCardLocationMode) []EventCardView {
-	cards := make([]EventCardView, 0, len(events))
-	for _, event := range events {
-		cards = append(cards, p.Card(event, mode))
-	}
-	return cards
-}
-
 func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceImages []seedstore.EventImage) EventDetailView {
 	images := eventDetailImageViews(event, sourceImages)
 	var image EventImageView
@@ -242,7 +234,6 @@ func eventDetailImageViews(event domain.Event, sourceImages []seedstore.EventIma
 	views := []EventImageView{}
 	seen := map[string]struct{}{}
 	if image := eventImageView(event); image.URL != "" {
-		image.Loading = "eager"
 		views = append(views, image)
 		seen[image.URL] = struct{}{}
 	}
@@ -292,8 +283,6 @@ func eventDetailImageViews(event domain.Event, sourceImages []seedstore.EventIma
 		views[i].SlideLabel = fmt.Sprintf("Show image %d", i+1)
 		if i == 0 {
 			views[i].Loading = "eager"
-		} else if views[i].Loading == "" {
-			views[i].Loading = "lazy"
 		}
 	}
 	return views

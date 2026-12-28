@@ -104,10 +104,7 @@ func renderDescriptionInline(value string) string {
 			}
 		}
 
-		r, size := utf8.DecodeRuneInString(value)
-		if r == utf8.RuneError && size == 0 {
-			break
-		}
+		_, size := utf8.DecodeRuneInString(value)
 		out.WriteString(template.HTMLEscapeString(value[:size]))
 		value = value[size:]
 	}

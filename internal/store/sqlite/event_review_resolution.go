@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
@@ -130,9 +132,6 @@ type importReviewCandidateMaterializationError struct {
 }
 
 func (e importReviewCandidateMaterializationError) Error() string {
-	if e.err == nil {
-		return ""
-	}
 	return e.err.Error()
 }
 
@@ -141,15 +140,23 @@ func (e importReviewCandidateMaterializationError) Unwrap() error {
 }
 
 func importReviewCandidateMaterializationErr(err error) error {
-	if err == nil {
-		return nil
-	}
 	return importReviewCandidateMaterializationError{err: err}
 }
 
 func isImportReviewCandidateMaterializationError(err error) bool {
 	var materializationErr importReviewCandidateMaterializationError
 	return errors.As(err, &materializationErr)
+}
+
+func eventReviewClusterSummaryOf(cluster seedstore.EventReviewCluster) seedstore.EventReviewClusterSummary {
+	return seedstore.EventReviewClusterSummary{
+		ID:               cluster.ID,
+		Status:           cluster.Status,
+		Version:          cluster.Version,
+		ConflictType:     cluster.ConflictType,
+		ConflictReason:   cluster.ConflictReason,
+		CanonicalEventID: cluster.CanonicalEventID,
+	}
 }
 
 func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.EventReviewResolutionInput) error {
@@ -237,29 +244,19 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 			return err
 		}
 
-		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, &repairRunID, nil, nil, nil, nil, nil, nil, appliedActions, now)
+		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+			TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+			RepairRunID:        &repairRunID,
+			AppliedLiveActions: appliedActions,
+		})
 		if err != nil {
 			return err
 		}
-		if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+		if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+			status:   seedstore.EventReviewResolutionStatusResolved,
+			snapshot: snapshot,
+		}, now); err != nil {
 			return err
-		}
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_clusters
-			SET status = ?, version = version + 1, updated_at = ?
-			WHERE id = ?
-				AND version = ?
-				AND status = ?
-		`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-		if err != nil {
-			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 		}
 		return tx.Commit()
 	case seedstore.EventReviewConflictTypeImportReview:
@@ -275,14 +272,7 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err != nil {
 			return err
 		}
-		readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-			ID:               cluster.ID,
-			Status:           cluster.Status,
-			Version:          cluster.Version,
-			ConflictType:     cluster.ConflictType,
-			ConflictReason:   cluster.ConflictReason,
-			CanonicalEventID: cluster.CanonicalEventID,
-		}, draftChoices)
+		readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), draftChoices)
 		if err != nil {
 			return err
 		}
@@ -308,29 +298,18 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err := updateEventTitleTx(ctx, tx, readiness.CanonicalEventID, readiness.DraftSlug, readiness.DraftTitle, now); err != nil {
 			return err
 		}
-		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, nil, nil, nil, &applied, nil, now)
+		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+			TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+			AppliedTitleRepair: &applied,
+		})
 		if err != nil {
 			return err
 		}
-		if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+		if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+			status:   seedstore.EventReviewResolutionStatusResolved,
+			snapshot: snapshot,
+		}, now); err != nil {
 			return err
-		}
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_clusters
-			SET status = ?, version = version + 1, updated_at = ?
-			WHERE id = ?
-				AND version = ?
-				AND status = ?
-		`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-		if err != nil {
-			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 		}
 		return tx.Commit()
 	default:
@@ -361,14 +340,7 @@ func (s *Store) ResolveHistoricalDuplicateKeepSeparate(ctx context.Context, inpu
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, evidence, liveActions)
+	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), evidence, liveActions)
 	if err != nil {
 		return err
 	}
@@ -423,14 +395,7 @@ func (s *Store) ResolveHistoricalDuplicateWithActions(ctx context.Context, input
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, evidence, storedLiveActions)
+	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), evidence, storedLiveActions)
 	if err != nil {
 		return err
 	}
@@ -499,29 +464,21 @@ func (s *Store) ResolveHistoricalDuplicateWithActions(ctx context.Context, input
 	}
 	snapshotCluster := cluster
 	snapshotCluster.CanonicalEventID = &input.CanonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, &repairRunID, nil, nil, nil, nil, appliedSeparations, nil, appliedActions, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+		RepairRunID:        &repairRunID,
+		AppliedSeparations: appliedSeparations,
+		AppliedLiveActions: appliedActions,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &input.CanonicalEventID,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), input.CanonicalEventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -530,10 +487,6 @@ func resolveHistoricalDuplicateKeepSeparateTx(ctx context.Context, tx interface 
 	execer
 	queryer
 }, cluster seedstore.EventReviewCluster, readiness *seedstore.EventReviewHistoricalDuplicateReadiness, keptEventIDs []int64, now time.Time) error {
-	keptEventIDs = uniqueInt64s(keptEventIDs)
-	if len(keptEventIDs) < 2 {
-		return fmt.Errorf("historical duplicate event review cluster %d requires at least two kept event IDs", cluster.ID)
-	}
 	eventSlugs := make(map[int64]string, len(readiness.Events))
 	for _, event := range readiness.Events {
 		eventSlugs[event.EventID] = event.EventSlug
@@ -551,38 +504,24 @@ func resolveHistoricalDuplicateKeepSeparateTx(ctx context.Context, tx interface 
 		})
 	}
 	applied := &eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot{KeptEvents: keptEvents}
-	snapshot, err := marshalEventReviewHistoricalDuplicateKeepSeparateResolutionSnapshot(cluster, appliedSeparations, applied, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:                  seedstore.EventReviewResolutionStatusResolved,
+		AppliedSeparations:            appliedSeparations,
+		AppliedHistoricalKeepSeparate: applied,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
-	}
-	return nil
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:   seedstore.EventReviewResolutionStatusResolved,
+		snapshot: snapshot,
+	}, now)
 }
 
 func insertHistoricalDuplicateKeptEventSeparationsTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, keptEventIDs []int64, reason string, now time.Time) ([]eventReviewResolutionAppliedSeparationSnapshot, error) {
-	keptEventIDs = uniqueInt64s(keptEventIDs)
 	appliedSeparations := make([]eventReviewResolutionAppliedSeparationSnapshot, 0, len(keptEventIDs)*(len(keptEventIDs)-1)/2)
 	for i := 0; i < len(keptEventIDs); i++ {
 		for j := i + 1; j < len(keptEventIDs); j++ {
@@ -663,9 +602,6 @@ func normalizeHistoricalDuplicateOverrideActions(clusterID int64, readiness *see
 }
 
 func historicalDuplicateReadinessEventCanRemain(readiness *seedstore.EventReviewHistoricalDuplicateReadiness, eventID int64) bool {
-	if readiness == nil {
-		return false
-	}
 	for _, event := range readiness.Events {
 		if event.EventID == eventID {
 			return event.KeepEligible
@@ -714,14 +650,7 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, draftChoices)
+	readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), draftChoices)
 	if err != nil {
 		return err
 	}
@@ -810,6 +739,18 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 		if err := mergeDuplicateEventRecordTx(ctx, tx, input.OriginalCanonicalEventID, input.SlugConflictEventID, now); err != nil {
 			return err
 		}
+		if reason, conflict, err := historicalDuplicateRepairAliasConflictTx(ctx, tx, readiness.CurrentSlug, conflictRecord.ID); err != nil {
+			return err
+		} else if conflict {
+			return fmt.Errorf("cannot preserve slug %q: %s", readiness.CurrentSlug, reason)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO slug_aliases (alias_slug, target_kind, target_event_id, reason, created_at, updated_at)
+			VALUES (?, 'event', ?, 'title repair slug conflict merge', ?, ?)
+			ON CONFLICT(target_kind, alias_slug) DO NOTHING
+		`, readiness.CurrentSlug, conflictRecord.ID, formatRFC3339UTC(now), formatRFC3339UTC(now)); err != nil {
+			return err
+		}
 		if err := updateEventTitleTx(ctx, tx, input.SlugConflictEventID, readiness.DraftSlug, readiness.DraftTitle, now); err != nil {
 			return err
 		}
@@ -821,29 +762,20 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 
 	snapshotCluster := cluster
 	snapshotCluster.CanonicalEventID = &resolvedCanonicalEventID
-	snapshot, err := marshalEventReviewTitleSlugConflictResolutionSnapshot(snapshotCluster, appliedSeparations, &applied, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:             seedstore.EventReviewResolutionStatusResolved,
+		AppliedSeparations:       appliedSeparations,
+		AppliedTitleSlugConflict: &applied,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &resolvedCanonicalEventID,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), resolvedCanonicalEventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -860,14 +792,7 @@ func resolveImportReviewClusterTx(ctx context.Context, tx interface {
 		return fmt.Errorf("import review event review cluster %d is not eligible: no active evidence rows are present", cluster.ID)
 	}
 
-	summary := seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}
+	summary := eventReviewClusterSummaryOf(cluster)
 	if len(evidence) == 1 {
 		readiness := loadEventReviewImportReadinessTx(summary, evidence, nil, nil, nil, nil)
 		if readiness == nil || !readiness.NewListingScope || len(readiness.Candidates) != 1 {
@@ -959,26 +884,40 @@ type importReviewCandidateMaterial struct {
 	Now             time.Time
 }
 
+type importReviewVenuePolicy int
+
+const (
+	requireExistingVenue importReviewVenuePolicy = iota
+	createMissingVenue
+)
+
 func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
+}, s *Store, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
+	return buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, clusterID, evidence, selectedSourceKeys, entrypoint, mode, now, requireExistingVenue)
+}
+
+func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, s *Store, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time, policy importReviewVenuePolicy) (importReviewCandidateMaterial, error) {
 	parsed, err := parseImportReviewCandidatePayload(evidence.Payload)
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", clusterID, err))
 	}
 	if strings.TrimSpace(parsed.Title) == "" {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a candidate title", cluster.ID))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a candidate title", clusterID))
 	}
 	start, err := parseRFC3339UTC(strings.TrimSpace(parsed.StartAt))
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a valid start time: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a valid start time: %w", clusterID, err))
 	}
 	var end time.Time
 	if endText := strings.TrimSpace(parsed.EndAt); endText != "" {
 		end, err = parseRFC3339UTC(endText)
 		if err != nil {
-			return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d has invalid end time: %w", cluster.ID, err))
+			return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d has invalid end time: %w", clusterID, err))
 		}
 	}
 
@@ -988,6 +927,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		Name:                              strings.TrimSpace(parsed.Title),
 		VenueSlug:                         strings.TrimSpace(parsed.VenueSlug),
 		VenueText:                         strings.TrimSpace(parsed.VenueText),
+		VenueLocationRaw:                  strings.TrimSpace(parsed.VenueLocationRaw),
 		RoomText:                          strings.TrimSpace(parsed.RoomText),
 		Rooms:                             parsedRoomsFromImportReviewPayload(parsed.Rooms),
 		StartAt:                           formatRFC3339UTC(start),
@@ -1004,24 +944,18 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		ImageHeight:                       parsed.ImageHeight,
 		ImageFocusX:                       parsed.ImageFocusX,
 		ImageFocusY:                       parsed.ImageFocusY,
-		SourceName:                        firstNonEmptyImportReviewText(parsed.SourceName, evidence.SourceName),
-		SourceURL:                         firstNonEmptyImportReviewText(parsed.SourceURL, evidence.SourceURL),
+		SourceName:                        firstNonEmptyReviewString(parsed.SourceName, evidence.SourceName),
+		SourceURL:                         firstNonEmptyReviewString(parsed.SourceURL, evidence.SourceURL),
 		SourceURLSourceIdentityDisabled:   parsed.SourceURLSourceIdentityDisabled,
 		CalendarURL:                       strings.TrimSpace(parsed.CalendarURL),
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
 		Provenance:                        strings.TrimSpace(parsed.Provenance),
 	}
-	if candidateInput.SourceName == "" {
-		candidateInput.SourceName = strings.TrimSpace(evidence.SourceName)
-	}
-	if candidateInput.SourceURL == "" {
-		candidateInput.SourceURL = strings.TrimSpace(evidence.SourceURL)
-	}
 	if candidateInput.VenueSlug == "" && candidateInput.VenueText == "" {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", cluster.ID))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", clusterID))
 	}
 
-	venue, err := resolveImportReviewVenueTx(ctx, tx, candidateInput)
+	venue, err := resolveImportReviewVenueTx(ctx, tx, candidateInput, policy)
 	if err != nil {
 		return importReviewCandidateMaterial{}, err
 	}
@@ -1031,7 +965,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		return importReviewCandidateMaterial{}, err
 	}
 	if !ok {
-		return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d venue %q could not be loaded", cluster.ID, candidateInput.VenueSlug)
+		return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d venue %q could not be loaded", clusterID, candidateInput.VenueSlug)
 	}
 
 	event := domain.Event{
@@ -1062,18 +996,18 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 	}
 	event.Slug, err = buildLiveEventSlug(event.Name, event.VenueSlug, event.Start)
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d cannot build event slug: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d cannot build event slug: %w", clusterID, err))
 	}
 	event = s.decorateEventForPublish(event)
 	if err := event.ValidateCanonical(); err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d is not a valid event: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d is not a valid event: %w", clusterID, err))
 	}
 
 	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, candidateInput.SourceName, candidateInput.SourceURL, "", "", "", candidateInput, entrypoint)
 	if selectedSourceKeys != nil {
 		selectedIdentities := ingest.SourceIdentitiesFromKeys(selectedSourceKeys)
 		if len(selectedIdentities.Keys()) == 0 {
-			return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d selected candidate has no selected source identity keys", cluster.ID)
+			return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d selected candidate has no selected source identity keys", clusterID)
 		}
 		sourceCtx = reviewSourceIdentityContext{
 			SourceName:            candidateInput.SourceName,
@@ -1085,40 +1019,10 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		}
 	}
 
-	candidate := review.Candidate{
-		ExternalID:                        candidateInput.ExternalID,
-		ExternalIDSourceIdentityDisabled:  candidateInput.ExternalIDSourceIdentityDisabled,
-		Name:                              candidateInput.Name,
-		VenueSlug:                         candidateInput.VenueSlug,
-		VenueText:                         candidateInput.VenueText,
-		RoomText:                          candidateInput.RoomText,
-		Rooms:                             append([]domain.VenueRoom(nil), candidateInput.Rooms...),
-		StartAt:                           candidateInput.StartAt,
-		EndAt:                             candidateInput.EndAt,
-		Genre:                             candidateInput.Genre,
-		Status:                            candidateInput.Status,
-		Description:                       candidateInput.Description,
-		StartAtInferred:                   candidateInput.StartAtInferred,
-		StartAtBasis:                      candidateInput.StartAtBasis,
-		ImageURL:                          candidateInput.ImageURL,
-		ImageSourceURL:                    candidateInput.ImageSourceURL,
-		ImageAlt:                          candidateInput.ImageAlt,
-		ImageWidth:                        candidateInput.ImageWidth,
-		ImageHeight:                       candidateInput.ImageHeight,
-		ImageFocusX:                       candidateInput.ImageFocusX,
-		ImageFocusY:                       candidateInput.ImageFocusY,
-		SourceName:                        candidateInput.SourceName,
-		SourceURL:                         candidateInput.SourceURL,
-		SourceURLSourceIdentityDisabled:   candidateInput.SourceURLSourceIdentityDisabled,
-		CalendarURL:                       candidateInput.CalendarURL,
-		CalendarURLSourceIdentityDisabled: candidateInput.CalendarURLSourceIdentityDisabled,
-		Provenance:                        candidateInput.Provenance,
-	}
-
 	return importReviewCandidateMaterial{
 		Parsed:          parsed,
 		CandidateInput:  candidateInput,
-		Candidate:       candidate,
+		Candidate:       reviewCandidateFromInput(candidateInput),
 		Event:           event,
 		Venue:           venue,
 		VenueID:         venueID,
@@ -1137,7 +1041,7 @@ func buildImportReviewSecondaryCandidatesTx(ctx context.Context, tx interface {
 		if row.EvidenceID == excludeEvidenceID {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_secondary_source_matching", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, row, nil, "import_review_secondary_source_matching", reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -1149,6 +1053,27 @@ func buildImportReviewSecondaryCandidatesTx(ctx context.Context, tx interface {
 	return candidates, nil
 }
 
+func linkEventReviewEvidenceTx(ctx context.Context, tx execer, clusterID, evidenceID, eventID int64, now time.Time) error {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE event_review_evidence
+		SET event_id = ?,
+			updated_at = ?
+		WHERE id = ?
+			AND event_id IS NULL
+	`, eventID, formatRFC3339UTC(now), evidenceID)
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected != 1 {
+		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", clusterID)
+	}
+	return nil
+}
+
 func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	execer
 	queryer
@@ -1158,7 +1083,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if selectedSourceKeys != nil {
 		entrypoint = "import_review_accept_selected_candidate"
 	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster.ID, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now, createMissingVenue)
 	if err != nil {
 		return err
 	}
@@ -1193,7 +1118,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	} else if ok {
 		return fmt.Errorf("import review event review cluster %d source identities already belong to live event %d", cluster.ID, record.ID)
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
 		return err
 	} else if len(near) > 0 {
 		return fmt.Errorf("import review event review cluster %d matches an existing live event too closely", cluster.ID)
@@ -1203,27 +1128,13 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, sourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, sourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, eventID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, eventID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 	activeEvidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
 	if err != nil {
@@ -1236,7 +1147,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, eventID, primarySourceIdentity(event), reviewCandidatesMatchingEvent(secondaryCandidates, event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, eventID, event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, now); err != nil {
 		return err
 	}
 
@@ -1252,31 +1163,18 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 		SourceURL:  candidateInput.SourceURL,
 		EvidenceID: evidence.EvidenceID,
 	}
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, &applied, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:         seedstore.EventReviewResolutionStatusResolved,
+		AppliedImportListing: &applied,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), eventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
-	}
-	return nil
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &eventID,
+	}, now)
 }
 
 func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input seedstore.EventReviewAcceptSupportingSourceInput) error {
@@ -1339,11 +1237,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err != nil {
 		return err
 	}
-	var selectedSourceKeysArg []string
-	if len(selectedSourceKeys) > 0 {
-		selectedSourceKeysArg = selectedSourceKeys
-	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, selectedSourceKeys, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1394,7 +1288,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err := updateSupportingMatchedEventTx(ctx, tx, targetRecord, material.Event); err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
@@ -1412,22 +1306,8 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	}
 
 	if evidence.EventID == nil {
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_evidence
-			SET event_id = ?,
-				updated_at = ?
-			WHERE id = ?
-				AND event_id IS NULL
-		`, targetRecord.ID, formatRFC3339UTC(now), evidence.EvidenceID)
-		if err != nil {
+		if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, targetRecord.ID, now); err != nil {
 			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 		}
 	}
 
@@ -1445,7 +1325,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, targetRecord.ID, primarySourceIdentity(updatedRecord.Event), reviewCandidatesMatchingEvent(secondaryCandidates, updatedRecord.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, targetRecord.ID, updatedRecord.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, targetRecord.ID, updatedRecord.Event.Description, now); err != nil {
 		return err
 	}
 
@@ -1463,29 +1343,19 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	snapshotCluster := cluster
 	canonicalEventID := targetRecord.ID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, &applied, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:            seedstore.EventReviewResolutionStatusResolved,
+		AppliedSupportingSource: &applied,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &targetRecord.ID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), targetRecord.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -1507,17 +1377,6 @@ func normalizedImportReviewSourceIdentityKeys(values []string) []string {
 	return keys
 }
 
-func loadImportReviewCandidateIdentityStatusTx(ctx context.Context, q queryer, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary) (seedstore.EventReviewImportCandidateIdentityStatus, error) {
-	statuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, q, clusterID, []seedstore.EventReviewClusterEvidenceSummary{evidence})
-	if err != nil {
-		return seedstore.EventReviewImportCandidateIdentityStatus{}, err
-	}
-	if len(statuses) == 0 {
-		return seedstore.EventReviewImportCandidateIdentityStatus{}, nil
-	}
-	return statuses[0], nil
-}
-
 func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer, clusterID int64, evidence []seedstore.EventReviewClusterEvidenceSummary) ([]seedstore.EventReviewImportCandidateIdentityStatus, error) {
 	evidenceIdentityKeys, err := loadEventReviewEvidenceIdentityKeySummariesTx(ctx, q, clusterID)
 	if err != nil {
@@ -1535,24 +1394,6 @@ func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer,
 	if err != nil {
 		return nil, err
 	}
-	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
-	for _, match := range exactIdentityMatches {
-		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
-			exactMatchByKey[key] = match
-		}
-	}
-	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
-	for _, link := range sourceIdentityLinks {
-		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
-			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
-		}
-	}
-	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
-	for _, choice := range sourceIdentityChoices {
-		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
-			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
-		}
-	}
 	statuses := make([]seedstore.EventReviewImportCandidateIdentityStatus, 0, len(evidence))
 	statusIndexByEvidenceID := make(map[int64]int, len(evidence))
 	for _, row := range evidence {
@@ -1564,7 +1405,7 @@ func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer,
 			SourceName:          row.SourceName,
 		})
 	}
-	return buildEventReviewCandidateIdentityStatuses(statuses, statusIndexByEvidenceID, evidenceIdentityKeys, exactMatchByKey, sourceLinkByKey, sourceChoiceByKey), nil
+	return buildEventReviewCandidateIdentityStatuses(statuses, statusIndexByEvidenceID, evidenceIdentityKeys, exactIdentityMatches, sourceIdentityLinks, sourceIdentityChoices), nil
 }
 
 func importReviewCandidateIdentityStatusForEvidence(statuses []seedstore.EventReviewImportCandidateIdentityStatus, evidenceID int64) (seedstore.EventReviewImportCandidateIdentityStatus, bool) {
@@ -1664,7 +1505,6 @@ func importReviewAuthoritativeEffectiveSourceKeys(evidenceID int64, status seeds
 }
 
 func validateImportReviewAuthoritativeSourceKeys(clusterID, evidenceID int64, effectiveKeys, submittedKeys []string) ([]string, error) {
-	effectiveKeys = normalizedImportReviewSourceIdentityKeys(effectiveKeys)
 	submittedKeys = normalizedImportReviewSourceIdentityKeys(submittedKeys)
 	if len(submittedKeys) > 0 && !importReviewSourceKeySetsEqual(submittedKeys, effectiveKeys) {
 		return nil, fmt.Errorf("import review event review cluster %d authoritative source identity keys do not match evidence %d", clusterID, evidenceID)
@@ -1673,8 +1513,6 @@ func validateImportReviewAuthoritativeSourceKeys(clusterID, evidenceID int64, ef
 }
 
 func importReviewSourceKeySetsEqual(a, b []string) bool {
-	a = normalizedImportReviewSourceIdentityKeys(a)
-	b = normalizedImportReviewSourceIdentityKeys(b)
 	if len(a) != len(b) {
 		return false
 	}
@@ -1801,14 +1639,14 @@ func validateImportReviewSupportingTargetTx(ctx context.Context, tx interface {
 	if err != nil {
 		return nil, err
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
 		return nil, err
 	} else if len(near) > 0 {
 		if len(near) > 1 {
 			return nil, fmt.Errorf("import review event review cluster %d near-title target is ambiguous", cluster.ID)
 		}
-		if near[0].record.ID != targetEventID {
-			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].record.ID, targetEventID)
+		if near[0].ID != targetEventID {
+			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].ID, targetEventID)
 		}
 		bases[seedstore.EventReviewImportTargetBasisNearTitle] = true
 	}
@@ -1900,11 +1738,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	}
 
 	now := time.Now().UTC()
-	var selectedSourceKeysArg []string
-	if choicesPresent && len(selectedSourceKeys) > 0 {
-		selectedSourceKeysArg = selectedSourceKeys
-	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, stagedSourceKeys, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1922,11 +1756,11 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if len(hardBases) > 0 {
 		return fmt.Errorf("import review event review cluster %d has hard target signals; use supporting-source attachment instead", cluster.ID)
 	}
-	nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
+	nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
 	if err != nil {
 		return err
 	}
-	if len(nearMatches) != 1 || nearMatches[0].record.ID != input.NearTitleEventID {
+	if len(nearMatches) != 1 || nearMatches[0].ID != input.NearTitleEventID {
 		return fmt.Errorf("import review event review cluster %d near-title target does not match event %d", cluster.ID, input.NearTitleEventID)
 	}
 
@@ -1944,27 +1778,13 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, eventID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, eventID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 
 	eventEventSeparation, err := insertEventReviewSeparationTx(ctx, tx,
@@ -1983,7 +1803,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, eventID, primarySourceIdentity(material.Event), reviewCandidatesMatchingEvent(secondaryCandidates, material.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, eventID, material.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, material.Event.Description, now); err != nil {
 		return err
 	}
 
@@ -2003,29 +1823,20 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	snapshotCluster := cluster
 	canonicalEventID := eventID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, &appliedListing, nil, nil, appliedSeparations, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:         seedstore.EventReviewResolutionStatusResolved,
+		AppliedImportListing: &appliedListing,
+		AppliedSeparations:   appliedSeparations,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &eventID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), eventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2055,8 +1866,6 @@ func insertEventReviewSeparationTx(ctx context.Context, tx interface {
 	if err != nil {
 		return eventReviewResolutionAppliedSeparationSnapshot{}, err
 	}
-	endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID := eventReviewSeparationEndpointValues(endpointA)
-	endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID := eventReviewSeparationEndpointValues(endpointB)
 	_, err = tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO event_review_separations (
 			endpoint_a_kind,
@@ -2076,7 +1885,11 @@ func insertEventReviewSeparationTx(ctx context.Context, tx interface {
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-	`, string(endpointA.Kind), endpointA.Key, endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID, string(endpointB.Kind), endpointB.Key, endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID, strings.TrimSpace(reason), formatRFC3339UTC(now), formatRFC3339UTC(now))
+	`,
+		string(endpointA.Kind), endpointA.Key, endpointA.EventID, endpointA.EvidenceID, endpointA.IdentityKeyID, endpointA.CanonicalEventID,
+		string(endpointB.Kind), endpointB.Key, endpointB.EventID, endpointB.EvidenceID, endpointB.IdentityKeyID, endpointB.CanonicalEventID,
+		strings.TrimSpace(reason), formatRFC3339UTC(now), formatRFC3339UTC(now),
+	)
 	if err != nil {
 		return eventReviewResolutionAppliedSeparationSnapshot{}, err
 	}
@@ -2112,22 +1925,6 @@ func normalizeEventReviewSeparationEndpointPair(a, b seedstore.EventReviewSepara
 		return b, a, nil
 	}
 	return a, b, nil
-}
-
-func eventReviewSeparationEndpointValues(endpoint seedstore.EventReviewSeparationEndpoint) (eventID, evidenceID, identityKeyID, canonicalEventID any) {
-	if endpoint.EventID != nil {
-		eventID = *endpoint.EventID
-	}
-	if endpoint.EvidenceID != nil {
-		evidenceID = *endpoint.EvidenceID
-	}
-	if endpoint.IdentityKeyID != nil {
-		identityKeyID = *endpoint.IdentityKeyID
-	}
-	if endpoint.CanonicalEventID != nil {
-		canonicalEventID = *endpoint.CanonicalEventID
-	}
-	return eventID, evidenceID, identityKeyID, canonicalEventID
 }
 
 func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input seedstore.EventReviewImportAuthoritativeInput) error {
@@ -2180,7 +1977,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	}
 
 	now := time.Now().UTC()
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, nil, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, nil, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
 	if err != nil {
 		return err
 	}
@@ -2196,12 +1993,9 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		return err
 	}
 	if len(selectedSourceKeys) > 0 {
-		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
 			return err
-		}
-		if material.SourceAuthority != seedstore.SourceAuthorityAuthoritative {
-			return fmt.Errorf("import review event review cluster %d requires an authoritative candidate", cluster.ID)
 		}
 	}
 
@@ -2218,8 +2012,8 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		return err
 	}
 	applySourceCtx := material.SourceCtx
-	applySourceCtx.SourceName = firstNonEmptyImportReviewText(evidence.SourceName, material.SourceCtx.SourceName)
-	applySourceCtx.SourceURL = firstNonEmptyImportReviewText(evidence.SourceURL, material.SourceCtx.SourceURL)
+	applySourceCtx.SourceName = firstNonEmptyReviewString(evidence.SourceName, material.SourceCtx.SourceName)
+	applySourceCtx.SourceURL = firstNonEmptyReviewString(evidence.SourceURL, material.SourceCtx.SourceURL)
 	record, applied, err := applyAuthoritativeEventTx(ctx, tx, material.Event, applySourceCtx, now, scope, s.sourceMetadata)
 	if err != nil {
 		return err
@@ -2239,22 +2033,8 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		result = "inserted"
 	}
 
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, record.ID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, record.ID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 
 	primary := reviewGroupAuthoritativeLink{
@@ -2268,7 +2048,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	if err := replaceEventSecondarySourceInfoTx(ctx, tx, record.ID, primary, reviewCandidatesMatchingEvent(secondaryCandidates, record.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
 		return err
 	}
 
@@ -2291,29 +2071,19 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	snapshotCluster := cluster
 	canonicalEventID := record.ID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, nil, &appliedSnapshot, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:               seedstore.EventReviewResolutionStatusResolved,
+		AppliedAuthoritativeImport: &appliedSnapshot,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &record.ID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), record.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2322,37 +2092,6 @@ func countEventsTx(ctx context.Context, q queryer) (int, error) {
 	var count int
 	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM events`).Scan(&count)
 	return count, err
-}
-
-type eventReviewImportReviewListingPayload struct {
-	SourceAuthority                   string                                      `json:"source_authority"`
-	SourceName                        string                                      `json:"source_name,omitempty"`
-	SourceURL                         string                                      `json:"source_url,omitempty"`
-	CalendarURL                       string                                      `json:"calendar_url,omitempty"`
-	Provenance                        string                                      `json:"provenance,omitempty"`
-	ExternalID                        string                                      `json:"candidate_external_id,omitempty"`
-	ExternalIDSourceIdentityDisabled  bool                                        `json:"candidate_external_id_source_identity_disabled,omitempty"`
-	Title                             string                                      `json:"candidate_title,omitempty"`
-	VenueSlug                         string                                      `json:"candidate_venue_slug,omitempty"`
-	VenueText                         string                                      `json:"candidate_venue_text,omitempty"`
-	RoomText                          string                                      `json:"candidate_room_text,omitempty"`
-	Rooms                             []eventReviewImportReviewListingRoomPayload `json:"candidate_rooms,omitempty"`
-	StartAt                           string                                      `json:"candidate_start_at,omitempty"`
-	EndAt                             string                                      `json:"candidate_end_at,omitempty"`
-	Genre                             string                                      `json:"candidate_genre,omitempty"`
-	Status                            string                                      `json:"candidate_status,omitempty"`
-	Description                       string                                      `json:"candidate_description,omitempty"`
-	StartAtInferred                   bool                                        `json:"candidate_start_at_inferred,omitempty"`
-	StartAtBasis                      string                                      `json:"candidate_start_at_basis,omitempty"`
-	ImageURL                          string                                      `json:"candidate_image_url,omitempty"`
-	ImageSourceURL                    string                                      `json:"candidate_image_source_url,omitempty"`
-	ImageAlt                          string                                      `json:"candidate_image_alt,omitempty"`
-	ImageWidth                        int                                         `json:"candidate_image_width,omitempty"`
-	ImageHeight                       int                                         `json:"candidate_image_height,omitempty"`
-	ImageFocusX                       int                                         `json:"candidate_image_focus_x,omitempty"`
-	ImageFocusY                       int                                         `json:"candidate_image_focus_y,omitempty"`
-	SourceURLSourceIdentityDisabled   bool                                        `json:"candidate_source_url_source_identity_disabled,omitempty"`
-	CalendarURLSourceIdentityDisabled bool                                        `json:"candidate_calendar_url_source_identity_disabled,omitempty"`
 }
 
 type eventReviewImportReviewListingRoomPayload struct {
@@ -2369,7 +2108,10 @@ func parseImportReviewCandidatePayload(payload string) (eventReviewImportCandida
 	return parsed, nil
 }
 
-func resolveImportReviewVenueTx(ctx context.Context, q queryer, candidate review.CandidateInput) (domain.Venue, error) {
+func resolveImportReviewVenueTx(ctx context.Context, q interface {
+	execer
+	queryer
+}, candidate review.CandidateInput, policy importReviewVenuePolicy) (domain.Venue, error) {
 	if venueSlug := strings.TrimSpace(candidate.VenueSlug); venueSlug != "" {
 		venue, ok, err := loadVenueBySlug(ctx, q, venueSlug)
 		if err != nil {
@@ -2384,22 +2126,14 @@ func resolveImportReviewVenueTx(ctx context.Context, q queryer, candidate review
 	if err != nil {
 		return domain.Venue{}, err
 	}
-	match := matcher.matchCandidate(review.Candidate{
-		ExternalID:  strings.TrimSpace(candidate.ExternalID),
-		Name:        strings.TrimSpace(candidate.Name),
-		VenueSlug:   strings.TrimSpace(candidate.VenueSlug),
-		VenueText:   strings.TrimSpace(candidate.VenueText),
-		RoomText:    strings.TrimSpace(candidate.RoomText),
-		Rooms:       append([]domain.VenueRoom(nil), candidate.Rooms...),
-		StartAt:     strings.TrimSpace(candidate.StartAt),
-		EndAt:       strings.TrimSpace(candidate.EndAt),
-		Genre:       strings.TrimSpace(candidate.Genre),
-		Status:      strings.TrimSpace(candidate.Status),
-		Description: strings.TrimSpace(candidate.Description),
-		SourceName:  strings.TrimSpace(candidate.SourceName),
-		SourceURL:   strings.TrimSpace(candidate.SourceURL),
-		CalendarURL: strings.TrimSpace(candidate.CalendarURL),
-	})
+	venueCandidate := reviewCandidateFromInput(candidate)
+	match := matcher.matchCandidate(venueCandidate)
+	if match.status == venueMatchNoMatch && policy == createMissingVenue {
+		match, err = ensureProvisionalVenueForCandidateTx(ctx, q, &matcher, venueCandidate)
+		if err != nil {
+			return domain.Venue{}, err
+		}
+	}
 	switch match.status {
 	case venueMatchResolved:
 		venue, ok, err := loadVenueBySlug(ctx, q, match.slug)
@@ -2441,15 +2175,6 @@ func parsedRoomsFromImportReviewPayload(rooms []eventReviewImportReviewListingRo
 	return out
 }
 
-func firstNonEmptyImportReviewText(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 func nullableImportReviewEndAt(end time.Time) string {
 	if end.IsZero() {
 		return ""
@@ -2465,7 +2190,7 @@ func buildImportReviewExactIdentityKey(event domain.Event) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("import review event %q cannot produce exact identity material", event.Slug)
 	}
-	return buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
+	return eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), nil
 }
 
 func (s *Store) DiscardEventReviewCluster(ctx context.Context, input seedstore.EventReviewDiscardInput) error {
@@ -2486,29 +2211,19 @@ func (s *Store) DiscardEventReviewCluster(ctx context.Context, input seedstore.E
 	}
 
 	now := time.Now().UTC()
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusDiscarded, reason, nil, nil, nil, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:  seedstore.EventReviewResolutionStatusDiscarded,
+		DiscardReason: reason,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusDiscarded, snapshot, reason, now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:        seedstore.EventReviewResolutionStatusDiscarded,
+		snapshot:      snapshot,
+		discardReason: reason,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusDiscarded), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2532,15 +2247,12 @@ func (s *Store) SupersedeEventReviewCluster(ctx context.Context, input seedstore
 		_ = tx.Rollback()
 	}()
 
-	supersedingCluster, ok, err := loadEventReviewClusterTx(ctx, tx, input.SupersededByClusterID)
+	_, ok, err := loadEventReviewClusterTx(ctx, tx, input.SupersededByClusterID)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return fmt.Errorf("event review cluster %d not found", input.SupersededByClusterID)
-	}
-	if supersedingCluster.ID == cluster.ID {
-		return fmt.Errorf("event review cluster %d cannot supersede itself", cluster.ID)
 	}
 
 	now := time.Now().UTC()
@@ -2602,82 +2314,67 @@ func loadEventReviewClusterTx(ctx context.Context, q queryer, clusterID int64) (
 		WHERE id = ?
 	`, clusterID)
 
-	var (
-		cluster      seedstore.EventReviewCluster
-		status       string
-		stagingKey   sql.NullString
-		stagingVer   sql.NullInt64
-		supersededBy sql.NullInt64
-		previous     sql.NullInt64
-		canonical    sql.NullInt64
-		createdAt    string
-		updatedAt    string
-	)
-	switch err := row.Scan(
-		&cluster.ID,
-		&status,
-		&cluster.Version,
-		&stagingKey,
-		&stagingVer,
-		&supersededBy,
-		&previous,
-		&canonical,
-		&cluster.ConflictType,
-		&cluster.ConflictReason,
-		&createdAt,
-		&updatedAt,
-	); {
-	case errors.Is(err, sql.ErrNoRows):
-		return seedstore.EventReviewCluster{}, false, nil
-	case err != nil:
-		return seedstore.EventReviewCluster{}, false, err
-	}
-
-	cluster.Status = seedstore.EventReviewClusterStatus(status)
-	if stagingKey.Valid {
-		cluster.StagingKey = &stagingKey.String
-	}
-	if stagingVer.Valid {
-		cluster.StagingKeyVersion = int(stagingVer.Int64)
-	}
-	if supersededBy.Valid {
-		cluster.SupersededByClusterID = &supersededBy.Int64
-	}
-	if previous.Valid {
-		cluster.PreviousClusterID = &previous.Int64
-	}
-	if canonical.Valid {
-		cluster.CanonicalEventID = &canonical.Int64
-	}
-
-	created, err := parseRFC3339UTC(createdAt)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	updated, err := parseRFC3339UTC(updatedAt)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	cluster.CreatedAt = created
-	cluster.UpdatedAt = updated
-	return cluster, true, nil
+	return scanEventReviewClusterRow(row)
 }
 
 func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, supersededByClusterID int64, now time.Time) error {
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusSuperseded, "", &supersededByClusterID, nil, nil, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:          seedstore.EventReviewResolutionStatusSuperseded,
+		SupersededByClusterID: supersededByClusterID,
+	})
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusSuperseded, snapshot, "", now); err != nil {
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:                   seedstore.EventReviewResolutionStatusSuperseded,
+		snapshot:                 snapshot,
+		setSupersededByClusterID: &supersededByClusterID,
+	}, now)
+}
+
+func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, now time.Time, snapshot eventReviewResolutionSnapshot) (string, error) {
+	snapshot.ClusterID = cluster.ID
+	snapshot.ExpectedVersion = cluster.Version
+	snapshot.CurrentVersion = cluster.Version
+	snapshot.CurrentStatus = cluster.Status
+	snapshot.CanonicalEventID = cluster.CanonicalEventID
+	snapshot.DiscardReason = strings.TrimSpace(snapshot.DiscardReason)
+	snapshot.RecordedAt = formatRFC3339UTC(now)
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func sameInt64Set(a, b []int64) bool {
+	return slices.Equal(uniqueInt64s(a), uniqueInt64s(b))
+}
+
+type eventReviewClose struct {
+	status        seedstore.EventReviewResolutionStatus
+	snapshot      string
+	discardReason string
+	// Nil keeps the value stored on the cluster.
+	setCanonicalEventID      *int64
+	setSupersededByClusterID *int64
+}
+
+func closeEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, outcome eventReviewClose, now time.Time) error {
+	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, outcome.status, outcome.snapshot, outcome.discardReason, now); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
-		SET status = ?, superseded_by_cluster_id = ?, version = version + 1, updated_at = ?
+		SET status = ?,
+			canonical_event_id = COALESCE(?, canonical_event_id),
+			superseded_by_cluster_id = COALESCE(?, superseded_by_cluster_id),
+			version = version + 1, updated_at = ?
 		WHERE id = ?
 			AND version = ?
 			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusSuperseded), supersededByClusterID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
+	`, string(outcome.status), outcome.setCanonicalEventID, outcome.setSupersededByClusterID,
+		formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
 	if err != nil {
 		return err
 	}
@@ -2689,87 +2386,6 @@ func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seeds
 		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return nil
-}
-
-func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, targetStatus seedstore.EventReviewResolutionStatus, discardReason string, supersededByClusterID *int64, repairRunID *int64, appliedAutoResolution *eventReviewResolutionAppliedAutoResolutionSnapshot, appliedImportListing *eventReviewResolutionAppliedImportListingSnapshot, appliedSupportingSource *eventReviewResolutionAppliedSupportingSourceSnapshot, appliedAuthoritativeImport *eventReviewResolutionAppliedAuthoritativeImportSnapshot, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedTitleRepair *eventReviewResolutionAppliedTitleRepairSnapshot, appliedLiveActions []eventReviewResolutionAppliedLiveActionSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                  cluster.ID,
-		ExpectedVersion:            cluster.Version,
-		CurrentVersion:             cluster.Version,
-		CurrentStatus:              cluster.Status,
-		TargetStatus:               targetStatus,
-		DiscardReason:              strings.TrimSpace(discardReason),
-		CanonicalEventID:           cluster.CanonicalEventID,
-		RepairRunID:                repairRunID,
-		AppliedAutoResolution:      appliedAutoResolution,
-		AppliedImportListing:       appliedImportListing,
-		AppliedSupportingSource:    appliedSupportingSource,
-		AppliedAuthoritativeImport: appliedAuthoritativeImport,
-		AppliedSeparations:         appliedSeparations,
-		AppliedTitleRepair:         appliedTitleRepair,
-		AppliedLiveActions:         appliedLiveActions,
-		RecordedAt:                 formatRFC3339UTC(now),
-	}
-	if supersededByClusterID != nil {
-		snapshot.SupersededByClusterID = *supersededByClusterID
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-func marshalEventReviewTitleSlugConflictResolutionSnapshot(cluster seedstore.EventReviewCluster, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedTitleSlugConflict *eventReviewResolutionAppliedTitleSlugConflictSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                cluster.ID,
-		ExpectedVersion:          cluster.Version,
-		CurrentVersion:           cluster.Version,
-		CurrentStatus:            cluster.Status,
-		TargetStatus:             seedstore.EventReviewResolutionStatusResolved,
-		CanonicalEventID:         cluster.CanonicalEventID,
-		AppliedSeparations:       appliedSeparations,
-		AppliedTitleSlugConflict: appliedTitleSlugConflict,
-		RecordedAt:               formatRFC3339UTC(now),
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-func marshalEventReviewHistoricalDuplicateKeepSeparateResolutionSnapshot(cluster seedstore.EventReviewCluster, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                     cluster.ID,
-		ExpectedVersion:               cluster.Version,
-		CurrentVersion:                cluster.Version,
-		CurrentStatus:                 cluster.Status,
-		TargetStatus:                  seedstore.EventReviewResolutionStatusResolved,
-		CanonicalEventID:              cluster.CanonicalEventID,
-		AppliedSeparations:            appliedSeparations,
-		AppliedHistoricalKeepSeparate: appliedHistoricalKeepSeparate,
-		RecordedAt:                    formatRFC3339UTC(now),
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-func sameInt64Set(a, b []int64) bool {
-	left := uniqueInt64s(a)
-	right := uniqueInt64s(b)
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func insertEventReviewResolutionTx(ctx context.Context, tx execer, clusterID int64, status seedstore.EventReviewResolutionStatus, snapshot, discardReason string, now time.Time) (int64, error) {

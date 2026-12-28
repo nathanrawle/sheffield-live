@@ -102,15 +102,6 @@ func TestLeadmillVenueTextUsesFirstLocationSegment(t *testing.T) {
 	}
 }
 
-func TestLeadmillVenueTextFromEvidenceTruncatesEscapedCommaLocationHead(t *testing.T) {
-	location := "Memorial Hall, Barkers Pool, Sheffield, S1 2JA"
-	raw := "Memorial Hall\\, Barkers Pool, Sheffield, S1 2JA"
-
-	if got, want := leadmillVenueTextFromEvidence(location, raw), "Memorial Hall"; got != want {
-		t.Fatalf("leadmillVenueTextFromEvidence(%q, %q) = %q, want %q", location, raw, got, want)
-	}
-}
-
 func TestParseLeadmillICSPreservesRawLocationEvidence(t *testing.T) {
 	result := ParseLeadmillICS([]byte("BEGIN:VCALENDAR\n" +
 		"BEGIN:VEVENT\n" +

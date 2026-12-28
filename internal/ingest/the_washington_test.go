@@ -15,32 +15,6 @@ func expectedTheWashingtonOccurrenceUID(id string) string {
 	return "google-calendar:" + theWashingtonOfficialCalendarID + ":" + id
 }
 
-func TestTheWashingtonDiscoveryFixturesPointToTheCalendarPage(t *testing.T) {
-	home := string(readFixture(t, "the_washington_home.html"))
-	if !strings.Contains(home, `href="/events"`) {
-		t.Fatalf("home fixture does not link to /events")
-	}
-
-	events := string(readFixture(t, "the_washington_events.html"))
-	if !strings.Contains(events, `src="/cal.html"`) {
-		t.Fatalf("events fixture does not embed /cal.html")
-	}
-
-	// The official events page embeds /cal.html, and that page exposes the
-	// public Google Calendar config used to derive the delegated API URL.
-	links, err := the_washington_api_links("https://thewashington.pub/cal.html", readFixture(t, "the_washington_cal.html"), 10, time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("extract links: %v", err)
-	}
-
-	if got, wantLen := len(links), 1; got != wantLen {
-		t.Fatalf("links = %d, want %d", got, wantLen)
-	}
-	if got := links[0]; got != theWashingtonExpectedAPIURLLimit10 {
-		t.Fatalf("api url = %q, want %q", got, theWashingtonExpectedAPIURLLimit10)
-	}
-}
-
 func TestParseTheWashingtonAPIDetailPageParsesMusicEventAndSkipsUnsupportedItems(t *testing.T) {
 	result := ParseTheWashingtonAPIDetailPage(theWashingtonExpectedAPIURLLimit10, readFixture(t, "the_washington_api.json"))
 
@@ -158,6 +132,10 @@ func TestParseTheWashingtonAPIDetailPageUsesOccurrenceIdentityForRecurringEvents
 	if got, want := len(clusters), 2; got != want {
 		t.Fatalf("clusters = %d, want %d", got, want)
 	}
+	wantURLs := []string{
+		"https://www.google.com/calendar/event?eid=fiesta-20260602",
+		"https://www.google.com/calendar/event?eid=fiesta-20260609",
+	}
 	for i, cluster := range clusters {
 		if got, want := len(cluster.Candidates), 1; got != want {
 			t.Fatalf("cluster %d candidates = %d, want %d", i, got, want)
@@ -170,6 +148,9 @@ func TestParseTheWashingtonAPIDetailPageUsesOccurrenceIdentityForRecurringEvents
 		}
 		if got, want := cluster.AuthoritativeSourceName, "The Washington manual ingest"; got != want {
 			t.Fatalf("cluster %d authoritative source name = %q, want %q", i, got, want)
+		}
+		if got, want := cluster.AuthoritativeSourceURL, wantURLs[i]; got != want {
+			t.Fatalf("cluster %d authoritative source URL = %q, want %q", i, got, want)
 		}
 		if got, want := cluster.AuthoritativeSourceEventKey, "uid:"+wantUIDs[i]; got != want {
 			t.Fatalf("cluster %d authoritative event key = %q, want %q", i, got, want)
@@ -391,55 +372,6 @@ func TestRunManualTheWashingtonDiscoversAndParsesCalendarAPI(t *testing.T) {
 	}
 	if got, want := report.Calendars[0].Candidates[0].URL, "https://www.google.com/calendar/event?eid=Xzhrc2o2aDlrNnNxM2diYTY2NHBqZWI5azg1MTQyYmExOGNxMzJiOW42NHBrMmg5bzhoMGs0Z3E0OGtfMjAyNjA1MjZUMjAwMDAwWiBjX3UyYnM2aXR0bWw2cm01azBsNXFqdDNwbjFvQGc"; got != want {
 		t.Fatalf("candidate url = %q, want %q", got, want)
-	}
-}
-
-func TestReviewStageTheWashingtonIsAuthoritativeOwnedVenue(t *testing.T) {
-	catalog, err := LoadRepoCatalog()
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
-
-	report := Report{
-		Source:      TheWashingtonSource,
-		SourceURL:   "https://thewashington.pub/cal.html",
-		ImportRunID: 42,
-		Status:      importStatusSucceeded,
-		Calendars: []CalendarReport{
-			{
-				URL: theWashingtonExpectedAPIURLLimit10,
-				Candidates: []EventCandidate{
-					{
-						UID:      expectedTheWashingtonOccurrenceUID(theWashingtonExpectedAPIEventID),
-						Summary:  "[DJ] FIESTA!",
-						Location: theWashingtonVenueName,
-						URL:      "https://www.google.com/calendar/event?eid=Xzhrc2o2aDlrNnNxM2diYTY2NHBqZWI5azg1MTQyYmExOGNxMzJiOW42NHBrMmg5bzhoMGs0Z3E0OGtfMjAyNjA1MjZUMjAwMDAwWiBjX3UyYnM2aXR0bWw2cm01azBsNXFqdDNwbjFvQGc",
-						StartAt:  "2026-05-26T20:00:00Z",
-						EndAt:    "2026-05-27T02:00:00Z",
-						Status:   "CONFIRMED",
-					},
-				},
-			},
-		},
-	}
-
-	clusters := ReviewClustersFromReportWithCatalog(catalog, report)
-	if got, want := len(clusters), 1; got != want {
-		t.Fatalf("clusters = %d, want %d", got, want)
-	}
-
-	cluster := clusters[0]
-	if got, want := cluster.Candidates[0].VenueSlug, TheWashingtonSource; got != want {
-		t.Fatalf("venue slug = %q, want %q", got, want)
-	}
-	if got, want := cluster.AuthoritativeSourceName, "The Washington manual ingest"; got != want {
-		t.Fatalf("authoritative source name = %q, want %q", got, want)
-	}
-	if got, want := cluster.AuthoritativeSourceURL, "https://www.google.com/calendar/event?eid=Xzhrc2o2aDlrNnNxM2diYTY2NHBqZWI5azg1MTQyYmExOGNxMzJiOW42NHBrMmg5bzhoMGs0Z3E0OGtfMjAyNjA1MjZUMjAwMDAwWiBjX3UyYnM2aXR0bWw2cm01azBsNXFqdDNwbjFvQGc"; got != want {
-		t.Fatalf("authoritative source url = %q, want %q", got, want)
-	}
-	if got, want := cluster.AuthoritativeSourceEventKey, "uid:"+expectedTheWashingtonOccurrenceUID(theWashingtonExpectedAPIEventID); got != want {
-		t.Fatalf("authoritative source event key = %q, want %q", got, want)
 	}
 }
 

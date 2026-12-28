@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-var corporationAnchorPattern = regexp.MustCompile(`(?is)<a\b[^>]*>`)
 var corporationEventPathPattern = regexp.MustCompile(`^/event/[^?#]+/?$`)
 var corporationTitlePattern = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*class\s*=\s*["'][^"']*\btribe-events-single-event-title\b[^"']*["'][^>]*>(.*?)</h[1-6]>`)
 var corporationPageTitlePattern = regexp.MustCompile(`(?is)<title\b[^>]*>(.*?)</title>`)
@@ -19,31 +18,7 @@ var corporationEndDateTimePattern = regexp.MustCompile(`(?is)<[^>]*class\s*=\s*[
 var corporationTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
 
 func ExtractCorporationDetailLinks(baseURL string, body []byte, limit int) ([]string, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-
-	parsedBase, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return nil, err
-	}
-
-	matches := corporationAnchorPattern.FindAll(body, -1)
-	seen := make(map[string]bool)
-	links := make([]string, 0, min(limit, len(matches)))
-	for _, match := range matches {
-		attrs := parseHTMLAttributes(string(match))
-		resolved, ok := corporationDetailURL(parsedBase, attrs["href"])
-		if !ok || seen[resolved] {
-			continue
-		}
-		seen[resolved] = true
-		links = append(links, resolved)
-		if len(links) >= limit {
-			break
-		}
-	}
-	return links, nil
+	return extractAnchorLinks(baseURL, body, limit, corporationDetailURL)
 }
 
 func ParseCorporationDetailPage(pageURL string, raw []byte) ParseResult {
@@ -205,30 +180,13 @@ func corporationAddressText(value any) string {
 }
 
 func corporationDetailURL(base *url.URL, raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return "", false
-	}
-	resolved := base.ResolveReference(parsed)
-	if normalizeCorporationHost(resolved.Host) != normalizeCorporationHost(base.Host) {
-		return "", false
-	}
-	if !corporationEventPathPattern.MatchString(resolved.EscapedPath()) {
+	resolved, ok := resolveSameHostURL(base, raw)
+	if !ok || !corporationEventPathPattern.MatchString(resolved.EscapedPath()) {
 		return "", false
 	}
 	resolved.RawQuery = ""
 	resolved.Fragment = ""
 	return resolved.String(), true
-}
-
-func normalizeCorporationHost(host string) string {
-	host = strings.ToLower(strings.TrimSpace(host))
-	host = strings.TrimPrefix(host, "www.")
-	return host
 }
 
 func corporationText(match []string) string {
@@ -283,21 +241,8 @@ func parseCorporationDateTime(value string) (time.Time, error) {
 }
 
 func parseCorporationStructuredDateTime(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}, fmt.Errorf("missing datetime")
-	}
-	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
-		return parsed.UTC(), nil
-	}
-	for _, layout := range []string{
-		"2006-01-02T15:04:05",
-		"2006-01-02T15:04",
-	} {
-		parsed, err := time.ParseInLocation(layout, value, time.UTC)
-		if err == nil {
-			return parsed.UTC(), nil
-		}
+	if parsed, err := parseYellowArchDateTime(value); err == nil {
+		return parsed, nil
 	}
 	return parseCorporationDateTime(value)
 }

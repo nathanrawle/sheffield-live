@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -32,24 +33,17 @@ func recordEventObservationsForSourceIdentityContextTx(ctx context.Context, tx i
 	if scope == "" || sourceCtx.PrimaryObservationKey == "" {
 		return nil
 	}
-	return recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, authority, target, incoming)
+	return recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, authority, target, incoming, false)
 }
 
 func ensureEventSourceLinkForSourceIdentityContextTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID, sourceID int64, sourceCtx reviewSourceIdentityContext, authority sourceLinkAuthority, policy sourceLinkConflictPolicy, now time.Time) (sourceLinkWriteResult, error) {
+}, eventID, sourceID int64, sourceCtx reviewSourceIdentityContext, authority sourceLinkAuthority, now time.Time) (sourceLinkWriteResult, error) {
 	if len(sourceCtx.Identities.Keys()) == 0 {
-		return sourceLinkWriteResult{TargetEventID: eventID, Reason: "no stable source identities"}, nil
+		return sourceLinkWriteResult{Reason: "no stable source identities"}, nil
 	}
-	return ensureEventSourceLinkTx(ctx, tx, eventID, sourceID, sourceCtx.Identities, authority, policy, now)
-}
-
-func formatOptionalTime(value time.Time) string {
-	if value.IsZero() {
-		return ""
-	}
-	return formatRFC3339UTC(value)
+	return ensureEventSourceLinkTx(ctx, tx, eventID, sourceID, sourceCtx.Identities, authority, now)
 }
 
 func writeStagedReviewCandidateFingerprintPart(sum interface{ Write([]byte) (int, error) }, value string) {
@@ -152,10 +146,6 @@ func observationRoomText(roomText string, rooms []domain.VenueRoom) string {
 	return strings.Join(parts, ", ")
 }
 
-func observationNameNormalized(value string) string {
-	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
-}
-
 type eventObservationField struct {
 	name                string
 	incomingRaw         string
@@ -166,7 +156,7 @@ type eventObservationField struct {
 
 func eventObservationFields(target eventRecord, incoming domain.Event) []eventObservationField {
 	return []eventObservationField{
-		{name: "name", incomingRaw: incoming.Name, incomingNormalized: observationNameNormalized(incoming.Name), canonicalBeforeRaw: target.Event.Name, canonicalBeforeNorm: observationNameNormalized(target.Event.Name)},
+		{name: "name", incomingRaw: incoming.Name, incomingNormalized: normalizedReviewEventName(incoming.Name), canonicalBeforeRaw: target.Event.Name, canonicalBeforeNorm: normalizedReviewEventName(target.Event.Name)},
 		{name: "venue_slug", incomingRaw: strings.TrimSpace(incoming.VenueSlug), incomingNormalized: strings.TrimSpace(incoming.VenueSlug), canonicalBeforeRaw: strings.TrimSpace(target.Event.VenueSlug), canonicalBeforeNorm: strings.TrimSpace(target.Event.VenueSlug)},
 		{name: "room_text", incomingRaw: observationRoomText(incoming.RoomText, incoming.Rooms), incomingNormalized: observationRoomText(incoming.RoomText, incoming.Rooms), canonicalBeforeRaw: observationRoomText(target.Event.RoomText, target.Event.Rooms), canonicalBeforeNorm: observationRoomText(target.Event.RoomText, target.Event.Rooms)},
 		{name: "start_at", incomingRaw: observationTimeText(incoming.Start), incomingNormalized: observationTimeText(incoming.Start), canonicalBeforeRaw: observationTimeText(target.Event.Start), canonicalBeforeNorm: observationTimeText(target.Event.Start)},
@@ -177,35 +167,6 @@ func eventObservationFields(target eventRecord, incoming domain.Event) []eventOb
 		{name: "official_listing_url", incomingRaw: strings.TrimSpace(incoming.OfficialListingURL), incomingNormalized: strings.TrimSpace(incoming.OfficialListingURL), canonicalBeforeRaw: strings.TrimSpace(target.Event.OfficialListingURL), canonicalBeforeNorm: strings.TrimSpace(target.Event.OfficialListingURL)},
 		{name: "calendar_url", incomingRaw: strings.TrimSpace(incoming.CalendarURL), incomingNormalized: strings.TrimSpace(incoming.CalendarURL), canonicalBeforeRaw: strings.TrimSpace(target.Event.CalendarURL), canonicalBeforeNorm: strings.TrimSpace(target.Event.CalendarURL)},
 	}
-}
-
-func writeSourceAttributeObservationTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, targetKind seedstore.ObservationTargetKind, eventID, reviewGroupID int64, fieldName, incomingRaw, incomingNormalized, canonicalBeforeRaw, canonicalBeforeNormalized string, outcome seedstore.ObservationOutcome, isConflict bool) error {
-	input := seedstore.SourceAttributeObservationInput{
-		RunScope:                  scope,
-		SourceID:                  sourceID,
-		SourceIdentityKey:         sourceIdentityKey,
-		SourceAuthority:           authority,
-		TargetKind:                targetKind,
-		FieldName:                 fieldName,
-		IncomingRaw:               incomingRaw,
-		IncomingNormalized:        incomingNormalized,
-		CanonicalBeforeRaw:        canonicalBeforeRaw,
-		CanonicalBeforeNormalized: canonicalBeforeNormalized,
-		Outcome:                   string(outcome),
-		IsConflict:                isConflict,
-	}
-	switch targetKind {
-	case seedstore.ObservationTargetKindEvent:
-		input.EventID = int64Ptr(eventID)
-	case seedstore.ObservationTargetKindReviewGroup:
-		input.ReviewGroupID = int64Ptr(reviewGroupID)
-	default:
-		return fmt.Errorf("unsupported observation target kind %q", targetKind)
-	}
-	return upsertSourceAttributeObservationTx(ctx, tx, input)
 }
 
 func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context.Context, scope seedstore.ObservationRunScope, sourceCtx reviewSourceIdentityContext, target eventRecord, incoming domain.Event) error {
@@ -231,7 +192,7 @@ func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context
 	if err != nil {
 		return err
 	}
-	if err := recordStagedConflictEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, seedstore.SourceAuthoritySupporting, target, incoming); err != nil {
+	if err := recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, seedstore.SourceAuthoritySupporting, target, incoming, true); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -244,10 +205,7 @@ func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context
 func recordEventObservationsTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event) error {
-	if scope == "" {
-		return nil
-	}
+}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event, stagedConflict bool) error {
 	for _, field := range eventObservationFields(target, incoming) {
 		if strings.TrimSpace(field.incomingRaw) == "" {
 			continue
@@ -261,26 +219,25 @@ func recordEventObservationsTx(ctx context.Context, tx interface {
 			outcome = seedstore.ObservationOutcomeConflictObserved
 			isConflict = true
 		}
-		if err := writeSourceAttributeObservationTx(ctx, tx, scope, sourceID, sourceIdentityKey, authority, seedstore.ObservationTargetKindEvent, target.ID, 0, field.name, field.incomingRaw, field.incomingNormalized, field.canonicalBeforeRaw, field.canonicalBeforeNorm, outcome, isConflict); err != nil {
-			return err
+		if stagedConflict {
+			outcome = seedstore.ObservationOutcomeStagedConflict
 		}
-	}
-	return nil
-}
-
-func recordStagedConflictEventObservationsTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event) error {
-	if scope == "" {
-		return nil
-	}
-	for _, field := range eventObservationFields(target, incoming) {
-		if strings.TrimSpace(field.incomingRaw) == "" {
-			continue
+		input := seedstore.SourceAttributeObservationInput{
+			RunScope:                  scope,
+			SourceID:                  sourceID,
+			SourceIdentityKey:         sourceIdentityKey,
+			SourceAuthority:           authority,
+			TargetKind:                seedstore.ObservationTargetKindEvent,
+			EventID:                   int64Ptr(target.ID),
+			FieldName:                 field.name,
+			IncomingRaw:               field.incomingRaw,
+			IncomingNormalized:        field.incomingNormalized,
+			CanonicalBeforeRaw:        field.canonicalBeforeRaw,
+			CanonicalBeforeNormalized: field.canonicalBeforeNorm,
+			Outcome:                   string(outcome),
+			IsConflict:                isConflict,
 		}
-		isConflict := strings.TrimSpace(field.canonicalBeforeRaw) != "" && strings.TrimSpace(field.incomingNormalized) != strings.TrimSpace(field.canonicalBeforeNorm)
-		if err := writeSourceAttributeObservationTx(ctx, tx, scope, sourceID, sourceIdentityKey, authority, seedstore.ObservationTargetKindEvent, target.ID, 0, field.name, field.incomingRaw, field.incomingNormalized, field.canonicalBeforeRaw, field.canonicalBeforeNorm, seedstore.ObservationOutcomeStagedConflict, isConflict); err != nil {
+		if err := upsertSourceAttributeObservationTx(ctx, tx, input); err != nil {
 			return err
 		}
 	}
@@ -328,8 +285,8 @@ func recordEventReviewClusterObservationsForStageInputTx(ctx context.Context, tx
 		Description:                       strings.TrimSpace(parsed.Description),
 		StartAtInferred:                   parsed.StartAtInferred,
 		StartAtBasis:                      strings.TrimSpace(parsed.StartAtBasis),
-		SourceName:                        firstNonEmptyImportReviewText(parsed.SourceName, stageInput.SourceName),
-		SourceURL:                         firstNonEmptyImportReviewText(parsed.SourceURL, stageInput.SourceURL),
+		SourceName:                        firstNonEmptyReviewString(parsed.SourceName, stageInput.SourceName),
+		SourceURL:                         firstNonEmptyReviewString(parsed.SourceURL, stageInput.SourceURL),
 		SourceURLSourceIdentityDisabled:   parsed.SourceURLSourceIdentityDisabled,
 		CalendarURL:                       strings.TrimSpace(parsed.CalendarURL),
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
@@ -373,7 +330,7 @@ type reviewObservationField struct {
 
 func reviewCandidateObservationFields(candidate review.CandidateInput) []reviewObservationField {
 	return []reviewObservationField{
-		{name: "name", value: strings.TrimSpace(candidate.Name), normalized: observationNameNormalized(candidate.Name)},
+		{name: "name", value: strings.TrimSpace(candidate.Name), normalized: normalizedReviewEventName(candidate.Name)},
 		{name: "venue_slug", value: strings.TrimSpace(candidate.VenueSlug), normalized: strings.TrimSpace(candidate.VenueSlug)},
 		{name: "room_text", value: observationRoomText(candidate.RoomText, candidate.Rooms), normalized: observationRoomText(candidate.RoomText, candidate.Rooms)},
 		{name: "start_at", value: strings.TrimSpace(candidate.StartAt), normalized: strings.TrimSpace(candidate.StartAt)},
@@ -496,9 +453,6 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	if strings.TrimSpace(updated.Status) == "" && strings.TrimSpace(incoming.Status) != "" {
 		updated.Status = incoming.Status
 	}
-	if strings.TrimSpace(updated.Genre) == "" && strings.TrimSpace(incoming.Genre) != "" {
-		updated.Genre = incoming.Genre
-	}
 	if strings.TrimSpace(updated.Description) == "" && strings.TrimSpace(incoming.Description) != "" {
 		updated.Description = incoming.Description
 	}
@@ -528,7 +482,6 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET end_at = ?,
-			genre = ?,
 			status = ?,
 			description = ?,
 			image_url = ?,
@@ -542,23 +495,14 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 			calendar_url = ?,
 			last_checked_at = ?
 		WHERE id = ?
-	`, nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
+	`, nullableRFC3339UTC(updated.End), updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusX), ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
 		return err
 	}
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
 		return err
 	}
-	if err := refreshEventGenresTx(ctx, tx, existing.ID, updated.Description, nil, incoming.LastChecked); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, existing.ID, updated.Description, incoming.LastChecked); err != nil {
 		return err
-	}
-	if strings.TrimSpace(updated.Genre) != "" {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE events
-			SET genre = ?
-			WHERE id = ?
-		`, updated.Genre, existing.ID); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -573,10 +517,6 @@ type DescriptionRepairReport struct {
 	RepairedSlugs  []string `json:"repaired_event_slugs"`
 	UnchangedSlugs []string `json:"unchanged_event_slugs"`
 	SkippedTitles  []string `json:"skipped_titles"`
-}
-
-func (s *Store) RepairEventDescriptionsFromReport(ctx context.Context, catalog *ingest.Catalog, report ingest.Report) (DescriptionRepairReport, error) {
-	return s.RepairEventDescriptionsFromReportWithApply(ctx, catalog, report, true)
 }
 
 func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, catalog *ingest.Catalog, report ingest.Report, apply bool) (repair DescriptionRepairReport, err error) {
@@ -599,14 +539,11 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 
 	var repairRunID int64
 	ensureRepairRun := func() (int64, error) {
-		if !apply {
-			return 0, nil
-		}
 		if repairRunID > 0 {
 			return repairRunID, nil
 		}
 		startedAt := time.Now().UTC()
-		runID, createErr := s.createHistoricalDuplicateRepairRun(ctx, startedAt, descriptionRepairRunStartNotes())
+		runID, createErr := createHistoricalDuplicateRepairRunTx(ctx, s.db, startedAt, "description repair")
 		if createErr != nil {
 			return 0, createErr
 		}
@@ -622,7 +559,7 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 		if err != nil {
 			status = eventTitleRepairRunStatusCompletedWithErrors
 		}
-		if finishErr := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, descriptionRepairRunFinishNotes(status)); finishErr != nil && err == nil {
+		if finishErr := finishHistoricalDuplicateRepairRunTx(ctx, s.db, repairRunID, status, "description repair "+strings.TrimSpace(status)); finishErr != nil && err == nil {
 			err = finishErr
 		}
 	}()
@@ -663,14 +600,6 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 	return repair, nil
 }
 
-func descriptionRepairRunStartNotes() string {
-	return "description repair"
-}
-
-func descriptionRepairRunFinishNotes(status string) string {
-	return "description repair " + strings.TrimSpace(status)
-}
-
 type descriptionRepairStatus string
 
 const (
@@ -694,9 +623,7 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	if err != nil {
 		return descriptionRepairResult{}, err
 	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
+	defer tx.Rollback()
 
 	record, found, err := findExistingAuthoritativeEventForDescriptionRepairTx(ctx, tx, incoming, sourceEventKey)
 	if err != nil {
@@ -721,6 +648,8 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	if err != nil {
 		return descriptionRepairResult{}, err
 	}
+	defer tx.Rollback()
+
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET description = ?
@@ -728,7 +657,7 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	`, incoming.Description, record.ID); err != nil {
 		return descriptionRepairResult{}, err
 	}
-	if err := refreshEventGenresTx(ctx, tx, record.ID, incoming.Description, nil, time.Now().UTC()); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, record.ID, incoming.Description, time.Now().UTC()); err != nil {
 		return descriptionRepairResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -762,27 +691,15 @@ func findExistingAuthoritativeEventForDescriptionRepairTx(ctx context.Context, t
 	} else if ok {
 		return legacy, true, nil
 	}
-	if matched, found, ambiguous, err := uniqueLiveEventMatchForEventSourceTx(ctx, tx, incoming, sourceID); err != nil {
-		return eventRecord{}, false, err
-	} else if found && !ambiguous {
-		return matched, true, nil
-	}
-	return eventRecord{}, false, nil
-}
 
-func uniqueLiveEventMatchForEventSourceTx(ctx context.Context, q queryer, event domain.Event, sourceID int64) (eventRecord, bool, bool, error) {
-	result, err := matchLiveEventsBySourceIdentityTx(ctx, q, sourceID, event.Slug, event.Name, event.VenueSlug, event.Start)
+	matches, err := loadLiveEventRecordsByFingerprintAndSourceTx(ctx, tx, sourceID, incoming.Name, incoming.VenueSlug, incoming.Start)
 	if err != nil {
-		return eventRecord{}, false, false, err
+		return eventRecord{}, false, err
 	}
-	switch len(result) {
-	case 0:
-		return eventRecord{}, false, false, nil
-	case 1:
-		return result[0], true, false, nil
-	default:
-		return eventRecord{}, false, true, nil
+	if len(matches) != 1 {
+		return eventRecord{}, false, nil
 	}
+	return matches[0], true, nil
 }
 
 func matchLiveEventsByIdentityTx(ctx context.Context, q queryer, slug, name, venueSlug string, start time.Time) ([]eventRecord, error) {
@@ -799,34 +716,6 @@ func matchLiveEventsByIdentityTx(ctx context.Context, q queryer, slug, name, ven
 	}
 
 	records, err := loadLiveEventRecordsByFingerprintTx(ctx, q, name, venueSlug, start)
-	if err != nil {
-		return nil, err
-	}
-	for _, record := range records {
-		matched[record.ID] = record
-	}
-
-	out := make([]eventRecord, 0, len(matched))
-	for _, record := range matched {
-		out = append(out, record)
-	}
-	return out, nil
-}
-
-func matchLiveEventsBySourceIdentityTx(ctx context.Context, q queryer, sourceID int64, slug, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	matched := make(map[int64]eventRecord)
-
-	if strings.TrimSpace(slug) != "" {
-		record, ok, err := loadLiveEventRecordBySlugAndSourceTx(ctx, q, slug, sourceID)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			matched[record.ID] = record
-		}
-	}
-
-	records, err := loadLiveEventRecordsByFingerprintAndSourceTx(ctx, q, sourceID, name, venueSlug, start)
 	if err != nil {
 		return nil, err
 	}
@@ -875,7 +764,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := ensureActiveExactIdentityWithConflictTransferTx(ctx, tx, linked.ID, updated, 0, now); err != nil {
 			return eventRecord{}, false, err
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, linked.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, linked.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
@@ -885,22 +774,37 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, linked, event); err != nil {
 			return eventRecord{}, false, err
 		}
-		if err := refreshEventGenresTx(ctx, tx, linked.ID, updated.Description, nil, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, linked.ID, updated.Description, now); err != nil {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: linked.ID, Event: updated}, true, nil
 	}
 
-	if matched, found, ambiguous, err := uniqueLiveEventMatchForEventTx(ctx, tx, event); err != nil {
+	matched, found, ambiguous, err := uniqueLiveEventMatchForEventTx(ctx, tx, event)
+	if err != nil {
 		return eventRecord{}, false, err
-	} else if ambiguous {
+	}
+	if ambiguous {
 		return eventRecord{}, false, nil
-	} else if found {
+	}
+	if !found {
+		near, _, err := guardedNearLiveEventMatchForEventTx(ctx, tx, event, sourceMetadata)
+		if err != nil {
+			return eventRecord{}, false, err
+		}
+		if len(near) > 1 {
+			return eventRecord{}, false, nil
+		}
+		if len(near) == 1 {
+			matched, found = near[0], true
+		}
+	}
+	if found {
 		updated, err := updateEventAuthoritativelyTx(ctx, tx, matched, event, venueID, sourceID, now, true)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, matched.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, matched.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
@@ -910,36 +814,10 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, matched, event); err != nil {
 			return eventRecord{}, false, err
 		}
-		if err := refreshEventGenresTx(ctx, tx, matched.ID, updated.Description, nil, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, matched.ID, updated.Description, now); err != nil {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: matched.ID, Event: updated}, true, nil
-	}
-
-	if near, _, err := guardedNearLiveEventMatchForEventTx(ctx, tx, event, sourceMetadata); err != nil {
-		return eventRecord{}, false, err
-	} else if len(near) > 0 {
-		if len(near) > 1 {
-			return eventRecord{}, false, nil
-		}
-		updated, err := updateEventAuthoritativelyTx(ctx, tx, near[0], event, venueID, sourceID, now, true)
-		if err != nil {
-			return eventRecord{}, false, err
-		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, near[0].ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
-		if err != nil {
-			return eventRecord{}, false, err
-		}
-		if writeResult.Ambiguous {
-			return eventRecord{}, false, nil
-		}
-		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, near[0], event); err != nil {
-			return eventRecord{}, false, err
-		}
-		if err := refreshEventGenresTx(ctx, tx, near[0].ID, updated.Description, nil, now); err != nil {
-			return eventRecord{}, false, err
-		}
-		return eventRecord{ID: near[0].ID, Event: updated}, true, nil
 	}
 
 	if _, ok, err := loadEventRecordBySlugTx(ctx, tx, event.Slug); err != nil {
@@ -952,7 +830,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 	if err != nil {
 		return eventRecord{}, false, err
 	}
-	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 	if err != nil {
 		return eventRecord{}, false, err
 	}
@@ -962,7 +840,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 	if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, eventRecord{ID: eventID, Event: domain.Event{}}, event); err != nil {
 		return eventRecord{}, false, err
 	}
-	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, nil, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, now); err != nil {
 		return eventRecord{}, false, err
 	}
 	return eventRecord{ID: eventID, Event: event}, true, nil
@@ -1001,8 +879,8 @@ func insertEventTx(ctx context.Context, tx interface {
 		nullableRFC3339UTC(event.End),
 		event.Genre, event.Status, event.Description,
 		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
@@ -1088,7 +966,7 @@ func updateEventAuthoritativelyTx(ctx context.Context, tx interface {
 			origin = ?,
 			publication_state = ?
 		WHERE id = ?
-	`, venueID, sourceID, updated.Name, formatRFC3339UTC(updated.Start), nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), string(updated.Origin), string(updated.PublicationState), existing.ID); err != nil {
+	`, venueID, sourceID, updated.Name, formatRFC3339UTC(updated.Start), nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusX), ingest.NormalizeExplicitImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), string(updated.Origin), string(updated.PublicationState), existing.ID); err != nil {
 		return domain.Event{}, err
 	}
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
@@ -1104,7 +982,7 @@ func updateEventAuthoritativelyTx(ctx context.Context, tx interface {
 
 func shouldReplaceDescription(existing, incoming string) bool {
 	incoming = strings.TrimSpace(incoming)
-	if incoming == "" || !descriptionIsClean(incoming) {
+	if incoming == "" || !ingest.DescriptionLooksClean(incoming) {
 		return false
 	}
 	existing = strings.TrimSpace(existing)
@@ -1119,55 +997,16 @@ func authoritativeDescriptionUsable(value string) bool {
 	if descriptionIsGeneratedMarkup(value) {
 		return false
 	}
-	switch {
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
-		return false
-	case strings.EqualFold(value, "tickets"):
-		return false
-	case strings.EqualFold(value, "book tickets"):
-		return false
-	case strings.EqualFold(value, "read more"):
-		return false
-	case strings.EqualFold(value, "find out more"):
-		return false
-	case strings.EqualFold(value, "more info"):
-		return false
-	case strings.EqualFold(value, "event details"):
-		return false
-	case strings.EqualFold(value, "click here"):
-		return false
-	case strings.EqualFold(value, "back to events"):
-		return false
+	for _, phrase := range []string{
+		"buy tickets", "basement buy tickets", "tickets", "book tickets",
+		"read more", "find out more", "more info", "event details",
+		"click here", "back to events",
+	} {
+		if strings.EqualFold(value, phrase) {
+			return false
+		}
 	}
 	return true
-}
-
-func descriptionIsClean(value string) bool {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return false
-	}
-	lower := strings.ToLower(value)
-	switch {
-	case strings.Contains(lower, "#block-"):
-		return false
-	case strings.Contains(lower, "--tweak-"):
-		return false
-	case strings.Contains(lower, "@media screen"):
-		return false
-	case strings.Contains(lower, "<script") || strings.Contains(lower, "<style"):
-		return false
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
-		return false
-	case len([]rune(value)) < 40 && !strings.ContainsAny(value, ".!?"):
-		return false
-	default:
-		return true
-	}
 }
 
 func descriptionIsGeneratedMarkup(value string) bool {
@@ -1186,18 +1025,9 @@ const (
 	sourceLinkAuthorityAuthoritative
 )
 
-type sourceLinkConflictPolicy int
-
-const (
-	sourceLinkConflictPolicyNoMove sourceLinkConflictPolicy = iota
-)
-
 type sourceLinkWriteResult struct {
-	Applied         bool
-	Ambiguous       bool
-	Reason          string
-	ExistingEventID int64
-	TargetEventID   int64
+	Ambiguous bool
+	Reason    string
 }
 
 type sourceLinkRow struct {
@@ -1307,7 +1137,7 @@ func reviewGroupAuthoritativeSourceIdentities(link reviewGroupAuthoritativeLink)
 func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID, sourceID int64, identities ingest.SourceIdentitySet, authority sourceLinkAuthority, policy sourceLinkConflictPolicy, now time.Time) (sourceLinkWriteResult, error) {
+}, eventID, sourceID int64, identities ingest.SourceIdentitySet, authority sourceLinkAuthority, now time.Time) (sourceLinkWriteResult, error) {
 	if eventID <= 0 {
 		return sourceLinkWriteResult{}, errors.New("event source link event ID is required")
 	}
@@ -1316,7 +1146,7 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	}
 	keys := identities.Keys()
 	if len(keys) == 0 {
-		return sourceLinkWriteResult{TargetEventID: eventID, Reason: "no stable source identities"}, nil
+		return sourceLinkWriteResult{Reason: "no stable source identities"}, nil
 	}
 
 	resolvedTargetID, found, ambiguous, err := resolveLiveEventIDBySourceIdentitiesTx(ctx, tx, sourceID, identities)
@@ -1325,23 +1155,18 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	}
 	if ambiguous {
 		return sourceLinkWriteResult{
-			Ambiguous:       true,
-			Reason:          "source identities resolve ambiguously",
-			ExistingEventID: resolvedTargetID,
-			TargetEventID:   eventID,
+			Ambiguous: true,
+			Reason:    "source identities resolve ambiguously",
 		}, nil
 	}
 	if found && resolvedTargetID != eventID {
 		return sourceLinkWriteResult{
-			Ambiguous:       true,
-			Reason:          "source identity already linked to a different live event",
-			ExistingEventID: resolvedTargetID,
-			TargetEventID:   eventID,
+			Ambiguous: true,
+			Reason:    "source identity already linked to a different live event",
 		}, nil
 	}
 
 	desiredAuthoritative := authority == sourceLinkAuthorityAuthoritative
-	wrote := false
 	nowText := formatRFC3339UTC(now)
 	for _, sourceEventKey := range keys {
 		row, found, ambiguous, err := loadSourceLinkRowByKeyTx(ctx, tx, sourceID, sourceEventKey)
@@ -1350,10 +1175,8 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 		}
 		if ambiguous {
 			return sourceLinkWriteResult{
-				Ambiguous:       true,
-				Reason:          "source identity has no usable live target",
-				TargetEventID:   eventID,
-				ExistingEventID: resolvedTargetID,
+				Ambiguous: true,
+				Reason:    "source identity has no usable live target",
 			}, nil
 		}
 		switch {
@@ -1370,17 +1193,11 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 			`, eventID, sourceID, sourceEventKey, boolInt(desiredAuthoritative), nowText, nowText); err != nil {
 				return sourceLinkWriteResult{}, err
 			}
-			wrote = true
 		case row.resolvedEventID != eventID:
-			if policy == sourceLinkConflictPolicyNoMove {
-				return sourceLinkWriteResult{
-					Ambiguous:       true,
-					Reason:          "source identity already linked to a different live event",
-					ExistingEventID: row.resolvedEventID,
-					TargetEventID:   eventID,
-				}, nil
-			}
-			return sourceLinkWriteResult{}, errors.New("source link conflict policy is not implemented")
+			return sourceLinkWriteResult{
+				Ambiguous: true,
+				Reason:    "source identity already linked to a different live event",
+			}, nil
 		default:
 			if row.eventID != eventID || (desiredAuthoritative && !row.isAuthoritative) {
 				_, err := tx.ExecContext(ctx, `
@@ -1398,15 +1215,10 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 				if err != nil {
 					return sourceLinkWriteResult{}, err
 				}
-				wrote = true
 			}
 		}
 	}
-	return sourceLinkWriteResult{
-		Applied:         wrote,
-		ExistingEventID: resolvedTargetID,
-		TargetEventID:   eventID,
-	}, nil
+	return sourceLinkWriteResult{}, nil
 }
 
 func loadSourceLinkRowByKeyTx(ctx context.Context, q queryer, sourceID int64, sourceEventKey string) (sourceLinkRow, bool, bool, error) {
@@ -1520,24 +1332,6 @@ func resolveLiveEventRecordBySourceIdentitiesTx(ctx context.Context, q queryer, 
 	return record, true, false, nil
 }
 
-func authoritativeLinkedEventIDTx(ctx context.Context, q queryer, authoritative reviewGroupAuthoritativeLink) (int64, bool, bool, error) {
-	sourceID, ok, err := loadSourceIDByNameURLTx(ctx, q, authoritative.SourceName, authoritative.SourceURL)
-	if err != nil || !ok {
-		return 0, ok, false, err
-	}
-	record, ok, ambiguous, err := resolveLiveEventRecordBySourceIdentitiesTx(ctx, q, sourceID, reviewGroupAuthoritativeSourceIdentities(authoritative))
-	if err != nil {
-		return 0, false, false, err
-	}
-	if ambiguous {
-		return 0, false, true, nil
-	}
-	if !ok {
-		return 0, false, false, nil
-	}
-	return record.ID, true, false, nil
-}
-
 func loadSourceIDByNameURLTx(ctx context.Context, q queryer, sourceName, sourceURL string) (int64, bool, error) {
 	var sourceID int64
 	err := q.QueryRowContext(ctx, `
@@ -1555,181 +1349,30 @@ func loadSourceIDByNameURLTx(ctx context.Context, q queryer, sourceName, sourceU
 	return sourceID, true, nil
 }
 
-func loadEventRecordBySourceLinkTx(ctx context.Context, q queryer, sourceID int64, sourceEventKey string) (eventRecord, bool, error) {
-	record, ok, ambiguous, err := resolveLiveEventRecordBySourceIdentitiesTx(ctx, q, sourceID, ingest.SourceIdentities(sourceIdentityInputForKey(sourceEventKey)))
-	if err != nil || ambiguous || !ok {
-		return eventRecord{}, false, err
-	}
-	return record, true, nil
-}
-
 func loadEventRecordBySlugTx(ctx context.Context, q queryer, slug string) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ?
 		LIMIT 1
 	`, slug)
 }
 
 func loadEventRecordBySlugAndSourceTx(ctx context.Context, q queryer, slug string, sourceID int64) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ? AND e.source_id = ?
 		LIMIT 1
 	`, slug, sourceID)
 }
 
 func loadLiveEventRecordBySlugTx(ctx context.Context, q queryer, slug string) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.slug = ? AND e.origin = ?
 		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
 		LIMIT 1
 	`, slug, string(domain.OriginLive), string(domain.PublicationStateWithheld))
 }
 
-func loadLiveEventRecordBySlugAndSourceTx(ctx context.Context, q queryer, slug string, sourceID int64) (eventRecord, bool, error) {
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
-		WHERE e.slug = ? AND e.source_id = ? AND e.origin = ?
-		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-		LIMIT 1
-	`, slug, sourceID, string(domain.OriginLive), string(domain.PublicationStateWithheld))
-}
-
 func loadLiveEventRecordsByFingerprintTx(ctx context.Context, q queryer, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.name = ?
 		  AND v.slug = ?
 		  AND e.start_at = ?
@@ -1739,7 +1382,17 @@ func loadLiveEventRecordsByFingerprintTx(ctx context.Context, q queryer, name, v
 }
 
 func loadLiveEventRecordsByFingerprintAndSourceTx(ctx context.Context, q queryer, sourceID int64, name, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
+		WHERE e.source_id = ?
+		  AND e.name = ?
+		  AND v.slug = ?
+		  AND e.start_at = ?
+		  AND e.origin = ?
+		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
+	`, sourceID, strings.TrimSpace(name), strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
+}
+
+const eventRecordSelect = `
 		SELECT
 			e.id,
 			e.slug,
@@ -1763,18 +1416,12 @@ func loadLiveEventRecordsByFingerprintAndSourceTx(ctx context.Context, q queryer
 			COALESCE(e.calendar_url, ''),
 			e.last_checked_at,
 			e.origin,
-			e.publication_state
+			e.publication_state`
+
+const eventRecordSelectWithJoins = eventRecordSelect + `
 		FROM events e
 		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
-		WHERE e.source_id = ?
-		  AND e.name = ?
-		  AND v.slug = ?
-		  AND e.start_at = ?
-		  AND e.origin = ?
-		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-	`, sourceID, strings.TrimSpace(name), strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
-}
+		JOIN sources s ON s.id = e.source_id`
 
 func loadEventRecords(ctx context.Context, q queryer, query string, args ...any) ([]eventRecord, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
@@ -1853,94 +1500,14 @@ func loadEventRecords(ctx context.Context, q queryer, query string, args ...any)
 }
 
 func loadEventRecord(ctx context.Context, q queryer, query string, args ...any) (eventRecord, bool, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
+	records, err := loadEventRecords(ctx, q, query, args...)
 	if err != nil {
 		return eventRecord{}, false, err
 	}
-	defer rows.Close()
-
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return eventRecord{}, false, err
-		}
+	if len(records) == 0 {
 		return eventRecord{}, false, nil
 	}
-
-	var record eventRecord
-	var origin string
-	var publicationState string
-	var startText string
-	var endText sql.NullString
-	var lastCheckedText string
-	if err := rows.Scan(
-		&record.ID,
-		&record.Event.Slug,
-		&record.Event.Name,
-		&record.Event.VenueSlug,
-		&startText,
-		&endText,
-		&record.Event.Genre,
-		&record.Event.Status,
-		&record.Event.Description,
-		&record.Event.ImageURL,
-		&record.Event.ImageSourceURL,
-		&record.Event.ImageAlt,
-		&record.Event.ImageWidth,
-		&record.Event.ImageHeight,
-		&record.Event.ImageFocusX,
-		&record.Event.ImageFocusY,
-		&record.Event.SourceName,
-		&record.Event.SourceURL,
-		&record.Event.OfficialListingURL,
-		&record.Event.CalendarURL,
-		&lastCheckedText,
-		&origin,
-		&publicationState,
-	); err != nil {
-		return eventRecord{}, false, err
-	}
-	start, err := parseRFC3339UTC(startText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q start time: %w", record.Event.Slug, err)
-	}
-	end, err := parseNullableRFC3339UTC(endText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q end time: %w", record.Event.Slug, err)
-	}
-	lastChecked, err := parseRFC3339UTC(lastCheckedText)
-	if err != nil {
-		return eventRecord{}, false, fmt.Errorf("parse event %q last checked time: %w", record.Event.Slug, err)
-	}
-	record.Event.Start = start
-	record.Event.End = end
-	record.Event.LastChecked = lastChecked
-	focus := normalizedImageFocus(record.Event.ImageFocusX, record.Event.ImageFocusY)
-	record.Event.ImageFocusX = focus.X
-	record.Event.ImageFocusY = focus.Y
-	record.Event.Origin = domain.Origin(origin)
-	record.Event.PublicationState = normalizedPublicationState(domain.PublicationState(publicationState))
-	if err := record.Event.ValidateCanonical(); err != nil {
-		return eventRecord{}, false, fmt.Errorf("event %q %w", record.Event.Slug, err)
-	}
-	if err := rows.Err(); err != nil {
-		return eventRecord{}, false, err
-	}
-	records := []eventRecord{record}
-	if err := hydrateEventRecordRooms(ctx, q, records); err != nil {
-		return eventRecord{}, false, err
-	}
-	record = records[0]
-	return record, true, nil
-}
-
-func firstNonEmptyReviewText(values ...string) string {
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value != "" {
-			return value
-		}
-	}
-	return ""
+	return records[0], true, nil
 }
 
 type reviewGroupAuthoritativeLink struct {
@@ -1974,16 +1541,7 @@ func upsertEventSecondarySourceInfoTx(ctx context.Context, tx interface {
 	}
 	rows := make([]eventSecondarySourceInfoRow, 0, len(candidates)*2)
 	for _, candidate := range candidates {
-		sourceName := strings.TrimSpace(candidate.SourceName)
-		sourceURL := strings.TrimSpace(candidate.SourceURL)
-		calendarURL := strings.TrimSpace(candidate.CalendarURL)
-		authoritativeMatchURL := sourceURL
-		if calendarURL != "" {
-			authoritativeMatchURL = calendarURL
-		}
-		if sourceName == "" || sourceURL == "" {
-			sourceURL = calendarURL
-		}
+		sourceName, sourceURL, authoritativeMatchURL := eventSourceImageCandidateSource(candidate)
 		if sourceName == "" || sourceURL == "" {
 			continue
 		}
@@ -2034,17 +1592,6 @@ func primarySourceIdentity(event domain.Event) reviewGroupAuthoritativeLink {
 		SourceName: strings.TrimSpace(event.SourceName),
 		SourceURL:  strings.TrimSpace(event.SourceURL),
 	}
-}
-
-func refreshEventGenresFromStoredDescriptionsTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, canonicalDescription string, now time.Time) error {
-	secondaryDescriptions, err := loadSecondaryDescriptionsForEventIDTx(ctx, tx, eventID)
-	if err != nil {
-		return err
-	}
-	return refreshEventGenresTx(ctx, tx, eventID, canonicalDescription, secondaryDescriptions, now)
 }
 
 type eventSecondarySourceInfoRow struct {
@@ -2100,7 +1647,7 @@ func deleteEventSecondarySourceInfoForEventTx(ctx context.Context, tx execer, ev
 	return err
 }
 
-func buildResolvedEvent(group review.Group, selected map[review.Field]review.Candidate, publishedAt time.Time) (domain.Event, error) {
+func buildResolvedEvent(fallbackSourceName, fallbackSourceURL string, selected map[review.Field]review.Candidate, publishedAt time.Time) (domain.Event, error) {
 	name := strings.TrimSpace(review.CandidateValue(selected[review.FieldName], review.FieldName))
 	venueSlug := strings.TrimSpace(review.CandidateValue(selected[review.FieldVenueSlug], review.FieldVenueSlug))
 	roomCandidate := selected[review.FieldRoomSlugs]
@@ -2113,11 +1660,11 @@ func buildResolvedEvent(group review.Group, selected map[review.Field]review.Can
 	imageURL := strings.TrimSpace(review.CandidateValue(imageCandidate, review.FieldImageURL))
 	sourceName := strings.TrimSpace(review.CandidateValue(selected[review.FieldSourceName], review.FieldSourceName))
 	if sourceName == "" {
-		sourceName = strings.TrimSpace(group.SourceName)
+		sourceName = strings.TrimSpace(fallbackSourceName)
 	}
 	sourceURL := strings.TrimSpace(review.CandidateValue(selected[review.FieldSourceURL], review.FieldSourceURL))
 	if sourceURL == "" {
-		sourceURL = strings.TrimSpace(group.SourceURL)
+		sourceURL = strings.TrimSpace(fallbackSourceURL)
 	}
 	calendarURL := ""
 	if sourceCandidate, ok := selected[review.FieldSourceURL]; ok {
@@ -2222,7 +1769,13 @@ func buildLiveEventSlug(name, venueSlug string, start time.Time) (string, error)
 	nameSlug := slugFromText(name)
 	venueSlugPart := slugFromText(venueSlug)
 	if nameSlug == "" {
-		return "", errors.New("review event name cannot produce a slug")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return "", errors.New("review event name cannot produce a slug")
+		}
+		// slugFromText collapses consecutive dashes, keeping this prefix distinct.
+		sum := sha256.Sum256([]byte(name))
+		nameSlug = fmt.Sprintf("title--%x", sum[:16])
 	}
 	if venueSlugPart == "" {
 		return "", errors.New("review event venue slug cannot produce a slug")
@@ -2317,8 +1870,8 @@ func upsertEventTx(ctx context.Context, tx interface {
 		nullableRFC3339UTC(event.End),
 		event.Genre, event.Status, event.Description,
 		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusX),
+		ingest.NormalizeExplicitImageFocusValue(event.ImageFocusY),
 		event.OfficialListingURL,
 		event.CalendarURL,
 		formatRFC3339UTC(event.LastChecked),
@@ -2344,44 +1897,6 @@ func upsertEventTx(ctx context.Context, tx interface {
 	return record, nil
 }
 
-func updateCanonicalMatchedEventTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, event domain.Event, now time.Time) (int64, error) {
-	if eventID <= 0 {
-		return 0, errors.New("canonical event ID is required")
-	}
-	venueID, ok, err := loadVenueIDBySlugTx(ctx, tx, event.VenueSlug)
-	if err != nil {
-		return 0, err
-	}
-	if !ok {
-		return 0, fmt.Errorf("venue %q not found", event.VenueSlug)
-	}
-	sourceID, err := ensureSourceTx(ctx, tx, event.SourceName, event.SourceURL)
-	if err != nil {
-		return 0, err
-	}
-	if conflict, ok, err := loadEventRecordBySlugTx(ctx, tx, event.Slug); err != nil {
-		return 0, err
-	} else if ok && conflict.ID != eventID {
-		if !eventRecordHasResolvedIdentity(conflict, event) {
-			return 0, fmt.Errorf("review event slug %q already belongs to a different event", event.Slug)
-		}
-		if err := updateEventRecordFieldsTx(ctx, tx, conflict.ID, venueID, sourceID, event, now); err != nil {
-			return 0, err
-		}
-		if err := mergeDuplicateEventRecordTx(ctx, tx, eventID, conflict.ID, now); err != nil {
-			return 0, err
-		}
-		return conflict.ID, nil
-	}
-	if err := updateEventRecordFieldsTx(ctx, tx, eventID, venueID, sourceID, event, now); err != nil {
-		return 0, err
-	}
-	return eventID, nil
-}
-
 func eventRecordHasResolvedIdentity(record eventRecord, event domain.Event) bool {
 	return strings.TrimSpace(record.Event.Slug) == strings.TrimSpace(event.Slug) &&
 		strings.TrimSpace(record.Event.VenueSlug) == strings.TrimSpace(event.VenueSlug) &&
@@ -2389,66 +1904,78 @@ func eventRecordHasResolvedIdentity(record eventRecord, event domain.Event) bool
 		record.Event.Origin == domain.OriginLive
 }
 
-func updateEventRecordFieldsTx(ctx context.Context, tx interface {
+func rehomeEventReviewSeparationsTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID, venueID, sourceID int64, event domain.Event, now time.Time) error {
-	incomingImageURL := strings.TrimSpace(event.ImageURL)
-	res, err := tx.ExecContext(ctx, `
-		UPDATE events
-		SET slug = ?,
-			venue_id = ?,
-			source_id = ?,
-			name = ?,
-			start_at = ?,
-			end_at = ?,
-			genre = ?,
-			status = ?,
-			description = ?,
-			image_url = CASE WHEN ? = '' THEN image_url ELSE ? END,
-			image_source_url = CASE WHEN ? = '' THEN image_source_url ELSE ? END,
-			image_alt = CASE WHEN ? = '' THEN image_alt ELSE ? END,
-			image_width = CASE WHEN ? = '' THEN image_width ELSE ? END,
-			image_height = CASE WHEN ? = '' THEN image_height ELSE ? END,
-			image_focus_x = CASE WHEN ? = '' THEN image_focus_x ELSE ? END,
-			image_focus_y = CASE WHEN ? = '' THEN image_focus_y ELSE ? END,
-			official_listing_url = ?,
-			calendar_url = ?,
-			last_checked_at = ?,
-			origin = ?,
-			publication_state = ?
-		WHERE id = ?
-	`, event.Slug, venueID, sourceID, event.Name,
-		formatRFC3339UTC(event.Start),
-		nullableRFC3339UTC(event.End),
-		event.Genre, event.Status, event.Description,
-		incomingImageURL, incomingImageURL,
-		incomingImageURL, strings.TrimSpace(event.ImageSourceURL),
-		incomingImageURL, strings.TrimSpace(event.ImageAlt),
-		incomingImageURL, event.ImageWidth,
-		incomingImageURL, event.ImageHeight,
-		incomingImageURL, normalizedImageFocusValue(event.ImageFocusX),
-		incomingImageURL, normalizedImageFocusValue(event.ImageFocusY),
-		event.OfficialListingURL,
-		event.CalendarURL,
-		formatRFC3339UTC(event.LastChecked),
-		string(event.Origin),
-		string(normalizedPublicationState(event.PublicationState)),
-		eventID)
+}, duplicateEventID, targetEventID int64, now time.Time) error {
+	duplicateKey := seedstore.EventReviewSeparationEventEndpointKey(duplicateEventID)
+	targetKey := seedstore.EventReviewSeparationEventEndpointKey(targetEventID)
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, reason,
+			endpoint_a_kind, endpoint_a_key, endpoint_a_event_id, endpoint_a_evidence_id,
+			endpoint_a_identity_key_id, endpoint_a_canonical_event_id,
+			endpoint_b_kind, endpoint_b_key, endpoint_b_event_id, endpoint_b_evidence_id,
+			endpoint_b_identity_key_id, endpoint_b_canonical_event_id
+		FROM event_review_separations
+		WHERE active = 1 AND (endpoint_a_key = ? OR endpoint_b_key = ?)
+		ORDER BY id
+	`, duplicateKey, duplicateKey)
 	if err != nil {
 		return err
 	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
+	defer rows.Close()
+	type separation struct {
+		id     int64
+		reason string
+		a, b   seedstore.EventReviewSeparationEndpoint
+	}
+	var affected []separation
+	for rows.Next() {
+		var s separation
+		a, b := &s.a, &s.b
+		if err := rows.Scan(&s.id, &s.reason,
+			&a.Kind, &a.Key, &a.EventID, &a.EvidenceID, &a.IdentityKeyID, &a.CanonicalEventID,
+			&b.Kind, &b.Key, &b.EventID, &b.EvidenceID, &b.IdentityKeyID, &b.CanonicalEventID,
+		); err != nil {
+			return err
+		}
+		if a.Key == targetKey || b.Key == targetKey {
+			return fmt.Errorf("events %d and %d are already marked separate", duplicateEventID, targetEventID)
+		}
+		if a.Key == duplicateKey {
+			a.Key, a.EventID = targetKey, &targetEventID
+		} else {
+			b.Key, b.EventID = targetKey, &targetEventID
+		}
+		affected = append(affected, s)
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
-	if rowsAffected == 0 {
-		return nil
+
+	// Resolution snapshots refer to the original row ID and endpoint keys.
+	for _, s := range affected {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE event_review_separations SET active = 0, updated_at = ? WHERE id = ?
+		`, formatRFC3339UTC(now), s.id); err != nil {
+			return err
+		}
+		if _, err := insertEventReviewSeparationTx(ctx, tx, s.a, s.b, s.reason, now); err != nil {
+			return err
+		}
 	}
-	if err := replaceEventRoomsTx(ctx, tx, eventID, event); err != nil {
-		return err
-	}
-	return ensureActiveExactIdentityTx(ctx, tx, eventID, event, 0, now)
+
+	// Canonical references can also belong to evidence or identity endpoints.
+	_, err = tx.ExecContext(ctx, `
+		UPDATE event_review_separations
+		SET endpoint_a_canonical_event_id = CASE endpoint_a_canonical_event_id
+				WHEN ?1 THEN ?2 ELSE endpoint_a_canonical_event_id END,
+			endpoint_b_canonical_event_id = CASE endpoint_b_canonical_event_id
+				WHEN ?1 THEN ?2 ELSE endpoint_b_canonical_event_id END,
+			updated_at = ?3
+		WHERE active = 1 AND (endpoint_a_canonical_event_id = ?1 OR endpoint_b_canonical_event_id = ?1)
+	`, duplicateEventID, targetEventID, formatRFC3339UTC(now))
+	return err
 }
 
 func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
@@ -2463,6 +1990,9 @@ func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
 	}
 	if duplicateEventID == targetEventID {
 		return nil
+	}
+	if err := rehomeEventReviewSeparationsTx(ctx, tx, duplicateEventID, targetEventID, now); err != nil {
+		return err
 	}
 	nowText := formatRFC3339UTC(now)
 	if _, err := tx.ExecContext(ctx, `
@@ -2482,6 +2012,32 @@ func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
 		return err
 	}
 	if err := rehomeEventSourceAttributeObservationsForDuplicateEventTx(ctx, tx, duplicateEventID, targetEventID, now); err != nil {
+		return err
+	}
+	// Each source has one current image. Keep the survivor's row when both have one.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE event_source_images AS image
+		SET event_id = ?, updated_at = ?
+		WHERE event_id = ?
+			AND NOT EXISTS (
+				SELECT 1 FROM event_source_images AS target
+				WHERE target.event_id = ? AND target.source_id = image.source_id
+			)
+	`, targetEventID, nowText, duplicateEventID, targetEventID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE slug_aliases
+		SET target_event_id = ?, updated_at = ?
+		WHERE target_event_id = ?
+	`, targetEventID, nowText, duplicateEventID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE events
+		SET canonical_event_id = ?
+		WHERE canonical_event_id = ? AND id <> ?
+	`, targetEventID, duplicateEventID, targetEventID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
