@@ -306,15 +306,22 @@ func joinedDescriptions(descriptions []string) string {
 func matchPositions(corpus string, rule Rule) ([]int, error) {
 	switch rule.MatchType {
 	case MatchTypePlain:
-		pattern := `(?i)(^|[^[:alnum:]])(` + regexp.QuoteMeta(rule.Pattern) + `)([^[:alnum:]]|$)`
+		pattern := `(?i)[^[:alnum:]](` + regexp.QuoteMeta(rule.Pattern) + `)(?:[^[:alnum:]]|$)`
 		re, err := regexp.Compile(pattern)
 		if err != nil {
 			return nil, err
 		}
-		indexes := re.FindAllStringSubmatchIndex(corpus, -1)
-		positions := make([]int, 0, len(indexes))
-		for _, idx := range indexes {
-			positions = append(positions, idx[4])
+		// Only the original start of the corpus gets an implicit leading separator.
+		padded := " " + corpus
+		var positions []int
+		for offset := 0; offset < len(padded); {
+			idx := re.FindStringSubmatchIndex(padded[offset:])
+			if idx == nil {
+				break
+			}
+			positions = append(positions, offset+idx[2]-1)
+			// Leave the trailing separator available for the next mention.
+			offset += idx[3]
 		}
 		return positions, nil
 	case MatchTypeRegex:

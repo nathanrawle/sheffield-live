@@ -1,6 +1,9 @@
 package genre
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestInferRanksAcrossDescriptionsWithBalancedScore(t *testing.T) {
 	rules := []Rule{
@@ -69,5 +72,41 @@ func TestValidateRuleRejectsInvalidRegex(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected invalid regex error")
+	}
+}
+
+func TestInferRanksAdjacentPlainMentions(t *testing.T) {
+	rules, err := LoadRepoDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches, err := Infer([]string{"folk jazz jazz"}, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 2 || matches[0].Name != "Jazz" || matches[0].MentionCount != 2 ||
+		matches[0].Rank != 1 || matches[1].Name != "Folk" || matches[1].Rank != 2 {
+		t.Fatalf("want two Jazz mentions ahead of Folk, got %+v", matches)
+	}
+}
+
+func TestAdjacentPlainBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, corpus string
+		want            []int
+	}{
+		{"jazz", "JAZZ_jazz—Jazz,jazz", []int{0, 5, 12, 17}},
+		{"jazz", "jazz2 3jazz jazzſ Kjazz", nil},
+		{"C++", "c++ C++—C++x", []int{0, 4}},
+		{"#é", "#É—#é x#é", []int{0, 6}},
+		{"+", "+++", []int{0, 2}},
+	} {
+		positions, err := matchPositions(tc.corpus, Rule{MatchType: MatchTypePlain, Pattern: tc.pattern})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(positions, tc.want) {
+			t.Errorf("%q in %q: got positions %v, want %v", tc.pattern, tc.corpus, positions, tc.want)
+		}
 	}
 }
