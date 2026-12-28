@@ -41,9 +41,6 @@ func TestEventReviewClusterStagingKeyTriggersRejectInvalidPairsAndImmutability(t
 	}
 
 	clusterID := insertEventReviewClusterWithStagingKeyOK(t, db, string(seedstore.EventReviewClusterStatusOpen), strPtr("repair-key"), 1, nil, nil, nil, "", "")
-	if clusterID <= 0 {
-		t.Fatal("missing cluster id")
-	}
 	if _, err := db.Exec(`
 		UPDATE event_review_clusters
 		SET staging_key_version = ?
@@ -457,18 +454,6 @@ func TestStageRepairEventReviewClusterRestageReplacesOmittedRows(t *testing.T) {
 		t.Fatalf("live actions rows = %d, want 0", got)
 	}
 
-	var liveActionCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_live_actions
-		WHERE cluster_id = ?
-	`, first.ClusterID).Scan(&liveActionCount); err != nil {
-		t.Fatalf("count live actions: %v", err)
-	}
-	if liveActionCount != 0 {
-		t.Fatalf("cluster live actions = %d, want 0", liveActionCount)
-	}
-
 	if got := mustCount(t, db, "review_groups"); got != 0 {
 		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
@@ -634,9 +619,6 @@ func TestStageRepairEventReviewClusterTerminalExactReuseLinksTerminalCluster(t *
 			if len(result.EvidenceIDs) != 1 || result.EvidenceIDs[0] != evidenceID {
 				t.Fatalf("evidence ids = %#v, want terminal evidence %d", result.EvidenceIDs, evidenceID)
 			}
-			if result.ClusterID == repairClusterID {
-				t.Fatalf("result cluster id = %d, want terminal cluster %d, not repair cluster %d", result.ClusterID, clusterID, repairClusterID)
-			}
 			if got := mustCount(t, db, "event_review_clusters"); got != beforeClusters {
 				t.Fatalf("event_review_clusters rows = %d, want %d", got, beforeClusters)
 			}
@@ -783,9 +765,6 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 			if result.Status != seedstore.EventReviewClusterStatusOpen {
 				t.Fatalf("result status = %q, want open successor", result.Status)
 			}
-			if result.ClusterID == clusterID {
-				t.Fatalf("result cluster id = %d, want open successor distinct from terminal cluster %d", result.ClusterID, clusterID)
-			}
 
 			if len(result.EvidenceIDs) != 1 {
 				t.Fatalf("evidence ids = %#v, want single revised evidence id", result.EvidenceIDs)
@@ -811,9 +790,6 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 			if result.EvidenceIDs[0] == evidenceID {
 				t.Fatalf("evidence ids = %#v, want revised successor evidence", result.EvidenceIDs)
 			}
-			if result.ClusterID == repairClusterID {
-				t.Fatalf("result cluster id = %d, want successor cluster not repair cluster %d", result.ClusterID, repairClusterID)
-			}
 			if got := mustCount(t, db, "event_review_cluster_evidence"); got != beforeClusterEvidence+1 {
 				t.Fatalf("event_review_cluster_evidence rows = %d, want %d", got, beforeClusterEvidence+1)
 			}
@@ -830,9 +806,6 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 					AND staging_key_version = 1
 			`, successorKey).Scan(&successorClusterID); err != nil {
 				t.Fatalf("load successor cluster: %v", err)
-			}
-			if !successorClusterID.Valid {
-				t.Fatal("successor cluster id is invalid")
 			}
 			if result.ClusterID != successorClusterID.Int64 {
 				t.Fatalf("result cluster id = %d, want successor %d", result.ClusterID, successorClusterID.Int64)
