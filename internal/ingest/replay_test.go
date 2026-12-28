@@ -20,59 +20,42 @@ func TestReplayImportRunRebuildsReportFromSnapshotEnvelopes(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=3 skips=4 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         101,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         102,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live.ics",
+				replayOKSnapshot(t, 101, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 102, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: duplicate",
+						"SUMMARY: Duplicate one",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260501T190000Z",
+						"DTEND:20260501T210000Z",
+						"END:VEVENT",
+						"BEGIN:VEVENT",
+						"UID: duplicate",
+						"SUMMARY: Duplicate two",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260502T190000Z",
+						"END:VEVENT",
+						"BEGIN:VEVENT",
+						"UID: singleton",
+						"SUMMARY: Singleton",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260503T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live.ics",
-						FinalURL:    "https://legacy.example.test/live.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: duplicate",
-							"SUMMARY: Duplicate one",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260501T190000Z",
-							"DTEND:20260501T210000Z",
-							"END:VEVENT",
-							"BEGIN:VEVENT",
-							"UID: duplicate",
-							"SUMMARY: Duplicate two",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260502T190000Z",
-							"END:VEVENT",
-							"BEGIN:VEVENT",
-							"UID: singleton",
-							"SUMMARY: Singleton",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260503T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -133,70 +116,43 @@ func TestReplayImportRunRebuildsUniversityPerformanceVenuesReportFromRecognizedD
 			Status:     "succeeded",
 			Notes:      "links=2 candidates=3 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         701,
-					SourceName: "University of Sheffield Performance Venues listings",
-					SourceURL:  "https://performancevenues.group.shef.ac.uk/whats-on/",
+				replayOKSnapshot(t, 701, "University of Sheffield Performance Venues listings", FetchResult{
+					URL:         "https://performancevenues.group.shef.ac.uk/whats-on/",
+					ContentType: "text/html",
+					Body: universityPerformanceVenuesListingHTML(
+						"/our-events/man-in-the-mirror/",
+						"/our-events/firth-hall-choral/",
+					),
 					CapturedAt: time.Date(2026, 5, 12, 10, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://performancevenues.group.shef.ac.uk/whats-on/",
-						FinalURL:    "https://performancevenues.group.shef.ac.uk/whats-on/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body: universityPerformanceVenuesListingHTML(
-							"/our-events/man-in-the-mirror/",
-							"/our-events/firth-hall-choral/",
-						),
-						CapturedAt: time.Date(2026, 5, 12, 10, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         702,
-					SourceName: "University of Sheffield Performance Venues listings event details",
-					SourceURL:  "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
+				}, nil),
+				replayOKSnapshot(t, 702, "University of Sheffield Performance Venues listings event details", FetchResult{
+					URL:         "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
+					ContentType: "text/html",
+					Body: universityPerformanceVenuesDetailHTML(
+						"Man in the Mirror",
+						"Friday 7th August, 2026 & Saturday 8th August, 2026",
+						"Octagon Centre",
+						"7:30 pm",
+						"£35.75",
+						"Live music tribute concert.",
+						"https://performancevenues.gigantic.com/man-in-the-mirror",
+					),
 					CapturedAt: time.Date(2026, 5, 12, 10, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
-						FinalURL:    "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body: universityPerformanceVenuesDetailHTML(
-							"Man in the Mirror",
-							"Friday 7th August, 2026 & Saturday 8th August, 2026",
-							"Octagon Centre",
-							"7:30 pm",
-							"£35.75",
-							"Live music tribute concert.",
-							"https://performancevenues.gigantic.com/man-in-the-mirror",
-						),
-						CapturedAt: time.Date(2026, 5, 12, 10, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         703,
-					SourceName: "University of Sheffield Performance Venues listings event details",
-					SourceURL:  "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
+				}, nil),
+				replayOKSnapshot(t, 703, "University of Sheffield Performance Venues listings event details", FetchResult{
+					URL:         "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
+					ContentType: "text/html",
+					Body: universityPerformanceVenuesDetailHTML(
+						"Firth Hall Choral",
+						"Friday 9th August, 2026",
+						"Firth Hall",
+						"6pm",
+						"Free",
+						"Live music recital evening.",
+						"",
+					),
 					CapturedAt: time.Date(2026, 5, 12, 10, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
-						FinalURL:    "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body: universityPerformanceVenuesDetailHTML(
-							"Firth Hall Choral",
-							"Friday 9th August, 2026",
-							"Firth Hall",
-							"6pm",
-							"Free",
-							"Live music recital evening.",
-							"",
-						),
-						CapturedAt: time.Date(2026, 5, 12, 10, 3, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -254,21 +210,12 @@ func TestReplayImportRunRebuildsYellowArchReportFromSourcePageSnapshot(t *testin
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=2 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         301,
-					SourceName: "Yellow Arch listings",
-					SourceURL:  "https://www.yellowarch.com/events/",
-					CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.yellowarch.com/events/",
-						FinalURL:    "https://www.yellowarch.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "yellow_arch.html"),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 301, "Yellow Arch listings", FetchResult{
+					URL:         "https://www.yellowarch.com/events/",
+					ContentType: "text/html",
+					Body:        readFixture(t, "yellow_arch.html"),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -317,17 +264,9 @@ func TestReplayImportRunEnrichesYellowArchDescriptionsFromDetailSnapshots(t *tes
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=1 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         311,
-					SourceName: "Yellow Arch listings",
-					SourceURL:  "https://www.yellowarch.com/events/",
-					CapturedAt: time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.yellowarch.com/events/",
-						FinalURL:   "https://www.yellowarch.com/events/",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body: []byte(`
+				replayOKSnapshot(t, 311, "Yellow Arch listings", FetchResult{
+					URL: "https://www.yellowarch.com/events/",
+					Body: []byte(`
 							<script type="application/ld+json">
 							  [{
 							    "@context":"https://schema.org",
@@ -341,20 +280,11 @@ func TestReplayImportRunEnrichesYellowArchDescriptionsFromDetailSnapshots(t *tes
 							  }]
 							</script>
 						`),
-						CapturedAt: time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         312,
-					SourceName: "Yellow Arch listings event details",
-					SourceURL:  "https://www.yellowarch.com/event/jazz-hot-six-14/",
-					CapturedAt: time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.yellowarch.com/event/jazz-hot-six-14/",
-						FinalURL:   "https://www.yellowarch.com/event/jazz-hot-six-14/",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body: []byte(`
+					CapturedAt: time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 312, "Yellow Arch listings event details", FetchResult{
+					URL: "https://www.yellowarch.com/event/jazz-hot-six-14/",
+					Body: []byte(`
 							<html>
 							  <head><link rel="canonical" href="/event/jazz-hot-six-14/"></head>
 							  <body>
@@ -366,9 +296,8 @@ func TestReplayImportRunEnrichesYellowArchDescriptionsFromDetailSnapshots(t *tes
 							  </body>
 							</html>
 						`),
-						CapturedAt: time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+					CapturedAt: time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -469,34 +398,16 @@ func TestReplayImportRunUsesDeliciousClamDetailSnapshotTime(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=0 skips=1 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         403,
-					SourceName: "Delicious Clam listings",
-					SourceURL:  "https://www.deliciousclam.co.uk/events",
+				replayOKSnapshot(t, 403, "Delicious Clam listings", FetchResult{
+					URL:        "https://www.deliciousclam.co.uk/events",
+					Body:       readFixture(t, "delicious_clam_events.html"),
 					CapturedAt: time.Date(2026, 5, 25, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.deliciousclam.co.uk/events",
-						FinalURL:   "https://www.deliciousclam.co.uk/events",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       readFixture(t, "delicious_clam_events.html"),
-						CapturedAt: time.Date(2026, 5, 25, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         404,
-					SourceName: "Delicious Clam delegated event detail page",
-					SourceURL:  "https://www.skiddle.com/e/42362090",
+				}, nil),
+				replayOKSnapshot(t, 404, "Delicious Clam delegated event detail page", FetchResult{
+					URL:        "https://www.skiddle.com/e/42362090",
+					Body:       readFixture(t, "delicious_clam_detail_good.html"),
 					CapturedAt: time.Date(2026, 7, 1, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.skiddle.com/e/42362090",
-						FinalURL:   "https://www.skiddle.com/e/42362090",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       readFixture(t, "delicious_clam_detail_good.html"),
-						CapturedAt: time.Date(2026, 7, 1, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -533,36 +444,18 @@ func TestReplayImportRunRebuildsCrookesClubReportFromSourcePageAndLoungeSnapshot
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=3 skips=3 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         401,
-					SourceName: "Crookes Club listings",
-					SourceURL:  "https://crookesclub.co.uk/",
-					CapturedAt: time.Date(2026, 5, 24, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://crookesclub.co.uk/",
-						FinalURL:    "https://crookesclub.co.uk/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "crookes_club_home.html"),
-						CapturedAt:  time.Date(2026, 5, 24, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         402,
-					SourceName: "Crookes Club listings",
-					SourceURL:  "https://crookesclub.co.uk/lounge-live-music",
-					CapturedAt: time.Date(2026, 5, 24, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://crookesclub.co.uk/lounge-live-music",
-						FinalURL:    "https://crookesclub.co.uk/lounge-live-music",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "crookes_club_lounge.html"),
-						CapturedAt:  time.Date(2026, 5, 24, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 401, "Crookes Club listings", FetchResult{
+					URL:         "https://crookesclub.co.uk/",
+					ContentType: "text/html",
+					Body:        readFixture(t, "crookes_club_home.html"),
+					CapturedAt:  time.Date(2026, 5, 24, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 402, "Crookes Club listings", FetchResult{
+					URL:         "https://crookesclub.co.uk/lounge-live-music",
+					ContentType: "text/html",
+					Body:        readFixture(t, "crookes_club_lounge.html"),
+					CapturedAt:  time.Date(2026, 5, 24, 12, 2, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -683,40 +576,23 @@ func TestReplayImportRunEnrichesCafeNo9DescriptionsFromDetailSnapshots(t *testin
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=1 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         451,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9",
-					CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.wegottickets.com/Cafe9",
-						FinalURL:   "https://www.wegottickets.com/Cafe9",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body: []byte(`
+				replayOKSnapshot(t, 451, "Cafe No. 9 listings", FetchResult{
+					URL: "https://www.wegottickets.com/Cafe9",
+					Body: []byte(`
 							<h2><a href="/event/700004">An evening with Gideon Conn at Cafe No. 9</a></h2>
 							<p>0 SHEFFIELD: Cafe No. 9</p>
 							<p>P Thursday 5th November, 2026</p>
 							<p>N Door time: 7:00pm, Start time: 7:30pm</p>
 							<p>C Music - General</p>
 						`),
-						CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         452,
-					SourceName: "Cafe No. 9 listings event details",
-					SourceURL:  "https://www.wegottickets.com/event/700004",
+					CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 452, "Cafe No. 9 listings event details", FetchResult{
+					URL:        "https://www.wegottickets.com/event/700004",
+					FinalURL:   "https://wegottickets.com/f/15737/",
+					Body:       readFixture(t, "cafe9_detail.html"),
 					CapturedAt: time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.wegottickets.com/event/700004",
-						FinalURL:   "https://wegottickets.com/f/15737/",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       readFixture(t, "cafe9_detail.html"),
-						CapturedAt: time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -830,17 +706,10 @@ func TestReplayImportRunEnrichesSidneyDescriptionsFromDetailSnapshots(t *testing
 			Status:     "succeeded",
 			Notes:      "links=2 candidates=2 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         461,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.sidneyandmatilda.com/",
-						FinalURL:   "https://www.sidneyandmatilda.com/events/",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body: []byte(`
+				replayOKSnapshot(t, 461, "Sidney & Matilda listings", FetchResult{
+					URL:      "https://www.sidneyandmatilda.com/",
+					FinalURL: "https://www.sidneyandmatilda.com/events/",
+					Body: []byte(`
 							<a href="https://calendar.example.test/live.ics">Google Calendar ICS</a>
 							<a href="https://calendar.example.test/club.ics">Google Calendar ICS</a>
 							<article class="eventlist-event">
@@ -848,51 +717,23 @@ func TestReplayImportRunEnrichesSidneyDescriptionsFromDetailSnapshots(t *testing
 								<div class="eventlist-excerpt"><p>FACTORY</p></div>
 							</article>
 						`),
-						CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         462,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://calendar.example.test/live.ics",
+					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 462, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:        "https://calendar.example.test/live.ics",
+					Body:       icsBody,
 					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://calendar.example.test/live.ics",
-						FinalURL:   "https://calendar.example.test/live.ics",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       icsBody,
-						CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         463,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://calendar.example.test/club.ics",
+				}, nil),
+				replayOKSnapshot(t, 463, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:        "https://calendar.example.test/club.ics",
+					Body:       icsBody,
 					CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://calendar.example.test/club.ics",
-						FinalURL:   "https://calendar.example.test/club.ics",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       icsBody,
-						CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         464,
-					SourceName: "Sidney & Matilda listings event details",
-					SourceURL:  "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
+				}, nil),
+				replayOKSnapshot(t, 464, "Sidney & Matilda listings event details", FetchResult{
+					URL:        "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
+					Body:       readFixture(t, "sidney_detail.html"),
 					CapturedAt: time.Date(2026, 4, 20, 12, 4, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:        "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
-						FinalURL:   "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
-						Status:     "200 OK",
-						StatusCode: 200,
-						Body:       readFixture(t, "sidney_detail.html"),
-						CapturedAt: time.Date(2026, 4, 20, 12, 4, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -949,48 +790,22 @@ func TestReplayImportRunEnrichesHallamshireAllDayFromDetailSnapshots(t *testing.
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=1 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         481,
-					SourceName: "Hallamshire Hotel listings",
-					SourceURL:  homepageURL,
-					CapturedAt: time.Date(2026, 6, 1, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         homepageURL,
-						FinalURL:    homepageURL,
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="` + icsURL + `">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 6, 1, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         482,
-					SourceName: "Hallamshire Hotel Google Calendar ICS",
-					SourceURL:  icsURL,
-					CapturedAt: time.Date(2026, 6, 1, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         icsURL,
-						FinalURL:    icsURL,
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body:        icsBody,
-						CapturedAt:  time.Date(2026, 6, 1, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         483,
-					SourceName: "Hallamshire Hotel listings event details",
-					SourceURL:  detailURL,
-					CapturedAt: time.Date(2026, 6, 1, 12, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         detailURL,
-						FinalURL:    detailURL,
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body: []byte(`
+				replayOKSnapshot(t, 481, "Hallamshire Hotel listings", FetchResult{
+					URL:         homepageURL,
+					ContentType: "text/html",
+					Body:        []byte(`<a href="` + icsURL + `">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 6, 1, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 482, "Hallamshire Hotel Google Calendar ICS", FetchResult{
+					URL:         icsURL,
+					ContentType: "text/calendar",
+					Body:        icsBody,
+					CapturedAt:  time.Date(2026, 6, 1, 12, 2, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 483, "Hallamshire Hotel listings event details", FetchResult{
+					URL:         detailURL,
+					ContentType: "text/html",
+					Body: []byte(`
 							<html>
 							  <head><link rel="canonical" href="https://www.fatsoma.com/e/test/hallamshire-band"></head>
 							  <body>
@@ -1009,9 +824,8 @@ func TestReplayImportRunEnrichesHallamshireAllDayFromDetailSnapshots(t *testing.
 							  </body>
 							</html>
 						`),
-						CapturedAt: time.Date(2026, 6, 1, 12, 3, 0, 0, time.UTC),
-					}, nil),
-				},
+					CapturedAt: time.Date(2026, 6, 1, 12, 3, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -1209,51 +1023,24 @@ func TestReplayImportRunRebuildsCafeNo9PaginatedReportFromSourcePageSnapshots(t 
 			Status:     "succeeded",
 			Notes:      "links=2 candidates=2 skips=1 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         361,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9",
-					CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.wegottickets.com/Cafe9",
-						FinalURL:    "https://www.wegottickets.com/Cafe9",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "cafe9_paged_1.html"),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         362,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9/page/2",
-					CapturedAt: time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.wegottickets.com/Cafe9/page/2",
-						FinalURL:    "https://www.wegottickets.com/Cafe9/page/2",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "cafe9_paged_2.html"),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         363,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9/page/3",
-					CapturedAt: time.Date(2026, 4, 23, 19, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.wegottickets.com/Cafe9/page/3",
-						FinalURL:    "https://www.wegottickets.com/Cafe9/page/3",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<html><body><h2><a href="/event/700201">An evening with Page Three at Cafe No9</a></h2><p>0 SHEFFIELD: Cafe No9</p><p>P Friday 15th May, 2026</p><p>N Door time: 7:00pm, Start time: 7:30pm</p><p><a href="/event/700201">Event info</a></p></body></html>`),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 3, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 361, "Cafe No. 9 listings", FetchResult{
+					URL:         "https://www.wegottickets.com/Cafe9",
+					ContentType: "text/html",
+					Body:        readFixture(t, "cafe9_paged_1.html"),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 362, "Cafe No. 9 listings", FetchResult{
+					URL:         "https://www.wegottickets.com/Cafe9/page/2",
+					ContentType: "text/html",
+					Body:        readFixture(t, "cafe9_paged_2.html"),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 363, "Cafe No. 9 listings", FetchResult{
+					URL:         "https://www.wegottickets.com/Cafe9/page/3",
+					ContentType: "text/html",
+					Body:        []byte(`<html><body><h2><a href="/event/700201">An evening with Page Three at Cafe No9</a></h2><p>0 SHEFFIELD: Cafe No9</p><p>P Friday 15th May, 2026</p><p>N Door time: 7:00pm, Start time: 7:30pm</p><p><a href="/event/700201">Event info</a></p></body></html>`),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 3, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -1293,36 +1080,18 @@ func TestReplayImportRunCafeNo9PaginationRespectsGlobalLinkedPageLimit(t *testin
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=2 skips=2 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         371,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9",
-					CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.wegottickets.com/Cafe9",
-						FinalURL:    "https://www.wegottickets.com/Cafe9",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "cafe9_paged_1.html"),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         372,
-					SourceName: "Cafe No. 9 listings",
-					SourceURL:  "https://www.wegottickets.com/Cafe9/page/2",
-					CapturedAt: time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.wegottickets.com/Cafe9/page/2",
-						FinalURL:    "https://www.wegottickets.com/Cafe9/page/2",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        readFixture(t, "cafe9_paged_2.html"),
-						CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 371, "Cafe No. 9 listings", FetchResult{
+					URL:         "https://www.wegottickets.com/Cafe9",
+					ContentType: "text/html",
+					Body:        readFixture(t, "cafe9_paged_1.html"),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 372, "Cafe No. 9 listings", FetchResult{
+					URL:         "https://www.wegottickets.com/Cafe9/page/2",
+					ContentType: "text/html",
+					Body:        readFixture(t, "cafe9_paged_2.html"),
+					CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -1602,46 +1371,30 @@ func TestReplayImportRunMatchesSnapshotByFinalURL(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=1 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         201,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/redirected.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         202,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://redirect.example.test/original.ics",
+				replayOKSnapshot(t, 201, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/redirected.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 202, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://redirect.example.test/original.ics",
+					FinalURL:    "https://legacy.example.test/redirected.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: one",
+						"SUMMARY: One",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260501T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://redirect.example.test/original.ics",
-						FinalURL:    "https://legacy.example.test/redirected.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: one",
-							"SUMMARY: One",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260501T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -1668,59 +1421,34 @@ func TestReplayImportRunRejectsDuplicateICSSnapshotLookupKey(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         210,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         211,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/other.ics",
+				replayOKSnapshot(t, 210, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 211, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/other.ics",
+					FinalURL:    "https://legacy.example.test/live.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/other.ics",
-						FinalURL:    "https://legacy.example.test/live.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         212,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live.ics",
+				}, nil),
+				replayOKSnapshot(t, 212, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live.ics",
-						FinalURL:    "https://legacy.example.test/live.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -1740,23 +1468,15 @@ func TestReplayImportRunRejectsHashMismatch(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         301,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, func(envelope *SnapshotEnvelope) {
-						envelope.SHA256 = strings.Repeat("0", len(envelope.SHA256))
-					}),
-				},
+				replayOKSnapshot(t, 301, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, func(envelope *SnapshotEnvelope) {
+					envelope.SHA256 = strings.Repeat("0", len(envelope.SHA256))
+				}),
 			},
 		},
 	}
@@ -1776,21 +1496,13 @@ func TestReplayImportRunRejectsMissingICSSnapshot(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         401,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 401, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -1810,46 +1522,29 @@ func TestReplayImportRunSelectsSourceSnapshotByMetadata(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=1 candidates=1 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         601,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live.ics",
+				replayOKSnapshot(t, 601, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: one",
+						"SUMMARY: One",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260501T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live.ics",
-						FinalURL:    "https://legacy.example.test/live.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: one",
-							"SUMMARY: One",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260501T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         602,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
+				replayOKSnapshot(t, 602, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -1879,71 +1574,45 @@ func TestReplayImportRunUsesExplicitLimitNotNotes(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=2 candidates=4 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         701,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live-one.ics">Google Calendar ICS</a><a href="https://legacy.example.test/live-two.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         702,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live-one.ics",
+				replayOKSnapshot(t, 701, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live-one.ics">Google Calendar ICS</a><a href="https://legacy.example.test/live-two.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 702, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live-one.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: one",
+						"SUMMARY: One",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260501T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live-one.ics",
-						FinalURL:    "https://legacy.example.test/live-one.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: one",
-							"SUMMARY: One",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260501T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         703,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live-two.ics",
+				}, nil),
+				replayOKSnapshot(t, 703, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live-two.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: two",
+						"SUMMARY: Two",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260502T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live-two.ics",
-						FinalURL:    "https://legacy.example.test/live-two.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: two",
-							"SUMMARY: Two",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260502T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -2005,23 +1674,15 @@ func TestReplayImportRunRejectsVersionMismatch(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         801,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, func(envelope *SnapshotEnvelope) {
-						envelope.Version = 2
-					}),
-				},
+				replayOKSnapshot(t, 801, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, func(envelope *SnapshotEnvelope) {
+					envelope.Version = 2
+				}),
 			},
 		},
 	}
@@ -2041,36 +1702,20 @@ func TestReplayImportRunRejectsMultiplePageSnapshots(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         901,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
-				{
-					ID:         902,
-					SourceName: "Sidney & Matilda listings",
-					SourceURL:  "https://www.sidneyandmatilda.com/",
-					CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://www.sidneyandmatilda.com/",
-						FinalURL:    "https://www.sidneyandmatilda.com/events/",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/html",
-						Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-						CapturedAt:  time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-					}, nil),
-				},
+				replayOKSnapshot(t, 901, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+				}, nil),
+				replayOKSnapshot(t, 902, "Sidney & Matilda listings", FetchResult{
+					URL:         "https://www.sidneyandmatilda.com/",
+					FinalURL:    "https://www.sidneyandmatilda.com/events/",
+					ContentType: "text/html",
+					Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+					CapturedAt:  time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
+				}, nil),
 			},
 		},
 	}
@@ -2090,31 +1735,22 @@ func TestReplayImportRunRejectsNoPageSnapshot(t *testing.T) {
 			Status:     "succeeded",
 			Notes:      "links=0 candidates=0 skips=0 errors=0",
 			Snapshots: []ReplaySnapshot{
-				{
-					ID:         1001,
-					SourceName: "Sidney & Matilda Google Calendar ICS",
-					SourceURL:  "https://legacy.example.test/live.ics",
+				replayOKSnapshot(t, 1001, "Sidney & Matilda Google Calendar ICS", FetchResult{
+					URL:         "https://legacy.example.test/live.ics",
+					ContentType: "text/calendar",
+					Body: []byte(strings.Join([]string{
+						"BEGIN:VCALENDAR",
+						"BEGIN:VEVENT",
+						"UID: one",
+						"SUMMARY: One",
+						"LOCATION: Sidney & Matilda",
+						"DTSTART:20260501T190000Z",
+						"END:VEVENT",
+						"END:VCALENDAR",
+						"",
+					}, "\n")),
 					CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					Payload: mustReplaySnapshotPayload(t, FetchResult{
-						URL:         "https://legacy.example.test/live.ics",
-						FinalURL:    "https://legacy.example.test/live.ics",
-						Status:      "200 OK",
-						StatusCode:  200,
-						ContentType: "text/calendar",
-						Body: []byte(strings.Join([]string{
-							"BEGIN:VCALENDAR",
-							"BEGIN:VEVENT",
-							"UID: one",
-							"SUMMARY: One",
-							"LOCATION: Sidney & Matilda",
-							"DTSTART:20260501T190000Z",
-							"END:VEVENT",
-							"END:VCALENDAR",
-							"",
-						}, "\n")),
-						CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-					}, nil),
-				},
+				}, nil),
 			},
 		},
 	}
@@ -2148,49 +1784,32 @@ func TestReplayImportRunRejectsTruncatedOrFailedCalendarWithoutParsing(t *testin
 					Status:     "succeeded",
 					Notes:      "links=1 candidates=1 skips=0 errors=0",
 					Snapshots: []ReplaySnapshot{
-						{
-							ID:         1101,
-							SourceName: "Sidney & Matilda listings",
-							SourceURL:  "https://www.sidneyandmatilda.com/",
-							CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-							Payload: mustReplaySnapshotPayload(t, FetchResult{
-								URL:         "https://www.sidneyandmatilda.com/",
-								FinalURL:    "https://www.sidneyandmatilda.com/events/",
-								Status:      "200 OK",
-								StatusCode:  200,
-								ContentType: "text/html",
-								Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
-								CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-							}, nil),
-						},
-						{
-							ID:         1102,
-							SourceName: "Sidney & Matilda Google Calendar ICS",
-							SourceURL:  "https://legacy.example.test/live.ics",
+						replayOKSnapshot(t, 1101, "Sidney & Matilda listings", FetchResult{
+							URL:         "https://www.sidneyandmatilda.com/",
+							FinalURL:    "https://www.sidneyandmatilda.com/events/",
+							ContentType: "text/html",
+							Body:        []byte(`<a href="https://legacy.example.test/live.ics">Google Calendar ICS</a>`),
+							CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+						}, nil),
+						replayOKSnapshot(t, 1102, "Sidney & Matilda Google Calendar ICS", FetchResult{
+							URL:         "https://legacy.example.test/live.ics",
+							ContentType: "text/calendar",
+							Body: []byte(strings.Join([]string{
+								"BEGIN:VCALENDAR",
+								"BEGIN:VEVENT",
+								"UID: one",
+								"SUMMARY: One",
+								"LOCATION: Sidney & Matilda",
+								"DTSTART:20260501T190000Z",
+								"END:VEVENT",
+								"END:VCALENDAR",
+								"",
+							}, "\n")),
 							CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-							Payload: mustReplaySnapshotPayload(t, FetchResult{
-								URL:         "https://legacy.example.test/live.ics",
-								FinalURL:    "https://legacy.example.test/live.ics",
-								Status:      "200 OK",
-								StatusCode:  200,
-								ContentType: "text/calendar",
-								Body: []byte(strings.Join([]string{
-									"BEGIN:VCALENDAR",
-									"BEGIN:VEVENT",
-									"UID: one",
-									"SUMMARY: One",
-									"LOCATION: Sidney & Matilda",
-									"DTSTART:20260501T190000Z",
-									"END:VEVENT",
-									"END:VCALENDAR",
-									"",
-								}, "\n")),
-								CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-							}, func(envelope *SnapshotEnvelope) {
-								envelope.Truncated = tc.truncated
-								envelope.Metadata.StatusCode = tc.statusCode
-							}),
-						},
+						}, func(envelope *SnapshotEnvelope) {
+							envelope.Truncated = tc.truncated
+							envelope.Metadata.StatusCode = tc.statusCode
+						}),
 					},
 				},
 			}
@@ -2230,6 +1849,23 @@ func (s fakeReplayStore) LoadImportRun(_ context.Context, id int64) (ReplayRun, 
 	run := s.run
 	run.ID = id
 	return run, nil
+}
+
+func replayOKSnapshot(t *testing.T, id int64, name string, result FetchResult, mutate func(*SnapshotEnvelope)) ReplaySnapshot {
+	t.Helper()
+
+	if result.FinalURL == "" {
+		result.FinalURL = result.URL
+	}
+	result.Status = "200 OK"
+	result.StatusCode = 200
+	return ReplaySnapshot{
+		ID:         id,
+		SourceName: name,
+		SourceURL:  result.URL,
+		CapturedAt: result.CapturedAt,
+		Payload:    mustReplaySnapshotPayload(t, result, mutate),
+	}
 }
 
 func mustReplaySnapshotPayload(t *testing.T, result FetchResult, mutate func(*SnapshotEnvelope)) string {
