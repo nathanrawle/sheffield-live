@@ -283,21 +283,8 @@ func parseCorporationDateTime(value string) (time.Time, error) {
 }
 
 func parseCorporationStructuredDateTime(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}, fmt.Errorf("missing datetime")
-	}
-	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
-		return parsed.UTC(), nil
-	}
-	for _, layout := range []string{
-		"2006-01-02T15:04:05",
-		"2006-01-02T15:04",
-	} {
-		parsed, err := time.ParseInLocation(layout, value, time.UTC)
-		if err == nil {
-			return parsed.UTC(), nil
-		}
+	if parsed, err := parseYellowArchDateTime(value); err == nil {
+		return parsed, nil
 	}
 	return parseCorporationDateTime(value)
 }
