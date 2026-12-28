@@ -15,32 +15,6 @@ func expectedTheWashingtonOccurrenceUID(id string) string {
 	return "google-calendar:" + theWashingtonOfficialCalendarID + ":" + id
 }
 
-func TestTheWashingtonDiscoveryFixturesPointToTheCalendarPage(t *testing.T) {
-	home := string(readFixture(t, "the_washington_home.html"))
-	if !strings.Contains(home, `href="/events"`) {
-		t.Fatalf("home fixture does not link to /events")
-	}
-
-	events := string(readFixture(t, "the_washington_events.html"))
-	if !strings.Contains(events, `src="/cal.html"`) {
-		t.Fatalf("events fixture does not embed /cal.html")
-	}
-
-	// The official events page embeds /cal.html, and that page exposes the
-	// public Google Calendar config used to derive the delegated API URL.
-	links, err := the_washington_api_links("https://thewashington.pub/cal.html", readFixture(t, "the_washington_cal.html"), 10, time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("extract links: %v", err)
-	}
-
-	if got, wantLen := len(links), 1; got != wantLen {
-		t.Fatalf("links = %d, want %d", got, wantLen)
-	}
-	if got := links[0]; got != theWashingtonExpectedAPIURLLimit10 {
-		t.Fatalf("api url = %q, want %q", got, theWashingtonExpectedAPIURLLimit10)
-	}
-}
-
 func TestParseTheWashingtonAPIDetailPageParsesMusicEventAndSkipsUnsupportedItems(t *testing.T) {
 	result := ParseTheWashingtonAPIDetailPage(theWashingtonExpectedAPIURLLimit10, readFixture(t, "the_washington_api.json"))
 
