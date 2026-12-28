@@ -30,6 +30,7 @@ func TestUniversityPerformanceVenuesDetailLinksExtractOurEventsOnly(t *testing.T
 }
 
 func TestUniversityPerformanceVenuesVenueNormalizerAliases(t *testing.T) {
+	catalog := mustLoadRepoCatalog(t)
 	cases := []struct {
 		value string
 		want  string
@@ -44,7 +45,7 @@ func TestUniversityPerformanceVenuesVenueNormalizerAliases(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.value, func(t *testing.T) {
-			if got := VenueSlugForSourceLocation(UniversityOfSheffieldPerformanceVenuesSource, tc.value); got != tc.want {
+			if got := catalog.VenueSlugForSourceLocation(UniversityOfSheffieldPerformanceVenuesSource, tc.value); got != tc.want {
 				t.Fatalf("venue slug = %q, want %q", got, tc.want)
 			}
 		})

@@ -60,6 +60,7 @@ func TestNetworkSheffieldDetailPageParsesNetworkAndRoomLabels(t *testing.T) {
 		},
 	}
 
+	catalog := mustLoadRepoCatalog(t)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			result := ParseNetworkSheffieldDetailPage(tc.pageURL, readFixture(t, tc.fixture))
@@ -92,7 +93,7 @@ func TestNetworkSheffieldDetailPageParsesNetworkAndRoomLabels(t *testing.T) {
 			if got, want := candidate.URL, tc.pageURL; got != want {
 				t.Fatalf("url = %q, want %q", got, want)
 			}
-			if got, want := VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
+			if got, want := catalog.VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
 				t.Fatalf("venue slug = %q, want %q", got, want)
 			}
 		})
@@ -175,6 +176,7 @@ func TestNetworkSheffieldDetailPageDoesNotCreateRoomsForWholeVenueWording(t *tes
 }
 
 func TestNetworkSheffieldDetailPageAcceptsNetworkSheffieldVenueLabel(t *testing.T) {
+	catalog := mustLoadRepoCatalog(t)
 	body := networkSheffieldDetailFixture(
 		"Network Sheffield Launch Party",
 		"Network Sheffield",
@@ -197,7 +199,7 @@ func TestNetworkSheffieldDetailPageAcceptsNetworkSheffieldVenueLabel(t *testing.
 	if got, want := candidate.Summary, "Network Sheffield Launch Party"; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
-	if got, want := VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
+	if got, want := catalog.VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
 		t.Fatalf("venue slug = %q, want %q", got, want)
 	}
 }
