@@ -137,7 +137,10 @@ var (
 )
 
 func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip, error) {
-	node, err := ticketJSONLDEventForPage(page, raw)
+	isEventType := func(value any) bool {
+		return ticketJSONLDNodeHasEventType(value) || alderEventbriteNonMusicType(page, value)
+	}
+	node, err := ticketJSONLDEventForPageWithTypes(page, raw, isEventType)
 	if err != nil {
 		return EventCandidate{}, ParseSkip{}, err
 	}
@@ -149,11 +152,14 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 	if err != nil || skip.Reason != "" {
 		return candidate, skip, err
 	}
+	if yellowArchNodeHasType(node["@type"], "MusicEvent") {
+		return candidate, ParseSkip{}, nil
+	}
+
 	performers := alderJSONLDText(node["performer"])
-	organizer := alderJSONLDOrganizerText(node["organizer"])
+	organizer := alderJSONLDText(node["organizer"])
 	musicText := strings.Join([]string{candidate.Summary, candidate.Description, performers, organizer}, "\n")
-	music := yellowArchNodeHasType(node["@type"], "MusicEvent") || alderHasMusicSignal(musicText)
-	if !music || alderHasNonMusicSignal(musicText) {
+	if alderEventbriteNonMusicType(page, node["@type"]) || !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
 		skip = ParseSkip{UID: candidate.UID, Summary: candidate.Summary, Reason: "non-music event", Filtered: true}
 		return EventCandidate{}, skip, nil
 	}
@@ -161,11 +167,24 @@ func alderJSONLDCandidate(page *url.URL, raw []byte) (EventCandidate, ParseSkip,
 	return candidate, ParseSkip{}, nil
 }
 
-func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
-	payloads, found, err := alderDecodeFastbootShoeboxPayloads(raw)
-	if err != nil {
-		return EventCandidate{}, ParseSkip{}, err
+func alderEventbriteNonMusicType(page *url.URL, value any) bool {
+	host := sameHostKey(page.Hostname())
+	if host != "eventbrite.com" && host != "eventbrite.co.uk" {
+		return false
 	}
+	for _, kind := range []string{
+		"TheaterEvent", "ComedyEvent", "VisualArtsEvent", "FoodEvent", "BusinessEvent",
+		"LiteraryEvent", "DanceEvent", "ScreeningEvent", "SaleEvent",
+	} {
+		if yellowArchNodeHasType(value, kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSkip, error) {
+	payloads, found := alderDecodeFastbootShoeboxPayloads(raw)
 	if !found {
 		return EventCandidate{}, ParseSkip{}, fmt.Errorf("no Alder Fatsoma payload found")
 	}
@@ -192,42 +211,11 @@ func alderFatsomaCandidate(pageURL string, raw []byte) (EventCandidate, ParseSki
 		endText := ticketJSONString(attrs["ends-at"])
 
 		locationName, locationAddress := alderFatsomaLocation(included, event)
-		location, locationRaw, ok := alderVenueEvidence(locationName, locationAddress)
-		if !ok {
-			skip.Reason = "unsupported venue"
-			return EventCandidate{}, skip, nil
-		}
-
-		startAt, err := parseTicketDateTime(startText)
-		if err != nil {
-			return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Alder start time for %q: %w", title, err)
-		}
-		endAt, err := ticketOptionalEndAt(title, endText)
-		if err != nil {
-			return EventCandidate{}, ParseSkip{}, err
-		}
-
-		description := alderNormalizedDescription(ticketJSONString(attrs["description"]))
+		description := semanticDescriptionText(ticketJSONString(attrs["description"]))
 		announcement := ticketNormalizedText(ticketJSONString(attrs["announcement-message"]))
 		category := alderFatsomaCategoryName(included, event)
-		musicText := strings.Join([]string{title, description, announcement, category}, "\n")
-		if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
-			skip.Filtered = true
-			skip.Reason = "non-music event"
-			return EventCandidate{}, skip, nil
-		}
-
-		return EventCandidate{
-			UID:         pageURL,
-			Summary:     title,
-			Description: description,
-			Location:    location,
-			LocationRaw: locationRaw,
-			URL:         pageURL,
-			Status:      "Listed",
-			StartAt:     formatTime(startAt),
-			EndAt:       endAt,
-		}, ParseSkip{}, nil
+		return alderListedCandidate(pageURL, title, description, startText, endText,
+			locationName, locationAddress, announcement, category)
 	}
 
 	return EventCandidate{}, ParseSkip{}, fmt.Errorf("no Alder Fatsoma event data found")
@@ -271,6 +259,15 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 	venue, _ := event["venue"].(map[string]any)
 	locationName := ticketJSONString(venue["name"])
 	locationAddress := ticketJSONString(venue["address"])
+	description := semanticDescriptionText(ticketJSONString(event["description"]))
+	return alderListedCandidate(pageURL, title, description, startText, endText,
+		locationName, locationAddress, ticketNormalizedText(locationName))
+}
+
+func alderListedCandidate(pageURL, title, description, startText, endText,
+	locationName, locationAddress string, extraSignals ...string,
+) (EventCandidate, ParseSkip, error) {
+	skip := ParseSkip{UID: pageURL, Summary: title}
 	location, locationRaw, ok := alderVenueEvidence(locationName, locationAddress)
 	if !ok {
 		skip.Reason = "unsupported venue"
@@ -286,8 +283,7 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		return EventCandidate{}, ParseSkip{}, err
 	}
 
-	description := alderNormalizedDescription(ticketJSONString(event["description"]))
-	musicText := strings.Join([]string{title, description, ticketNormalizedText(locationName)}, "\n")
+	musicText := strings.Join(append([]string{title, description}, extraSignals...), "\n")
 	if !alderHasMusicSignal(musicText) || alderHasNonMusicSignal(musicText) {
 		skip.Filtered = true
 		skip.Reason = "non-music event"
@@ -305,10 +301,6 @@ func alderTicketpassCandidate(pageURL string, raw []byte) (EventCandidate, Parse
 		StartAt:     formatTime(startAt),
 		EndAt:       endAt,
 	}, ParseSkip{}, nil
-}
-
-func alderNormalizedDescription(value string) string {
-	return semanticDescriptionText(value)
 }
 
 func alderVenueEvidence(name, address string) (string, string, bool) {
@@ -373,10 +365,10 @@ func alderHasNonMusicSignal(value string) bool {
 	return alderMusicNegativePattern.MatchString(strings.ToLower(strings.TrimSpace(value)))
 }
 
-func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool, error) {
+func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool) {
 	matches := alderFastbootShoeboxPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
-		return nil, false, nil
+		return nil, false
 	}
 
 	payloads := make([]map[string]any, 0, len(matches))
@@ -403,7 +395,7 @@ func alderDecodeFastbootShoeboxPayloads(raw []byte) ([]map[string]any, bool, err
 		}
 	}
 
-	return payloads, found, nil
+	return payloads, found
 }
 
 func alderFatsomaEventAndIncluded(payload map[string]any) (map[string]any, map[string]map[string]any) {
@@ -495,21 +487,6 @@ func alderJSONLDText(value any) string {
 		return strings.Join(parts, "\n")
 	default:
 		return ""
-	}
-}
-
-func alderJSONLDOrganizerText(value any) string {
-	switch typed := value.(type) {
-	case map[string]any:
-		parts := make([]string, 0, 2)
-		for _, key := range []string{"name", "description"} {
-			if text := ticketJSONString(typed[key]); text != "" {
-				parts = append(parts, text)
-			}
-		}
-		return strings.Join(parts, "\n")
-	default:
-		return alderJSONLDText(value)
 	}
 }
 

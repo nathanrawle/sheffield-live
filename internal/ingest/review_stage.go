@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -162,25 +163,13 @@ func reviewStageAuthoritativeSource(catalog *Catalog, source, baseSourceName, ba
 	if len(ownedVenueSlugs) == 0 || len(candidates) == 0 {
 		return "", "", ""
 	}
-	ownedVenueSet := make(map[string]struct{}, len(ownedVenueSlugs))
-	for _, slug := range ownedVenueSlugs {
-		slug = strings.TrimSpace(slug)
-		if slug == "" {
-			continue
-		}
-		ownedVenueSet[slug] = struct{}{}
-	}
-	if len(ownedVenueSet) == 0 {
-		return "", "", ""
-	}
-
 	var authoritativeSourceName string
 	var authoritativeSourceURL string
 	var authoritativeSourceEventKey string
 	var authoritativeVenueSlug string
 	for _, candidate := range candidates {
 		venueSlug := strings.TrimSpace(candidate.VenueSlug)
-		if _, ok := ownedVenueSet[venueSlug]; !ok {
+		if !slices.Contains(ownedVenueSlugs, venueSlug) {
 			return "", "", ""
 		}
 		if authoritativeVenueSlug == "" {
@@ -263,14 +252,6 @@ func reviewStageCandidateSourceIdentities(candidate review.CandidateInput) Sourc
 	return SourceIdentities(reviewStageCandidateSourceIdentityInput(candidate))
 }
 
-func reviewStageCandidateSourceIdentityKey(candidate review.CandidateInput) (string, bool) {
-	identities := reviewStageCandidateSourceIdentities(candidate)
-	if key := identities.PrimaryKey(); key != "" {
-		return key, true
-	}
-	return "", false
-}
-
 func reviewStageHasRealSourceURL(provenance string) bool {
 	for _, part := range strings.Split(strings.TrimSpace(provenance), ";") {
 		if strings.HasPrefix(strings.TrimSpace(part), "URL ") {
@@ -278,10 +259,6 @@ func reviewStageHasRealSourceURL(provenance string) bool {
 		}
 	}
 	return false
-}
-
-func reviewStageStagingKey(cluster ReviewStageClusterInput) string {
-	return reviewStageStagingKeyFromCandidates(cluster.Candidates)
 }
 
 func reviewStageStagingKeyFromCandidates(candidates []review.CandidateInput) string {
@@ -549,22 +526,12 @@ func reviewStageFirstNonEmpty(values ...string) string {
 
 func reviewStageVenueSlug(catalog *Catalog, source string, candidate EventCandidate) string {
 	if head := VenueLocationEvidenceHead(candidate.LocationRaw); head != "" {
-		return reviewStageVenueSlugFromValue(catalog, source, head)
+		return catalog.VenueSlugForSourceLocation(source, head)
 	}
 	if location := strings.TrimSpace(candidate.Location); location != "" {
-		return reviewStageVenueSlugFromValue(catalog, source, location)
-	}
-	if catalog == nil {
-		return ""
+		return catalog.VenueSlugForSourceLocation(source, location)
 	}
 	return catalog.DefaultMissingLocationToOwnedVenueForSource(source)
-}
-
-func reviewStageVenueSlugFromValue(catalog *Catalog, source, value string) string {
-	if catalog == nil {
-		return VenueSlugFromText(value)
-	}
-	return catalog.VenueSlugForSourceLocation(source, value)
 }
 
 type reviewStageEventReviewEvidencePayload struct {
@@ -672,15 +639,15 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 	}
 	payloadBytes, _ := json.Marshal(payload)
 
-	sourceIdentityKeys, exactIdentityKeys, weakEvidence, weakReason := reviewStageClusterEvidenceIdentityKeys(cluster, candidate)
+	sourceIdentityKeys, exactIdentityKeys := reviewStageClusterEvidenceIdentityKeys(cluster, candidate)
 	fingerprintCandidate := evidenceCandidate
 	fingerprintCandidate.CandidateTitle = normalizeReviewStageDisplay(candidate.Name)
 	fingerprintMaterialBytes, _ := json.Marshal(reviewStageEventReviewEvidenceFingerprintMaterial{
 		SourceAuthority:              string(sourceAuthority),
 		SourceURL:                    sourceURL,
 		reviewStageEvidenceCandidate: fingerprintCandidate,
-		SourceIdentityKeys:           reviewStageUniqueSortedKeys(sourceIdentityKeys),
-		ExactIdentityKeys:            reviewStageUniqueSortedKeys(exactIdentityKeys),
+		SourceIdentityKeys:           sourceIdentityKeys,
+		ExactIdentityKeys:            exactIdentityKeys,
 	})
 
 	return seedstore.StageEventReviewEvidenceInput{
@@ -695,8 +662,6 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 		EvidenceFingerprint: reviewStageEventReviewEvidenceFingerprint(fingerprintMaterialBytes),
 		SourceIdentityKeys:  sourceIdentityKeys,
 		ExactIdentityKeys:   exactIdentityKeys,
-		WeakEvidence:        weakEvidence,
-		WeakEvidenceReason:  weakReason,
 	}
 }
 
@@ -726,13 +691,13 @@ func reviewStageEvidenceRooms(rooms []domain.VenueRoom) []reviewStageEvidenceRoo
 	return out
 }
 
-func reviewStageClusterEvidenceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) ([]string, []string, bool, string) {
+func reviewStageClusterEvidenceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) ([]string, []string) {
 	sourceIdentityKeys := reviewStageEventReviewSourceIdentityKeys(cluster, candidate)
 	exactIdentityKeys := reviewStageExactIdentityKeys(candidate)
 	if len(sourceIdentityKeys) == 0 && len(exactIdentityKeys) == 0 {
-		return nil, nil, true, "missing source and exact identity keys"
+		return nil, nil
 	}
-	return sourceIdentityKeys, exactIdentityKeys, false, ""
+	return sourceIdentityKeys, exactIdentityKeys
 }
 
 func reviewStageEventReviewSourceIdentityKeys(cluster ReviewStageClusterInput, candidate review.CandidateInput) []string {
@@ -741,7 +706,8 @@ func reviewStageEventReviewSourceIdentityKeys(cluster ReviewStageClusterInput, c
 	if key := strings.TrimSpace(cluster.AuthoritativeSourceEventKey); key != "" {
 		keys = append(keys, key)
 	}
-	return reviewStageUniqueSortedKeys(keys)
+	slices.Sort(keys)
+	return slices.Compact(keys)
 }
 
 func reviewStageExactIdentityKeys(candidate review.CandidateInput) []string {
@@ -777,25 +743,4 @@ func reviewStageEventReviewEvidenceFingerprint(material []byte) string {
 	writeReviewStageHashPart(sum, "event-review-evidence:v1")
 	writeReviewStageHashPart(sum, string(material))
 	return "v1:" + hex.EncodeToString(sum.Sum(nil))
-}
-
-func reviewStageUniqueSortedKeys(keys []string) []string {
-	if len(keys) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(keys))
-	out := make([]string, 0, len(keys))
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
 }

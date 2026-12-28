@@ -58,13 +58,6 @@ func NewHTTPFetcherWithMaxBodyBytes(timeout time.Duration, userAgent string, max
 	}
 	fetcher.client = &http.Client{
 		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			req.Header.Set("User-Agent", userAgent)
-			return nil
-		},
 	}
 	return fetcher, nil
 }
@@ -95,7 +88,6 @@ func (f *HTTPFetcher) FetchWithURLValidator(ctx context.Context, rawURL string, 
 				return err
 			}
 		}
-		req.Header.Set("User-Agent", f.userAgent)
 		return nil
 	}
 	client.Transport = restrictedRemoteTransport(f.client.Transport)
@@ -224,7 +216,7 @@ func publicRemoteDialContext(ctx context.Context, network, address string) (net.
 		return nil, fmt.Errorf("resolve %s: no addresses", host)
 	}
 	for _, addr := range addrs {
-		parsed, ok := netipAddr(addr.IP)
+		parsed, ok := netip.AddrFromSlice(addr.IP)
 		if !ok {
 			return nil, fmt.Errorf("resolve %s: invalid address %q", host, addr.IP.String())
 		}
@@ -241,21 +233,6 @@ func publicRemoteDialContext(ctx context.Context, network, address string) (net.
 		lastErr = err
 	}
 	return nil, lastErr
-}
-
-func netipAddr(ip net.IP) (netip.Addr, bool) {
-	if ip4 := ip.To4(); ip4 != nil {
-		var addr [4]byte
-		copy(addr[:], ip4)
-		return netip.AddrFrom4(addr), true
-	}
-	ip16 := ip.To16()
-	if ip16 == nil {
-		return netip.Addr{}, false
-	}
-	var addr [16]byte
-	copy(addr[:], ip16)
-	return netip.AddrFrom16(addr), true
 }
 
 func readBounded(r io.Reader, maxBytes int64) ([]byte, bool, error) {

@@ -137,3 +137,35 @@ func TestParseCorporationStructuredDateTimeTreatsOffsetlessTimesAsUTC(t *testing
 		t.Fatalf("legacy datetime = %q, want %q", got, want)
 	}
 }
+
+func TestExtractCorporationDetailLinksDeduplicatesBeforeLimit(t *testing.T) {
+	body := []byte(`
+		<a href="https://other.test/event/skip/">Other</a>
+		<a href="/event%2Fskip/">Escaped separator</a>
+		<a href="../event/a&amp;amp;b/?ref=one#tickets">First</a>
+		<a href="/event/a&amp;amp;b/?ref=two">Duplicate</a>
+		<a href="https://example.test/event/second/?">Second</a>
+		<a href="/event/third/">Beyond limit</a>
+	`)
+	got, err := ExtractCorporationDetailLinks("https://www.example.test/live/", body, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"https://www.example.test/event/a&amp;b/",
+		"https://example.test/event/second/?",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %#v, want %#v", got, want)
+	}
+}
+
+func TestParseCorporationStructuredDateTimeFallback(t *testing.T) {
+	got, err := parseCorporationStructuredDateTime("2026-07-16 18:00")
+	if err != nil || formatTime(got) != "2026-07-16T17:00:00Z" {
+		t.Fatalf("space-separated London time = %v, %v", got, err)
+	}
+	if _, err := parseCorporationStructuredDateTime(" "); err == nil || err.Error() != "missing datetime" {
+		t.Fatalf("blank datetime error = %v", err)
+	}
+}

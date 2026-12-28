@@ -65,11 +65,28 @@ if [[ -f delay ]]; then
 		exit 1
 	fi
 fi
-[[ ${HEALTH:-ok} == ok || $(readlink current) == "${GOOD:-}" ]] || exit 1
+if [[ -n ${GOOD:-} && $(readlink current) == "$GOOD" ]]; then
+	echo ok
+	exit 0
+fi
+[[ ${HEALTH:-ok} == ok ]] || exit 1
+if [[ ${!#} == */readyz ]]; then
+	echo "${BODY:-ok}"
+	exit "${CURL_STATUS:-0}"
+fi
 echo ok
 EOF
 printf '#!/bin/bash\nexit 0\n' > sleep
 chmod +x sudo curl sleep
+
+# Run only the public probe loop with the same curl stub.
+sed -n '/^          for path in healthz readyz; do$/,/^          done$/p' \
+	"$scripts/../.github/workflows/deploy.yml" > public-probes
+export SITE_URL=https://example.invalid
+bash -e public-probes
+BODY=unhealthy reject bash -e public-probes
+CURL_STATUS=18 reject bash -e public-probes
+
 package() {
 	tar -czf archive config bin "$@"
 	SSH_ORIGINAL_COMMAND=$(sha256sum archive | cut -d' ' -f1)
@@ -84,10 +101,15 @@ package migrations.sha256
 bash receive < archive
 active=$(readlink releases/current)
 [[ $active != initial && $(cat releases/current/sha256) == "$SSH_ORIGINAL_COMMAND" ]]
-export HEALTH=failed GOOD="$active"
+export GOOD="$active"
+for result in BODY=unhealthy CURL_STATUS=18; do
+	reject env "$result" bash receive < archive
+	[[ $(readlink releases/current) == "$active" ]]
+done
+export HEALTH=failed
 if bash receive < archive 2>log; then exit 1; fi
 grep -q 'verified readiness' log
-[[ $(readlink releases/current) == "$active" && $(wc -l < releases/restarts) -eq 3 ]]
+[[ $(readlink releases/current) == "$active" && $(wc -l < releases/restarts) -eq 7 ]]
 unset GOOD
 if bash receive < archive 2>log; then exit 1; fi
 grep -q 'Rollback failed' log

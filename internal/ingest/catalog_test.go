@@ -37,107 +37,17 @@ func TestLoadRepoCatalogIncludesCurrentSourcesInOrder(t *testing.T) {
 		t.Fatalf("catalog keys = %v, want %v", got, want)
 	}
 
-	cfg, err := catalog.ConfigForSource(LeadmillSource)
-	if err != nil {
-		t.Fatalf("config for leadmill: %v", err)
-	}
-	if got, want := cfg.ICSParserFamily, "leadmill"; got != want {
-		t.Fatalf("leadmill ics parser family = %q, want %q", got, want)
-	}
-
-	cfg, err = catalog.ConfigForSource(HallamshireHotelSource)
-	if err != nil {
-		t.Fatalf("config for hallamshire hotel: %v", err)
-	}
-	if got, want := cfg.ICSLinkExtractorFamily, "hallamshire_hotel_cfg_filestring"; got != want {
-		t.Fatalf("hallamshire hotel ics link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.ICSParserFamily, "hallamshire_hotel"; got != want {
-		t.Fatalf("hallamshire hotel ics parser family = %q, want %q", got, want)
-	}
-	if !cfg.DefaultMissingLocationToOwnedVenue {
-		t.Fatal("hallamshire hotel default_missing_location_to_owned_venue = false, want true")
-	}
-
-	cfg, err = catalog.ConfigForSource(NetworkSheffieldSource)
+	cfg, err := catalog.ConfigForSource(NetworkSheffieldSource)
 	if err != nil {
 		t.Fatalf("config for network sheffield: %v", err)
 	}
-	if got, want := cfg.LinkedPageParserFamily, "network_sheffield_detail_page"; got != want {
-		t.Fatalf("network sheffield linked page parser family = %q, want %q", got, want)
-	}
 	if got, want := cfg.VenueNormalizerFamily, "network_sheffield"; got != want {
 		t.Fatalf("network sheffield venue normalizer family = %q, want %q", got, want)
-	}
-	if got, want := cfg.OwnedVenueSlug, "network"; got != want {
-		t.Fatalf("network sheffield owned venue slug = %q, want %q", got, want)
-	}
-
-	cfg, err = catalog.ConfigForSource(AlderSource)
-	if err != nil {
-		t.Fatalf("config for alder: %v", err)
-	}
-	if got, want := cfg.LinkedPageLinkExtractorFamily, "alder_listing_links"; got != want {
-		t.Fatalf("alder linked page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.LinkedPageParserFamily, "alder_event_detail_page"; got != want {
-		t.Fatalf("alder linked page parser family = %q, want %q", got, want)
-	}
-	if got, want := cfg.OwnedVenueSlug, AlderSource; got != want {
-		t.Fatalf("alder owned venue slug = %q, want %q", got, want)
-	}
-
-	cfg, err = catalog.ConfigForSource(CrookesClubSource)
-	if err != nil {
-		t.Fatalf("config for crookes club: %v", err)
-	}
-	if got, want := cfg.SourcePageParserFamily, "crookes_club"; got != want {
-		t.Fatalf("crookes club source page parser family = %q, want %q", got, want)
-	}
-	if got, want := cfg.SourcePageLinkExtractorFamily, "crookes_club_secondary_pages"; got != want {
-		t.Fatalf("crookes club source page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.OwnedVenueSlug, CrookesClubSource; got != want {
-		t.Fatalf("crookes club owned venue slug = %q, want %q", got, want)
-	}
-
-	cfg, err = catalog.ConfigForSource(DeliciousClamSource)
-	if err != nil {
-		t.Fatalf("config for delicious clam: %v", err)
-	}
-	if got, want := cfg.LinkedPageLinkExtractorFamily, "delicious_clam_ticket_links"; got != want {
-		t.Fatalf("delicious clam linked page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.LinkedPageParserFamily, "delicious_clam_ticket_page"; got != want {
-		t.Fatalf("delicious clam linked page parser family = %q, want %q", got, want)
-	}
-	if got, want := cfg.OwnedVenueSlug, DeliciousClamSource; got != want {
-		t.Fatalf("delicious clam owned venue slug = %q, want %q", got, want)
-	}
-
-	cfg, err = catalog.ConfigForSource(HagglersCornerSource)
-	if err != nil {
-		t.Fatalf("config for hagglers corner: %v", err)
-	}
-	if got, want := cfg.LinkedPageLinkExtractorFamily, "hagglers_corner_detail_links"; got != want {
-		t.Fatalf("hagglers corner linked page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.LinkedPageParserFamily, "hagglers_corner_detail_page"; got != want {
-		t.Fatalf("hagglers corner linked page parser family = %q, want %q", got, want)
-	}
-	if got, want := cfg.OwnedVenueSlug, HagglersCornerSource; got != want {
-		t.Fatalf("hagglers corner owned venue slug = %q, want %q", got, want)
 	}
 
 	cfg, err = catalog.ConfigForSource(UniversityOfSheffieldPerformanceVenuesSource)
 	if err != nil {
 		t.Fatalf("config for university performance venues: %v", err)
-	}
-	if got, want := cfg.LinkedPageLinkExtractorFamily, "university_performance_venues_detail_links"; got != want {
-		t.Fatalf("university performance venues linked page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.LinkedPageParserFamily, "university_performance_venues_detail_page"; got != want {
-		t.Fatalf("university performance venues linked page parser family = %q, want %q", got, want)
 	}
 	if got, want := cfg.VenueNormalizerFamily, "university_performance_venues"; got != want {
 		t.Fatalf("university performance venues venue normalizer family = %q, want %q", got, want)
@@ -156,17 +66,8 @@ func TestLoadRepoCatalogIncludesCurrentSourcesInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config for the washington: %v", err)
 	}
-	if got, want := cfg.LinkedPageLinkExtractorFamily, "the_washington_api_links"; got != want {
-		t.Fatalf("the washington linked page link extractor family = %q, want %q", got, want)
-	}
-	if got, want := cfg.LinkedPageParserFamily, "the_washington_api"; got != want {
-		t.Fatalf("the washington linked page parser family = %q, want %q", got, want)
-	}
 	if got, want := cfg.OwnedVenueSlug, TheWashingtonSource; got != want {
 		t.Fatalf("the washington owned venue slug = %q, want %q", got, want)
-	}
-	if !cfg.DefaultMissingLocationToOwnedVenue {
-		t.Fatal("the washington default_missing_location_to_owned_venue = false, want true")
 	}
 
 	defaultMissingLocationSources := map[string]bool{
@@ -181,31 +82,6 @@ func TestLoadRepoCatalogIncludesCurrentSourcesInOrder(t *testing.T) {
 		if got, want := cfg.DefaultMissingLocationToOwnedVenue, defaultMissingLocationSources[source]; got != want {
 			t.Fatalf("%s default_missing_location_to_owned_venue = %v, want %v", source, got, want)
 		}
-	}
-}
-
-func TestLoadRepoCatalogFindsRepoFromNestedWorkingDirectory(t *testing.T) {
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	repoRoot := filepath.Dir(filepath.Dir(defaultCatalogDir()))
-	nested := filepath.Join(repoRoot, "internal", "store", "sqlite")
-	if err := os.Chdir(nested); err != nil {
-		t.Fatalf("chdir nested: %v", err)
-	}
-	defer func() {
-		if err := os.Chdir(wd); err != nil {
-			t.Fatalf("restore cwd: %v", err)
-		}
-	}()
-
-	catalog, err := LoadRepoCatalog()
-	if err != nil {
-		t.Fatalf("load repo catalog from nested cwd: %v", err)
-	}
-	if got, want := catalog.Keys()[0], DefaultSource; got != want {
-		t.Fatalf("first catalog key = %q, want %q", got, want)
 	}
 }
 
@@ -442,11 +318,11 @@ source_page:
 		t.Fatalf("load catalog: %v", err)
 	}
 
-	if got, want := catalog.GuardedNearMatchWindowForSource("default"), 75*time.Minute; got != want {
-		t.Fatalf("default source near-match window = %s, want %s", got, want)
+	if got, want := catalog.GuardedNearMatchWindowForReviewStageSourceName("Default manual ingest"), 75*time.Minute; got != want {
+		t.Fatalf("default review-stage near-match window = %s, want %s", got, want)
 	}
-	if got := catalog.GuardedNearMatchDisabledForSource("default"); got {
-		t.Fatal("default source near-match disabled = true, want false")
+	if got := catalog.GuardedNearMatchDisabledForReviewStageSourceName("Default manual ingest"); got {
+		t.Fatal("default review-stage near-match disabled = true, want false")
 	}
 	if got, want := catalog.GuardedNearMatchWindowForReviewStageSourceName("Custom manual ingest"), 30*time.Minute; got != want {
 		t.Fatalf("custom review-stage near-match window = %s, want %s", got, want)

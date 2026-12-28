@@ -3,12 +3,10 @@
   <h1>Event review cluster #{{.EventReviewDetail.Summary.ID}}</h1>
   <p class="lede">Event review detail.</p>
   <p class="review-group-meta">
-    {{if .HasEventReviewStorage}}<a href="/admin/review">Review queue</a>{{end}}
-    {{if .HasEventReviewStorage}} · <a href="/admin/event-review/history">Event review history</a>{{end}}
-    {{if and .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    {{if .HasImportHistory}}<a href="/admin/import-runs">Import history</a>{{end}}
-    {{if or .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    <a href="/admin/venues">Provisional venues</a>
+    <a href="/admin/review">Review queue</a>
+    · <a href="/admin/event-review/history">Event review history</a>
+    {{if .HasImportHistory}} · <a href="/admin/import-runs">Import history</a>{{end}}
+    {{if .HasVenueAdmin}} · <a href="/admin/venues">Provisional venues</a>{{end}}
     {{if .HasGenreConfiguration}} · <a href="/admin/configuration">Configuration</a>{{end}}
   </p>
 </section>
@@ -50,7 +48,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Start</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.DisplayStartAt}}{{dateShortPtr .}} {{timeShortPtr .}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Conflict</div>
@@ -68,23 +65,13 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Candidate count</div>
       <div class="review-summary-value">{{.CandidateCount}} active evidence row{{if ne .CandidateCount 1}}s{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Ready for new-listing resolver</div>
       <div class="review-summary-value">{{if .NewListingScope}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
-      <div class="review-summary-candidate">&nbsp;</div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Payload warnings</div>
@@ -95,7 +82,6 @@
         </ul>
         {{else}}No payload warnings.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   <h3>Active evidence candidates</h3>
@@ -177,7 +163,7 @@
           <td>
             {{if .BlockingReasons}}
             <ul>{{range .BlockingReasons}}<li>{{.}}</li>{{end}}</ul>
-            {{else if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptSupportingSource}}
+            {{else if $.EventReviewCanAcceptSupportingSource}}
             <form method="post" class="review-inline-form">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
@@ -263,7 +249,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Comparison scope</div>
       <div class="review-summary-value">{{if .CandidateComparisonScope}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Comparison blocking reasons</div>
@@ -274,7 +259,6 @@
         </ul>
         {{else}}No blocking reasons.{{end}}
       </div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   <div class="review-matrix-wrap">
@@ -381,13 +365,7 @@
               {{with .ChoiceUpdatedAt}}<br><small>{{dateShortPtr .}} {{timeShortPtr .}}</small>{{end}}
             </td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-              {{else}}
-                No source link
-              {{end}}
+              {{template "eventReviewSourceIdentityLink" .}}
             </td>
           </tr>
           {{end}}
@@ -404,41 +382,28 @@
       <div class="review-summary-row">
         <div class="review-summary-label">Ready to accept selected candidate</div>
         <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
-        <div class="review-summary-label">Blocking reasons</div>
-        <div class="review-summary-value">
-          {{if .BlockingReasons}}
-          <ul>
-            {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-          </ul>
-          {{else}}No blocking reasons.{{end}}
-        </div>
-        <div class="review-summary-candidate">&nbsp;</div>
+        {{template "reviewBlockingReasons" .}}
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Selected evidence</div>
         <div class="review-summary-value">{{if .EvidenceID}}evidence #{{.EvidenceID}}<br><small><code>{{.EvidenceFingerprint}}</code></small>{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Title</div>
         <div class="review-summary-value">{{blankValue .Title}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Venue</div>
         <div class="review-summary-value">{{if .VenueSlug}}<code>{{.VenueSlug}}</code>{{if .VenueText}}<br>{{.VenueText}}{{end}}{{else if .VenueText}}{{.VenueText}}{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Start</div>
         <div class="review-summary-value">{{with .StartAt}}{{dateShortPtr .}} {{timeShortPtr .}}{{else}}&mdash;{{end}}</div>
-        <div class="review-summary-candidate">&nbsp;</div>
       </div>
     </div>
-    {{if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptSelectedImportCandidate}}
+    {{if $.EventReviewCanAcceptSelectedImportCandidate}}
     <h4>Accept selected candidate</h4>
     <p class="notice">The store will recheck the selected candidate and current cluster version before applying the resolution.</p>
     <form method="post" class="review-form">
@@ -459,7 +424,6 @@
           </tr>
         </thead>
         <tbody>
-          {{if .SelectedSourceKeys}}
           {{range .SelectedSourceKeys}}
           <tr>
             <td>
@@ -479,7 +443,6 @@
               {{end}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No selected source keys.</td>
@@ -499,21 +462,14 @@
           </tr>
         </thead>
         <tbody>
-          {{if .ExactKeys}}
           {{range .ExactKeys}}
           <tr>
             <td><code>{{.NormalizedKey}}</code></td>
             <td><code>{{.IdentityKeyHash}}</code></td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-              {{else}}
-                No live match
-              {{end}}
+              {{template "eventReviewExactIdentityLink" .}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No exact identity keys.</td>
@@ -533,22 +489,14 @@
           </tr>
         </thead>
         <tbody>
-          {{if .SourceKeys}}
           {{range .SourceKeys}}
           <tr>
             <td><code>{{.SourceIdentityKey}}</code></td>
             <td>{{if .SourceName}}{{.SourceName}}{{else}}Source #{{.SourceID}}{{end}}</td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-              {{else}}
-                No source link
-              {{end}}
+              {{template "eventReviewSourceIdentityLink" .}}
             </td>
           </tr>
-          {{end}}
           {{else}}
           <tr>
             <td colspan="3" class="empty-state">No source identity keys.</td>
@@ -593,12 +541,7 @@
               <li>
                 <code>{{.NormalizedKey}}</code><br>
                 <small>hash <code>{{.IdentityKeyHash}}</code></small><br>
-                {{if .LinkedEventID}}
-                  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                {{else}}
-                  No live match
-                {{end}}
+                {{template "eventReviewExactIdentityLink" .}}
               </li>
               {{end}}
             </ul>
@@ -613,13 +556,7 @@
               <li>
                 <code>{{.SourceIdentityKey}}</code><br>
                 <small>{{if .SourceName}}{{.SourceName}}{{else}}Source #{{.SourceID}}{{end}}</small><br>
-                {{if .LinkedEventID}}
-                  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                  <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-                {{else}}
-                  No source link
-                {{end}}
+                {{template "eventReviewSourceIdentityLink" .}}
               </li>
               {{end}}
             </ul>
@@ -636,7 +573,7 @@
       </tbody>
     </table>
   </div>
-  {{if and (eq $.EventReviewDetail.Summary.Status "open") $.EventReviewCanAcceptImportListing}}
+  {{if $.EventReviewCanAcceptImportListing}}
   <h3>Accept new listing</h3>
   <p class="notice">The store will recheck slug, exact identity, source, and near-match conflicts before insertion.</p>
   <form method="post" class="review-form">
@@ -667,28 +604,17 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Proposed title</div>
       <div class="review-summary-value">{{if .DraftTitle}}{{.DraftTitle}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Proposed slug</div>
       <div class="review-summary-value">{{if .DraftSlug}}{{.DraftSlug}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Ready to apply</div>
       <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
-      <div class="review-summary-candidate">&nbsp;</div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     {{if .SlugConflictEventID}}
     <div class="review-summary-row">
@@ -718,23 +644,13 @@
     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
     <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
     <input type="hidden" name="action" value="resolve_title_slug_conflict">
-    <input type="hidden" name="mode" value="merge_duplicate">
     <input type="hidden" name="original_canonical_event_id" value="{{.CanonicalEventID}}">
     <input type="hidden" name="slug_conflict_event_id" value="{{.SlugConflictEventID}}">
     <input type="hidden" name="draft_title" value="{{.DraftTitle}}">
     <input type="hidden" name="draft_slug" value="{{.DraftSlug}}">
-    <button type="submit" class="button">Merge duplicate and apply title</button>
-  </form>
-  <form method="post" class="review-form">
-    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-    <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
-    <input type="hidden" name="action" value="resolve_title_slug_conflict">
-    <input type="hidden" name="mode" value="keep_separate_no_change">
-    <input type="hidden" name="original_canonical_event_id" value="{{.CanonicalEventID}}">
-    <input type="hidden" name="slug_conflict_event_id" value="{{.SlugConflictEventID}}">
-    <input type="hidden" name="draft_title" value="{{.DraftTitle}}">
-    <input type="hidden" name="draft_slug" value="{{.DraftSlug}}">
-    <button type="submit" class="button">Keep separate without title change</button>
+    <button type="submit" class="button" name="mode" value="merge_duplicate">Merge duplicate and apply title</button>
+    <br>
+    <button type="submit" class="button" name="mode" value="keep_separate_no_change">Keep separate without title change</button>
   </form>
   {{end}}
 </section>
@@ -857,22 +773,18 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Recorded</div>
       <div class="review-summary-value">{{dateShort .CreatedAt}} {{timeShort .CreatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Updated</div>
       <div class="review-summary-value">{{dateShort .UpdatedAt}} {{timeShort .UpdatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Discard reason</div>
       <div class="review-summary-value">{{blankValue .DiscardReason}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Repair run</div>
       <div class="review-summary-value">{{with .RepairRunID}}run #{{.}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     {{with .AppliedImportListing}}
     <div class="review-summary-row">
@@ -900,7 +812,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Applied title repair</div>
       <div class="review-summary-value">event #{{.EventID}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Old title</div>
@@ -917,7 +828,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Resolved title slug conflict</div>
       <div class="review-summary-value">{{.Mode}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Original event</div>
@@ -945,7 +855,6 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Superseded by</div>
       <div class="review-summary-value">{{with .SupersededByClusterID}}<a href="/admin/event-review/{{.}}">cluster #{{.}}</a>{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
   {{if .SnapshotParseWarning}}
@@ -970,10 +879,6 @@
           <th scope="row">event #{{.EventID}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</th>
           <td>{{.Action}}</td>
           <td>{{blankValue .Reason}}</td>
-        </tr>
-        {{else}}
-        <tr>
-          <td colspan="3" class="empty-state">No applied live actions recorded.</td>
         </tr>
         {{end}}
       </tbody>
@@ -1012,12 +917,10 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Status</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.Status}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Version</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.Version}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Staging key</div>
@@ -1037,22 +940,18 @@
     <div class="review-summary-row">
       <div class="review-summary-label">Evidence</div>
       <div class="review-summary-value">{{.EventReviewDetail.Summary.EvidenceCount}} active evidence link{{if ne .EventReviewDetail.Summary.EvidenceCount 1}}s{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Updated</div>
       <div class="review-summary-value">{{dateShort .EventReviewDetail.Summary.UpdatedAt}} {{timeShort .EventReviewDetail.Summary.UpdatedAt}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Latest import run</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.LatestImportRunID}}{{if $.HasImportRunDetail}}<a href="/admin/import-runs/{{.}}">run #{{.}}</a>{{else}}run #{{.}}{{end}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Latest repair run</div>
       <div class="review-summary-value">{{with .EventReviewDetail.Summary.LatestRepairRunID}}run #{{.}}{{else}}&mdash;{{end}}</div>
-      <div class="review-summary-candidate">&nbsp;</div>
     </div>
   </div>
 </section>
@@ -1358,28 +1257,36 @@
   </div>
 </section>
 
+{{define "reviewChoiceHeader"}}
+<thead>
+  <tr>
+    <th scope="col">Field</th>
+    <th scope="col">Kind</th>
+    <th scope="col">Event</th>
+    <th scope="col">Evidence</th>
+    <th scope="col">Value</th>
+  </tr>
+</thead>
+{{end}}
+
+{{define "reviewChoiceRow"}}
+<tr>
+  <th scope="row">{{.FieldName}}</th>
+  <td>{{.ChoiceKind}}</td>
+  <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
+  <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
+  <td>{{blankValue .Value}}</td>
+</tr>
+{{end}}
+
 <section class="section-block">
   <h2>Canonical choices</h2>
   <div class="review-matrix-wrap">
     <table class="review-matrix">
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Event</th>
-          <th scope="col">Evidence</th>
-          <th scope="col">Value</th>
-        </tr>
-      </thead>
+      {{template "reviewChoiceHeader" .}}
       <tbody>
         {{range .EventReviewDetail.CanonicalChoices}}
-        <tr>
-          <th scope="row">{{.FieldName}}</th>
-          <td>{{.ChoiceKind}}</td>
-          <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
-          <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
-          <td>{{blankValue .Value}}</td>
-        </tr>
+        {{template "reviewChoiceRow" .}}
         {{else}}
         <tr>
           <td colspan="5" class="empty-state">No canonical choices stored.</td>
@@ -1394,24 +1301,10 @@
   <h2>Draft choices</h2>
   <div class="review-matrix-wrap">
     <table class="review-matrix">
-      <thead>
-        <tr>
-          <th scope="col">Field</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Event</th>
-          <th scope="col">Evidence</th>
-          <th scope="col">Value</th>
-        </tr>
-      </thead>
+      {{template "reviewChoiceHeader" .}}
       <tbody>
         {{range .EventReviewDetail.DraftChoices}}
-        <tr>
-          <th scope="row">{{.FieldName}}</th>
-          <td>{{.ChoiceKind}}</td>
-          <td>{{with .EventID}}event #{{.}}{{else}}&mdash;{{end}}{{with .EventSlug}}<small>{{.}}</small>{{end}}</td>
-          <td>{{with .EvidenceID}}evidence #{{.}}{{else}}&mdash;{{end}}{{with .EvidenceFingerprint}}<small>{{.}}</small>{{end}}</td>
-          <td>{{blankValue .Value}}</td>
-        </tr>
+        {{template "reviewChoiceRow" .}}
         {{else}}
         <tr>
           <td colspan="5" class="empty-state">No draft choices stored.</td>
@@ -1451,3 +1344,33 @@
     </table>
   </div>
 </section>
+
+{{define "eventReviewSourceIdentityLink"}}
+{{if .LinkedEventID}}
+  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
+  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
+  <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
+{{else}}
+  No source link
+{{end}}
+{{end}}
+
+{{define "eventReviewExactIdentityLink"}}
+{{if .LinkedEventID}}
+  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
+  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
+{{else}}
+  No live match
+{{end}}
+{{end}}
+
+{{define "reviewBlockingReasons"}}
+<div class="review-summary-label">Blocking reasons</div>
+<div class="review-summary-value">
+  {{if .BlockingReasons}}
+  <ul>
+    {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{else}}No blocking reasons.{{end}}
+</div>
+{{end}}

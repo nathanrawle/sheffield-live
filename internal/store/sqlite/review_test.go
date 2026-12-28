@@ -23,41 +23,8 @@ const (
 
 type testSupportingSourceMetadata struct{}
 
-func (testSupportingSourceMetadata) OwnedVenueSlugForSource(string) string {
-	return ""
-}
-
-func (testSupportingSourceMetadata) ReviewStageSourceNameForSource(source string) string {
-	if source == "fixture-supporting" {
-		return testSupportingSourceName
-	}
-	return ""
-}
-
 func (testSupportingSourceMetadata) OwnedVenueSlugForReviewStageSourceName(string) string {
 	return ""
-}
-
-func (testSupportingSourceMetadata) NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	if source == "fixture-supporting" {
-		return "leadmill"
-	}
-	return ""
-}
-
-func (testSupportingSourceMetadata) NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	if sourceName == testSupportingSourceName {
-		return "leadmill"
-	}
-	return ""
-}
-
-func (testSupportingSourceMetadata) GuardedNearMatchDisabledForSource(string) bool {
-	return false
-}
-
-func (testSupportingSourceMetadata) GuardedNearMatchWindowForSource(string) time.Duration {
-	return 0
 }
 
 func (testSupportingSourceMetadata) GuardedNearMatchDisabledForReviewStageSourceName(string) bool {
@@ -130,22 +97,28 @@ func TestAuthoritativeDescriptionUsablePolicy(t *testing.T) {
 	}
 }
 
-func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+func openRepairTestStore(t *testing.T, sourceMetadata ...ingest.SourceMetadataLookup) (*Store, *sql.DB) {
+	t.Helper()
 
-	st, err := Open(path)
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := Open(path, sourceMetadata...)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
 			t.Fatalf("close store: %v", err)
 		}
-	}()
+	})
 
 	db := mustRawDB(t, path)
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
+	return st, db
+}
+
+func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *testing.T) {
+	ctx := context.Background()
+	st, db := openRepairTestStore(t)
 
 	blankSlug := mustPromoteCafeNo9Event(t, st, "blank-eligible", "Blank Eligible", "2026-05-10T18:30:00Z", "")
 	generatedSlug := mustPromoteCafeNo9Event(t, st, "generated-eligible", "Generated Eligible", "2026-05-11T18:30:00Z", "#block-d4b153a9777175667262 { --tweak-text-block-radius: 0px; } @media screen {}")
@@ -154,7 +127,7 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 	beforeEvents := mustCount(t, db, "events")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -167,7 +140,7 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 				cafeNo9RepairCandidate("new-skipped", "New Skipped", "2026-05-13T18:30:00Z", "No existing event should be created by repair."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -199,22 +172,38 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 	assertEventDescription(t, st, cleanSlug, "Existing clean description.")
 }
 
+func TestRepairAuthoritativeEventDescriptionCanceledBeforeWrite(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "sheffield-live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	slug := mustPromoteCafeNo9Event(t, st, "cancel-repair", "Cancel Repair", "2026-05-10T18:30:00Z", "")
+	incoming, ok := st.EventBySlug(slug)
+	if !ok {
+		t.Fatalf("missing event %q", slug)
+	}
+	incoming.Description = "Replacement description."
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, err = st.repairAuthoritativeEventDescription(ctx, incoming, "cancel-repair", true, func() (int64, error) {
+		if got := st.db.Stats().InUse; got != 0 {
+			t.Fatalf("connections in use before repair run = %d, want 0", got)
+		}
+		cancel()
+		return 1, nil
+	})
+	if err != context.Canceled {
+		t.Fatalf("repair error = %v, want context.Canceled", err)
+	}
+	assertEventDescription(t, st, slug, "")
+}
+
 func TestRepairEventDescriptionsFromReportDryRunDoesNotMutate(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	slug := mustPromoteCafeNo9Event(t, st, "dry-run-eligible", "Dry Run Eligible", "2026-05-10T18:30:00Z", "")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
@@ -247,20 +236,7 @@ func TestRepairEventDescriptionsFromReportDryRunDoesNotMutate(t *testing.T) {
 
 func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "cross-source-slug"
@@ -272,7 +248,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 	slug := mustLiveEventSlug(t, name, "cafe-no-9", startAt)
 	mustInsertRepairLegacyEvent(t, db, otherSourceID, slug, "cafe-no-9", name, startAt, "")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -282,7 +258,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the cross-source slug case."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -295,20 +271,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 
 func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSource(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "cross-source-fingerprint"
@@ -319,7 +282,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 	otherSourceID := mustEnsureSourceID(t, st, "Different manual ingest", "https://different.example.test/events")
 	mustInsertRepairLegacyEvent(t, db, otherSourceID, "legacy-cross-source-fingerprint", "cafe-no-9", name, startAt, "")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -329,7 +292,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the cross-source fingerprint case."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -342,20 +305,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 
 func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLink(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "same-source-legacy"
@@ -367,7 +317,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 	mustInsertRepairLegacyEvent(t, db, sourceID, slug, "cafe-no-9", name, startAt, "")
 	beforeLinks := mustCount(t, db, "event_source_links")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -377,7 +327,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the same-source legacy event."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -393,20 +343,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 
 func TestRepairEventTitlesFromReportDryRunDoesNotMutateAuthoritativeEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -454,20 +391,7 @@ func TestRepairEventTitlesFromReportDryRunDoesNotMutateAuthoritativeEvent(t *tes
 
 func TestRepairEventTitlesFromReportDryRunDoesNotStageSupportingReview(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -510,20 +434,7 @@ func TestRepairEventTitlesFromReportDryRunDoesNotStageSupportingReview(t *testin
 
 func TestRepairEventTitlesFromReportAppliesAuthoritativeLegacyEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -577,20 +488,7 @@ func TestRepairEventTitlesFromReportAppliesAuthoritativeLegacyEvent(t *testing.T
 
 func TestTitleRepairMatchersIgnoreWithheldRows(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -633,20 +531,7 @@ func TestTitleRepairMatchersIgnoreWithheldRows(t *testing.T) {
 
 func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -721,14 +606,8 @@ func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testi
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate repaired event source links: %v", err)
 	}
-	canonicalKey, ok := ingest.SourceIdentityKey(uid)
-	if !ok {
-		t.Fatalf("canonical source identity key for %q not available", uid)
-	}
-	detailKey, ok := ingest.SourceIdentityKey(detailURL)
-	if !ok {
-		t.Fatalf("canonical source identity key for %q not available", detailURL)
-	}
+	canonicalKey := mustSourceIdentityKey(t, uid)
+	detailKey := mustSourceIdentityKey(t, detailURL)
 	for _, want := range []string{uid, canonicalKey, detailKey} {
 		if !linkedKeys[want] {
 			t.Fatalf("missing linked source event key %q in %#v", want, linkedKeys)
@@ -738,20 +617,7 @@ func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testi
 
 func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -764,49 +630,15 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 	sourceID := mustEnsureSourceID(t, st, source, feedURL)
 	dirtySlug := mustLiveEventSlug(t, dirty, "leadmill", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "leadmill", dirty, startAt, "Existing description.")
-	var dirtyID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, dirtySlug).Scan(&dirtyID); err != nil {
-		t.Fatalf("lookup dirty event id: %v", err)
-	}
+	dirtyID := mustEventIDBySlug(t, db, dirtySlug)
 	otherSlug := mustLiveEventSlug(t, "Linked Other Event", "leadmill", "2026-05-10T19:30:00Z")
 	mustInsertRepairLegacyEvent(t, db, sourceID, otherSlug, "leadmill", "Linked Other Event", "2026-05-10T19:30:00Z", "Other description.")
-	var otherID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, otherSlug).Scan(&otherID); err != nil {
-		t.Fatalf("lookup other event id: %v", err)
-	}
+	otherID := mustEventIDBySlug(t, db, otherSlug)
 
-	uidKey, ok := ingest.SourceIdentityKey(uid)
-	if !ok {
-		t.Fatalf("normalize uid %q", uid)
-	}
-	urlKey, ok := ingest.SourceIdentityKey(detailURL)
-	if !ok {
-		t.Fatalf("normalize detail url %q", detailURL)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, dirtyID, sourceID, uidKey, "2026-05-09T10:00:00Z", "2026-05-09T10:00:00Z"); err != nil {
-		t.Fatalf("insert uid source link: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, otherID, sourceID, urlKey, "2026-05-09T10:00:00Z", "2026-05-09T10:00:00Z"); err != nil {
-		t.Fatalf("insert url source link: %v", err)
-	}
+	uidKey := mustSourceIdentityKey(t, uid)
+	urlKey := mustSourceIdentityKey(t, detailURL)
+	mustInsertAuthoritativeSourceLink(t, db, dirtySlug, source, feedURL, uidKey)
+	mustInsertAuthoritativeSourceLink(t, db, otherSlug, source, feedURL, urlKey)
 
 	repair, err := st.RepairEventTitlesFromReport(ctx, mustReviewCatalog(t), leadmillTitleRepairReport(startAt, uid, dirty, detailURL), true)
 	if err != nil {
@@ -841,20 +673,7 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 
 func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -864,7 +683,9 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	dirtySlug := mustLiveEventSlug(t, dirty, "leadmill", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "leadmill", dirty, startAt, "Existing description.")
 
-	repair, err := st.RepairEventTitlesFromReport(ctx, mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty), true)
+	catalog, report := mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty)
+	assertTitleRepairPreview(t, st, catalog, report, 0)
+	repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles: %v", err)
 	}
@@ -939,7 +760,8 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	}
 
 	firstRepairRunID := repair.RepairRunID
-	repair, err = st.RepairEventTitlesFromReport(ctx, mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty), true)
+	assertTitleRepairPreview(t, st, catalog, report, repair.Changes[0].EventReviewClusterID)
+	repair, err = st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles again: %v", err)
 	}
@@ -962,20 +784,7 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 
 func TestRepairEventTitlesFromReportJSONUsesEventReviewClusterFields(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1040,20 +849,7 @@ func TestRepairEventTitlesFromReportJSONUsesEventReviewClusterFields(t *testing.
 
 func TestRepairEventTitlesFromReportStagesSupportingReviewWhenCleanDuplicateExists(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1140,20 +936,7 @@ func TestRepairEventTitlesFromReportStagesSupportingReviewWhenCleanDuplicateExis
 
 func TestRepairEventTitlesFromReportSkipsSeparatedSupportingSlugConflict(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt      = "2026-05-10T18:30:00Z"
@@ -1206,20 +989,7 @@ func TestRepairEventTitlesFromReportSkipsSeparatedSupportingSlugConflict(t *test
 
 func TestRepairEventTitlesFromReportSharesOneRepairRunAcrossMultipleStages(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAtA = "2026-05-10T18:30:00Z"
@@ -1265,20 +1035,7 @@ func TestRepairEventTitlesFromReportSharesOneRepairRunAcrossMultipleStages(t *te
 
 func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateExists(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -1293,7 +1050,9 @@ func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateE
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt, "Dirty duplicate.")
 	mustInsertRepairLegacyEvent(t, db, sourceID, cleanSlug, "yellow-arch", clean, startAt, "Clean duplicate.")
 
-	repair, err := st.RepairEventTitlesFromReport(ctx, mustReviewCatalog(t), yellowArchTitleRepairReport(startAt, dirty), true)
+	catalog, report := mustReviewCatalog(t), yellowArchTitleRepairReport(startAt, dirty)
+	assertTitleRepairPreview(t, st, catalog, report, 0)
+	repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles: %v", err)
 	}
@@ -1344,24 +1103,21 @@ func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateE
 	if cluster.Summary.LatestRepairRunID == nil || *cluster.Summary.LatestRepairRunID != repair.RepairRunID {
 		t.Fatalf("latest repair run id = %v, want %d", cluster.Summary.LatestRepairRunID, repair.RepairRunID)
 	}
+
+	assertTitleRepairPreview(t, st, catalog, report, repair.Changes[0].EventReviewClusterID)
+	again, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.EventReviewClustersCreated != 0 || again.EventReviewClustersReused != 1 ||
+		again.Changes[0].Result != "event_review_reused" || again.Changes[0].EventReviewClusterID != repair.Changes[0].EventReviewClusterID {
+		t.Fatalf("expected reuse of the same review: %+v", again)
+	}
 }
 
 func TestRepairEventTitlesFromReportReusesTerminalEventReviewClusterWithoutMutation(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1449,20 +1205,7 @@ func TestRepairEventTitlesFromReportReusesTerminalEventReviewClusterWithoutMutat
 
 func TestRepairEventTitlesFromReportSkipsAuthoritativeConflictWithDifferentIdentity(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt       = "2026-05-10T18:30:00Z"
@@ -1501,20 +1244,7 @@ func TestRepairEventTitlesFromReportSkipsAuthoritativeConflictWithDifferentIdent
 
 func TestRepairEventTitlesFromReportDoesNotStageSupportingReviewForAuthoritativeEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1557,7 +1287,7 @@ func TestLoadEventPreservesExplicitZeroZeroFocus(t *testing.T) {
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	eventSlug := "zero-focus-event"
 	if _, err := st.db.Exec(`
@@ -1608,34 +1338,10 @@ func TestUpsertEventTxPreservesExistingImageFieldsWhenImageURLBlank(t *testing.T
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-blank-image"
-	if _, err := st.db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
-		t.Fatalf("insert event: %v", err)
-	}
+	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
 
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1685,34 +1391,10 @@ func TestUpsertEventTxReplacesImageFieldsWhenImageURLNonEmpty(t *testing.T) {
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-replace-image"
-	if _, err := st.db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
-		t.Fatalf("insert event: %v", err)
-	}
+	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
 
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1750,6 +1432,36 @@ func TestUpsertEventTxReplacesImageFieldsWhenImageURLNonEmpty(t *testing.T) {
 	}
 
 	assertEventImageFields(t, st.db, slug, "/media/events/replaced.jpg", "https://example.test/replaced.jpg", "Replaced alt", 1200, 800, 0, 0)
+}
+
+func insertImageUpsertEvent(t *testing.T, db *sql.DB, slug string, venueID, sourceID int64) {
+	t.Helper()
+
+	if _, err := db.Exec(`
+		INSERT INTO events (
+			slug,
+			venue_id,
+			source_id,
+			name,
+			start_at,
+			end_at,
+			genre,
+			status,
+			description,
+			image_url,
+			image_source_url,
+			image_alt,
+			image_width,
+			image_height,
+			image_focus_x,
+			image_focus_y,
+			last_checked_at,
+			origin,
+			publication_state
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
+		t.Fatalf("insert event: %v", err)
+	}
 }
 
 func assertEventImageFields(t *testing.T, db *sql.DB, slug, wantURL, wantSourceURL, wantAlt string, wantWidth, wantHeight, wantFocusX, wantFocusY int) {
@@ -1842,10 +1554,7 @@ func TestPromoteSingletonReviewClusterIfMissingPromotesNetworkRoomUnderCanonical
 
 	sourceName := "Network Sheffield manual ingest"
 	sourceURL := "https://www.networksheffield.co.uk/event/godeth-network-sheffield/"
-	sourceEventKey, ok := ingest.SourceIdentityKey(sourceURL)
-	if !ok {
-		t.Fatalf("source identity key not available for %q", sourceURL)
-	}
+	sourceEventKey := mustSourceIdentityKey(t, sourceURL)
 
 	slug, promoted, err := st.PromoteSingletonReviewClusterIfMissing(ctx, ingest.ReviewStageClusterInput{
 		Title:                       "Network Sheffield singleton",
@@ -1936,7 +1645,7 @@ func TestPromoteSingletonReviewClusterIfMissingSkipsInferredAuthoritativeStart(t
 		}
 	}()
 
-	sourceName := "Fixture authoritative manual ingest"
+	sourceName := "The Leadmill manual ingest"
 	sourceURL := "https://fixture.example.test/calendar.ics"
 	beforeEvents := mustCount(t, st.db, "events")
 
@@ -1968,6 +1677,66 @@ func TestPromoteSingletonReviewClusterIfMissingSkipsInferredAuthoritativeStart(t
 	if got := mustCount(t, st.db, "events"); got != beforeEvents {
 		t.Fatalf("events rows = %d, want %d", got, beforeEvents)
 	}
+}
+
+func TestSupportingSingletonRefreshesMatchedEventGenre(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := Open(path, testSupportingSourceMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const name = "Fixture Quartet"
+	const start = "2026-06-06T18:30:00Z"
+	slug := mustLiveEventSlug(t, name, "leadmill", start)
+	sourceID := insertStoreTestSource(t, st.db)
+	mustInsertRepairLegacyEvent(t, st.db, sourceID, slug, "leadmill", name, start, "")
+
+	got, promoted, err := st.PromoteSingletonReviewClusterIfMissing(ctx, ingest.ReviewStageClusterInput{
+		Title:      name,
+		SourceName: testSupportingSourceName,
+		SourceURL:  testSupportingSourceURL,
+		Candidates: []review.CandidateInput{{
+			ExternalID:  "fixture-quartet",
+			Name:        name,
+			VenueSlug:   "leadmill",
+			StartAt:     start,
+			Status:      "Listed",
+			Description: "An evening of jazz.",
+			SourceName:  testSupportingSourceName,
+			SourceURL:   testSupportingSourceURL,
+		}},
+	})
+	if err != nil || !promoted || got != slug {
+		t.Fatalf("supporting promotion = (%q, %v, %v), want existing event %q", got, promoted, err, slug)
+	}
+
+	checkGenre := func(store *Store) {
+		t.Helper()
+		matches, err := store.EventGenresByEventSlug(ctx, slug)
+		if err != nil || len(matches) != 1 || matches[0].Name != "Jazz" {
+			t.Fatalf("derived genres = %v, %v, want Jazz", matches, err)
+		}
+		var cached string
+		if err := store.db.QueryRow("SELECT genre FROM events WHERE slug = ?", slug).Scan(&cached); err != nil {
+			t.Fatal(err)
+		}
+		if cached != matches[0].Name {
+			t.Errorf("cached genre = %q, want %q", cached, matches[0].Name)
+		}
+	}
+	checkGenre(st)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, testSupportingSourceMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	checkGenre(reopened)
 }
 
 func TestPromoteSingletonReviewClusterIfMissingSkipsInferredSupportingStart(t *testing.T) {
@@ -2132,42 +1901,34 @@ func leadmillTitleRepairReport(startAt, uid, summary, detailURL string) ingest.R
 	}
 }
 
-func assertEventSourceLinkKeySet(t *testing.T, db *sql.DB, eventSlug string, want []string) {
+func assertTitleRepairPreview(t *testing.T, st *Store, catalog *ingest.Catalog, report ingest.Report, clusterID int64) {
 	t.Helper()
-
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, eventSlug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id for %q: %v", eventSlug, err)
+	// SQLite counts changes per connection, including updates to existing observations.
+	defer st.db.SetMaxOpenConns(st.db.Stats().MaxOpenConnections)
+	st.db.SetMaxOpenConns(1)
+	totalChanges := func() int64 {
+		var count int64
+		if err := st.db.QueryRow("SELECT total_changes()").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
 	}
-
-	rows, err := db.Query(`
-		SELECT source_event_key
-		FROM event_source_links
-		WHERE event_id = ?
-	`, eventID)
+	before := totalChanges()
+	preview, err := st.RepairEventTitlesFromReport(context.Background(), catalog, report, false)
 	if err != nil {
-		t.Fatalf("load event source links for %q: %v", eventSlug, err)
+		t.Fatal(err)
 	}
-	defer rows.Close()
-
-	got := make(map[string]struct{})
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			t.Fatalf("scan event source link for %q: %v", eventSlug, err)
-		}
-		got[key] = struct{}{}
+	if preview.RepairRunID != 0 || totalChanges() != before {
+		t.Fatal("title repair preview wrote to the store")
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate event source links for %q: %v", eventSlug, err)
+	result, status, created, reused := "would_create_event_review", "", 1, 0
+	if clusterID != 0 {
+		result, status, created, reused = "would_reuse_event_review", "open", 0, 1
 	}
-	if gotCount, wantCount := len(got), len(want); gotCount != wantCount {
-		t.Fatalf("event source link keys = %d, want %d (%#v)", gotCount, wantCount, got)
-	}
-	for _, wantKey := range want {
-		if _, ok := got[wantKey]; !ok {
-			t.Fatalf("missing event source link key %q in %#v", wantKey, got)
-		}
+	if preview.EventReviewClustersCreated != created || preview.EventReviewClustersReused != reused ||
+		len(preview.Changes) != 1 || preview.Changes[0].Result != result ||
+		preview.Changes[0].EventReviewClusterID != clusterID || preview.Changes[0].EventReviewClusterStatus != status {
+		t.Fatalf("expected %s for cluster %d, got %+v", result, clusterID, preview)
 	}
 }
 
@@ -2248,14 +2009,7 @@ func mustLiveEventSlug(t *testing.T, name, venueSlug, startAt string) string {
 func mustInsertRepairLegacyEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt, description string) {
 	t.Helper()
 
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, db, venueSlug)
 	if _, err := db.Exec(`
 		INSERT INTO events (
 			slug,
@@ -2278,14 +2032,7 @@ func mustInsertRepairLegacyEvent(t *testing.T, db *sql.DB, sourceID int64, slug,
 func mustInsertAuthoritativeSourceLink(t *testing.T, db *sql.DB, eventSlug, sourceName, sourceURL, sourceEventKey string) {
 	t.Helper()
 
-	var eventID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM events
-		WHERE slug = ?
-	`, eventSlug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event %q: %v", eventSlug, err)
-	}
+	eventID := mustEventIDBySlug(t, db, eventSlug)
 	if _, err := db.Exec(`
 		INSERT OR IGNORE INTO sources (name, url)
 		VALUES (?, ?)
@@ -2405,58 +2152,54 @@ func loadSecondarySourceInfoRows(t *testing.T, db *sql.DB) []secondarySourceInfo
 	return result
 }
 
-func mustEnsureReviewTestSource(t *testing.T, db *sql.DB) int64 {
-	t.Helper()
-
-	if _, err := db.Exec(`
-		INSERT OR IGNORE INTO sources (name, url)
-		VALUES (?, ?)
-	`, "Review test source", "https://example.test/review-test"); err != nil {
-		t.Fatalf("insert review test source: %v", err)
+func TestBuildLiveEventSlug(t *testing.T) {
+	start := time.Date(2026, 8, 7, 20, 30, 0, 0, time.FixedZone("BST", 3600))
+	for name, part := range map[string]string{
+		"Man in the Mirror": "man-in-the-mirror",
+		"Møtrik":            "m-trik",
+		" !!! ":             "title--e84c538e7fe250730ef62de220c40dfa",
+		"Земфира":           "title--1795f2a01810a11f5f543d6fa1a14dc5",
+	} {
+		got, err := buildLiveEventSlug(name, "Octagon Centre", start)
+		want := "live-" + part + "-octagon-centre-20260807193000"
+		if err != nil || got != want {
+			t.Errorf("slug for %q = %q, %v, want %q", name, got, err, want)
+		}
 	}
-	var sourceID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM sources
-		WHERE name = ? AND url = ?
-	`, "Review test source", "https://example.test/review-test").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup review test source id: %v", err)
+	if _, err := buildLiveEventSlug("  ", "leadmill", start); err == nil {
+		t.Error("accepted blank name")
 	}
-	return sourceID
+	if _, err := buildLiveEventSlug("!!!", "???", start); err == nil {
+		t.Error("accepted invalid venue")
+	}
 }
 
-func mustInsertReviewTestEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name string) int64 {
-	t.Helper()
+func TestPromoteSingletonTitlesWithoutASCIISlug(t *testing.T) {
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	insertLegacyVenue(t, db, "octagon-centre", "Octagon Centre", domain.OriginLive)
 
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id %q: %v", venueSlug, err)
+	const source = "University of Sheffield Performance Venues manual ingest"
+	published := make(map[string]string)
+	for id, name := range map[string]string{"one": "!!!", "two": "Земфира"} {
+		url := "https://performancevenues.group.shef.ac.uk/event/" + id + "/"
+		slug, promoted, err := st.PromoteSingletonReviewClusterIfMissing(context.Background(), ingest.ReviewStageClusterInput{
+			Title: name, SourceName: source, SourceURL: url,
+			Candidates: []review.CandidateInput{{
+				ExternalID: id, Name: name, VenueSlug: "octagon-centre",
+				StartAt: "2026-08-07T19:30:00Z", Status: "Listed",
+				SourceName: source, SourceURL: url,
+			}},
+		})
+		if err != nil || !promoted {
+			t.Fatalf("promote %q: promoted = %v, err = %v", name, promoted, err)
+		}
+		published[name] = slug
 	}
-	res, err := db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			last_checked_at,
-			origin
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, name, "2026-05-01T19:00:00Z", "2026-05-01T22:00:00Z", "Indie", "Listed", "Review test event", "2026-04-30T10:00:00Z", string(domain.OriginLive))
-	if err != nil {
-		t.Fatalf("insert review test event %q: %v", slug, err)
+	for name, slug := range published {
+		event, ok := st.EventBySlug(slug)
+		if !ok || event.Name != name || event.PublicationState != domain.PublicationStateReviewed {
+			t.Errorf("expected reviewed event %q at %q, got %q (%s)", name, slug, event.Name, event.PublicationState)
+		}
 	}
-	eventID, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("review test event id: %v", err)
-	}
-	return eventID
 }

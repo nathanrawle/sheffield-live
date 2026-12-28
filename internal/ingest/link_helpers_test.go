@@ -10,6 +10,7 @@ import (
 func TestExtractSameHostLinks(t *testing.T) {
 	body := []byte(`
 		<a href="/events/one?ref=home#tickets">One</a>
+		<a href="/events/one?ref=two&amp;amp;id=3">Variant</a>
 		<a href="https://example.test/events/two">Two</a>
 		<a href="https://other.test/events/skip">Other</a>
 		<a href="/news/skip">News</a>
@@ -25,6 +26,7 @@ func TestExtractSameHostLinks(t *testing.T) {
 
 	want := []string{
 		"https://www.example.test/events/one?ref=home",
+		"https://www.example.test/events/one?ref=two&amp;id=3",
 		"https://example.test/events/two",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -41,6 +43,56 @@ func TestExtractSameHostLinksHonorsLimit(t *testing.T) {
 	}
 	if got, want := got, []string{"https://example.test/events/one"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("links = %#v, want %#v", got, want)
+	}
+}
+
+func TestDetailLinksWithoutQueryCountUniqueLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, base string
+		extract    func(string, []byte, int) ([]string, error)
+	}{
+		{"Network", "https://example.test/event/", network_sheffield_detail_links},
+		{"University", "https://example.test/our-events/", university_performance_venues_detail_links},
+		{"Hagglers", "https://example.test/", hagglers_corner_detail_links},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`<a href="a">A</a><a href="a?utm=x">A again</a><a href="b?">B</a><a href="c">C</a>`)
+			got, err := tc.extract(tc.base, body, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{tc.base + "a", tc.base + "b"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("links = %q, want %q", got, want)
+			}
+			if got, err := tc.extract("https://%", body, 0); err != nil || len(got) != 0 {
+				t.Errorf("zero limit returned %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestExtractSameHostLinksWithoutQueryFiltersBeforeStripping(t *testing.T) {
+	body := []byte(`<a href="/a?skip">Skip</a><a href="/b?keep">Keep</a>`)
+	got, err := extractSameHostLinksWithoutQuery("https://example.test/", body, 1, func(u *url.URL) bool {
+		return u.RawQuery == "keep"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"https://example.test/b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %q, want %q", got, want)
+	}
+}
+
+func TestExtractSameHostLinksKeepsQueryVariants(t *testing.T) {
+	body := []byte(`<a href="/a">A</a><a href="/a?utm=x">A again</a><a href="/b">B</a>`)
+	got, err := ExtractSameHostLinks("https://example.test/", body, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://example.test/a", "https://example.test/a?utm=x"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %q, want %q", got, want)
 	}
 }
 
@@ -104,5 +156,16 @@ func TestParseLabeledFields(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %#v, want %#v", got, want)
+	}
+}
+
+func TestExtractSameHostLinksPreservesQuery(t *testing.T) {
+	body := []byte(`<a href="/x?e=1&amp;region=uk">Tickets</a>`)
+	got, err := ExtractSameHostLinks("https://venue.test/", body, 1, nil)
+	if err != nil {
+		t.Fatalf("extract links: %v", err)
+	}
+	if want := []string{"https://venue.test/x?e=1&region=uk"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %#v, want %#v", got, want)
 	}
 }

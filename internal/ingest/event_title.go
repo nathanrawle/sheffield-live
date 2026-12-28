@@ -43,7 +43,7 @@ func normalizeParseResultEventTitles(cfg sourceConfig, parse ParseResult) ParseR
 
 func cleanEventCandidateSummaryForConfig(cfg sourceConfig, candidate EventCandidate) string {
 	venueSlug := venueSlugForNormalizerFamily(cfg.VenueNormalizerFamily, candidate.Location)
-	return stripVenueNameFromEventTitle(candidate.Summary, venueSlug)
+	return CleanEventTitleForVenue(candidate.Summary, venueSlug)
 }
 
 func cleanEventCandidateSummaryForCatalog(catalog *Catalog, source string, candidate EventCandidate) string {
@@ -51,20 +51,16 @@ func cleanEventCandidateSummaryForCatalog(catalog *Catalog, source string, candi
 	if catalog != nil {
 		venueSlug = catalog.VenueSlugForSourceLocation(source, candidate.Location)
 	}
-	return stripVenueNameFromEventTitle(candidate.Summary, venueSlug)
+	return CleanEventTitleForVenue(candidate.Summary, venueSlug)
 }
 
 func CleanEventTitleForVenue(title, venueSlug string) string {
-	return stripVenueNameFromEventTitle(title, venueSlug)
-}
-
-func stripVenueNameFromEventTitle(title, venueSlug string) string {
 	venueSlug = strings.TrimSpace(venueSlug)
-	cleaned := normalizeEventTitleSpacing(decodeEventTitleHTMLEntities(strings.TrimSpace(title)))
+	cleaned := normalizeEventTitleSpacing(DecodeHTMLEntities(strings.TrimSpace(title)))
 	if cleaned == "" {
 		return ""
 	}
-	if trimmed := trimLeadingEventTitlePunctuation(cleaned); trimmed != "" {
+	if trimmed := TrimLeadingEventTitlePunctuation(cleaned); trimmed != "" {
 		cleaned = trimmed
 	}
 
@@ -88,9 +84,6 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 		if stripped, ok := stripVenueTitleParentheticalSuffix(title, alias); ok {
 			return stripped
 		}
-		if stripped, ok := stripVenueTitleOccurrenceSuffix(title, alias); ok {
-			return stripped
-		}
 		if stripped, ok := stripVenueTitleSuffix(title, alias, " - "); ok {
 			return stripped
 		}
@@ -100,6 +93,9 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 		if stripped, ok := stripVenueTitleSuffix(title, alias, " // "); ok {
 			return stripped
 		}
+		if stripped, ok := stripVenueTitleOccurrenceSuffix(title, alias); ok {
+			return stripped
+		}
 		if stripped, ok := stripVenueTitleSuffixAt(title, alias); ok {
 			return stripped
 		}
@@ -107,7 +103,7 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 	return title
 }
 
-func decodeEventTitleHTMLEntities(value string) string {
+func DecodeHTMLEntities(value string) string {
 	for i := 0; i < 4; i++ {
 		decoded := html.UnescapeString(value)
 		if decoded == value {
@@ -118,7 +114,7 @@ func decodeEventTitleHTMLEntities(value string) string {
 	return value
 }
 
-func trimLeadingEventTitlePunctuation(value string) string {
+func TrimLeadingEventTitlePunctuation(value string) string {
 	trimmed := strings.TrimLeftFunc(value, func(r rune) bool {
 		switch r {
 		case '|', '-', '–', '—', ':', '•', '·':

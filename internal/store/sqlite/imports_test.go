@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -31,7 +30,17 @@ func TestImportWriteMethods(t *testing.T) {
 	eventCount := mustCount(t, db, "events")
 	sourceCount := mustCount(t, db, "sources")
 
-	sourceID, err := st.EnsureSource(ctx, "Sidney & Matilda listings", "https://www.sidneyandmatilda.com/")
+	const sourceName = "Sidney & Matilda listings"
+	const sourceURL = "https://www.sidneyandmatilda.com/"
+
+	if _, err := st.EnsureSource(ctx, " ", " "); err == nil || err.Error() != "source name is required" {
+		t.Fatalf("blank name and URL: %v", err)
+	}
+	if _, err := st.EnsureSource(ctx, sourceName, " "); err == nil || err.Error() != "source URL is required" {
+		t.Fatalf("blank URL: %v", err)
+	}
+
+	sourceID, err := st.EnsureSource(ctx, " "+sourceName+" ", " "+sourceURL+" ")
 	if err != nil {
 		t.Fatalf("ensure new source: %v", err)
 	}
@@ -39,7 +48,7 @@ func TestImportWriteMethods(t *testing.T) {
 		t.Fatalf("sources after new ensure = %d, want %d", got, want)
 	}
 
-	existingSourceID, err := st.EnsureSource(ctx, "Sidney & Matilda listings", "https://www.sidneyandmatilda.com/")
+	existingSourceID, err := st.EnsureSource(ctx, sourceName, sourceURL)
 	if err != nil {
 		t.Fatalf("ensure existing source: %v", err)
 	}
@@ -94,43 +103,6 @@ func TestImportWriteMethods(t *testing.T) {
 	}
 	if got := mustCount(t, db, "events"); got != eventCount {
 		t.Fatalf("events = %d, want %d", got, eventCount)
-	}
-}
-
-func TestEnsureSourceReturnsStableID(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
-	beforeCount := mustCount(t, db, "sources")
-
-	const sourceName = "Replay source"
-	const sourceURL = "https://example.test/replay"
-
-	firstID, err := st.EnsureSource(ctx, sourceName, sourceURL)
-	if err != nil {
-		t.Fatalf("first ensure source: %v", err)
-	}
-	secondID, err := st.EnsureSource(ctx, sourceName, sourceURL)
-	if err != nil {
-		t.Fatalf("second ensure source: %v", err)
-	}
-	if firstID != secondID {
-		t.Fatalf("source IDs differ: first %d second %d", firstID, secondID)
-	}
-	if got, want := mustCount(t, db, "sources"), beforeCount+1; got != want {
-		t.Fatalf("sources rows = %d, want %d", got, want)
 	}
 }
 
@@ -536,22 +508,16 @@ func TestUpsertImportRunSnapshotRetention(t *testing.T) {
 	if candidateCount != 4 || parseableCount != 0 {
 		t.Fatalf("updated counts = %d/%d, want 4/0", candidateCount, parseableCount)
 	}
-}
 
-func TestImportRunSnapshotRetentionRejectsInvalidCounts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	if err := st.UpsertImportRunSnapshotRetention(context.Background(), ImportRunSnapshotRetentionInput{
-		ImportRunID:         1,
+	const wantErr = "candidate count must be greater than or equal to parseable start count"
+	if err := st.UpsertImportRunSnapshotRetention(ctx, ImportRunSnapshotRetentionInput{
+		ImportRunID:         10,
+		LatestStartAt:       &latest,
 		CandidateCount:      1,
 		ParseableStartCount: 2,
-	}); err == nil {
-		t.Fatal("upsert invalid counts error = nil, want error")
+		RecordedAt:          recordedAt,
+	}); err == nil || err.Error() != wantErr {
+		t.Fatalf("upsert invalid counts error = %v, want %q", err, wantErr)
 	}
 }
 
@@ -633,10 +599,6 @@ func TestDeleteStaleImportRunSnapshots(t *testing.T) {
 	defer db.Close()
 
 	now := time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	london, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		t.Fatalf("load London location: %v", err)
-	}
 
 	insertImportRunSummaryFixture(t, db, 10, now.Add(-48*time.Hour), now.Add(-47*time.Hour), "succeeded", "stale bounded")
 	insertSnapshotsFixture(t, db, 10, now.Add(-47*time.Hour), 2)
@@ -684,11 +646,7 @@ func TestDeleteStaleImportRunSnapshots(t *testing.T) {
 	insertImportRunSummaryFixture(t, db, 60, now.Add(-10*24*time.Hour), time.Time{}, "running", "unfinished")
 	insertSnapshotsFixture(t, db, 60, now.Add(-9*24*time.Hour), 6)
 
-	report, err := st.DeleteStaleImportRunSnapshots(ctx, SnapshotCleanupOptions{
-		Now:          now,
-		Location:     london,
-		UnknownGrace: DefaultSnapshotUnknownRetentionGrace,
-	})
+	report, err := st.DeleteStaleImportRunSnapshots(ctx, SnapshotCleanupOptions{Now: now})
 	if err != nil {
 		t.Fatalf("delete stale snapshots: %v", err)
 	}
@@ -836,9 +794,5 @@ func assertSnapshotPayload(t *testing.T, db *sql.DB, id int64, want string) {
 	}
 	if payload != want {
 		t.Fatalf("payload = %q, want %q", payload, want)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-		t.Fatalf("payload is not JSON: %v", err)
 	}
 }

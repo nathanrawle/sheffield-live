@@ -164,14 +164,14 @@ install_app_files() {
 }
 
 restart_web_service() {
-	[[ "${SKIP_RESTART}" -eq 0 ]] || return
+	[[ "${SKIP_RESTART}" -eq 0 ]] || return 0
 
 	log "Restarting ${APP_NAME}-web.service"
 	systemctl restart "${APP_NAME}-web.service"
 }
 
 verify_local_app() {
-	[[ "${SKIP_HEALTH_CHECK}" -eq 0 ]] || return
+	[[ "${SKIP_HEALTH_CHECK}" -eq 0 ]] || return 0
 
 	log "Verifying local app health"
 	sleep 2

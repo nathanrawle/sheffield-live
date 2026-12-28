@@ -78,6 +78,7 @@ func parseICSEvents(raw []byte, parse func([]icsProperty) (EventCandidate, Parse
 	var result ParseResult
 	var event []icsProperty
 	inEvent := false
+	componentDepth := 0
 
 	for _, line := range lines {
 		prop, ok := parseICSProperty(line)
@@ -91,7 +92,10 @@ func parseICSEvents(raw []byte, parse func([]icsProperty) (EventCandidate, Parse
 					result.Errors = append(result.Errors, "nested VEVENT")
 				}
 				inEvent = true
+				componentDepth = 0
 				event = event[:0]
+			} else if inEvent {
+				componentDepth++
 			}
 		case "END":
 			if strings.EqualFold(prop.value, "VEVENT") {
@@ -107,9 +111,11 @@ func parseICSEvents(raw []byte, parse func([]icsProperty) (EventCandidate, Parse
 				}
 				inEvent = false
 				event = nil
+			} else if inEvent && componentDepth > 0 {
+				componentDepth--
 			}
 		default:
-			if inEvent {
+			if inEvent && componentDepth == 0 {
 				event = append(event, prop)
 			}
 		}

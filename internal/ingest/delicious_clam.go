@@ -30,10 +30,6 @@ var (
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
 )
 
-func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]string, error) {
-	return extractDeliciousClamTicketLinksAt(pageURL, body, limit, time.Now())
-}
-
 func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
@@ -75,10 +71,6 @@ func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, c
 		}
 	}
 	return links, nil
-}
-
-func ParseDeliciousClamTicketPage(pageURL string, raw []byte) ParseResult {
-	return parseDeliciousClamTicketPageAt(pageURL, raw, time.Now())
 }
 
 func parseDeliciousClamTicketPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
@@ -185,7 +177,7 @@ func deliciousClamTicketPageCandidate(pageURL string, raw []byte, capturedAt tim
 		skip.Filtered = true
 		return EventCandidate{}, skip, nil
 	}
-	startAt, _, multiDay, ok := deliciousClamStartAt(lines)
+	startAt, multiDay, ok := deliciousClamStartAt(lines)
 	if !ok {
 		skip.Reason = "missing event start time"
 		return EventCandidate{}, skip, nil
@@ -306,15 +298,10 @@ func deliciousClamNearbyAddress(lines []string, index int) bool {
 	return false
 }
 
-func deliciousClamStartAt(lines []string) (time.Time, int, bool, bool) {
-	var (
-		firstDate     time.Time
-		firstDateText string
-		firstIndex    = -1
-		multiDay      bool
-	)
-	seenDates := make(map[string]struct{})
-
+func deliciousClamStartAt(lines []string) (time.Time, bool, bool) {
+	var firstDate time.Time
+	firstIndex := -1
+	multiDay := false
 	for i, line := range lines {
 		dateText, ok := deliciousClamDateText(line)
 		if !ok {
@@ -322,58 +309,37 @@ func deliciousClamStartAt(lines []string) (time.Time, int, bool, bool) {
 		}
 		date, err := deliciousClamParseDate(dateText)
 		if err != nil {
-			return time.Time{}, 0, false, false
+			return time.Time{}, false, false
 		}
-		key := date.Format("2006-01-02")
 		if firstIndex < 0 {
 			firstDate = date
-			firstDateText = dateText
 			firstIndex = i
-		} else if key != firstDate.Format("2006-01-02") {
+		} else if !date.Equal(firstDate) {
 			multiDay = true
 		}
-		seenDates[key] = struct{}{}
 	}
 
-	if len(seenDates) == 0 || firstIndex < 0 {
-		return time.Time{}, 0, false, false
+	if firstIndex < 0 {
+		return time.Time{}, false, false
 	}
-	if multiDay || len(seenDates) > 1 {
-		return time.Time{}, firstIndex, true, true
-	}
-
-	timeText := deliciousClamTimeText(lines, firstIndex)
-	if timeText == "" {
-		return time.Time{}, firstIndex, false, false
+	if multiDay {
+		return time.Time{}, true, true
 	}
 
-	startAt, err := deliciousClamParseDateTime(firstDateText, timeText)
+	clock, err := parseClock(strings.ReplaceAll(deliciousClamTimeText(lines, firstIndex), ".", ":"))
 	if err != nil {
-		return time.Time{}, 0, false, false
+		return time.Time{}, false, false
 	}
-	return startAt, firstIndex, false, true
+	year, month, day := firstDate.Date()
+	return time.Date(year, month, day, clock.Hour(), clock.Minute(), 0, 0, firstDate.Location()), false, true
 }
 
 func deliciousClamDateText(line string) (string, bool) {
 	if match := deliciousClamLongDatePattern.FindStringSubmatch(line); len(match) == 4 {
 		return strings.Join([]string{match[1], match[2], match[3]}, " "), true
 	}
-	if match := deliciousClamSlashDatePattern.FindStringSubmatch(line); len(match) == 4 {
-		day := strings.TrimLeft(match[1], "0")
-		if day == "" {
-			day = "0"
-		}
-		month := strings.TrimLeft(match[2], "0")
-		if month == "" {
-			month = "0"
-		}
-		year := match[3]
-		if len(year) == 2 {
-			year = "20" + year
-		}
-		return strings.Join([]string{day, month, year}, "/"), true
-	}
-	return "", false
+	match := deliciousClamSlashDatePattern.FindString(line)
+	return match, match != ""
 }
 
 func deliciousClamListingDateIsCurrentOrFuture(anchor, prefix []byte, attrs map[string]string, now time.Time) bool {
@@ -398,7 +364,7 @@ func deliciousClamListingDateIsCurrentOrFuture(anchor, prefix []byte, attrs map[
 }
 
 func deliciousClamDateIsCurrentOrFuture(value time.Time, now time.Time) bool {
-	loc := deliciousClamLondonLocation()
+	loc := londonLocationOrUTC()
 	localValue := value.In(loc)
 	localNow := now.In(loc)
 	eventDate := time.Date(localValue.Year(), localValue.Month(), localValue.Day(), 0, 0, 0, 0, loc)
@@ -425,40 +391,13 @@ func deliciousClamPreferredTimeText(line string) string {
 		if len(match) < 2 {
 			continue
 		}
-		return deliciousClamNormalizeClockText(match[1])
+		return match[1]
 	}
 	return ""
 }
 
-func deliciousClamNormalizeClockText(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.ReplaceAll(value, " ", "")
-	value = strings.ReplaceAll(value, ".", ":")
-	return value
-}
-
-func deliciousClamParseDateTime(dateText, timeText string) (time.Time, error) {
-	date, err := deliciousClamParseDate(dateText)
-	if err != nil {
-		return time.Time{}, err
-	}
-	hour, minute, err := deliciousClamParseClock(timeText)
-	if err != nil {
-		return time.Time{}, err
-	}
-	loc := deliciousClamLondonLocation()
-	return time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, loc), nil
-}
-
 func deliciousClamParseDate(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	value = strings.TrimSuffix(value, ".")
-	if strings.HasPrefix(strings.ToLower(value), "on ") {
-		value = strings.TrimSpace(value[3:])
-	}
-	value = strings.TrimSpace(value)
-
-	loc := deliciousClamLondonLocation()
+	loc := londonLocationOrUTC()
 
 	if match := deliciousClamSlashDatePattern.FindStringSubmatch(value); len(match) == 4 {
 		day, err := strconv.Atoi(strings.TrimLeft(match[1], "0"))
@@ -479,75 +418,11 @@ func deliciousClamParseDate(value string) (time.Time, error) {
 		return time.Date(year, time.Month(month), day, 0, 0, 0, 0, loc), nil
 	}
 
-	normalized := value
-	if match := deliciousClamLongDatePattern.FindStringSubmatch(value); len(match) == 4 {
-		normalized = strings.Join([]string{match[1], match[2], match[3]}, " ")
-	}
-	normalized = strings.TrimSpace(normalized)
 	for _, layout := range []string{"2 January 2006", "2 Jan 2006"} {
-		parsed, err := time.ParseInLocation(layout, normalized, loc)
+		parsed, err := time.ParseInLocation(layout, value, loc)
 		if err == nil {
 			return parsed, nil
 		}
 	}
 	return time.Time{}, fmt.Errorf("unsupported Delicious Clam date %q", value)
-}
-
-func deliciousClamLondonLocation() *time.Location {
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
-
-func deliciousClamParseClock(value string) (int, int, error) {
-	value = deliciousClamNormalizeClockText(value)
-	if value == "" {
-		return 0, 0, fmt.Errorf("empty time")
-	}
-
-	if strings.HasSuffix(value, "am") || strings.HasSuffix(value, "pm") {
-		trimmed := strings.TrimSuffix(strings.TrimSuffix(value, "am"), "pm")
-		if trimmed == "" {
-			return 0, 0, fmt.Errorf("invalid time %q", value)
-		}
-		hour, minute, err := deliciousClamParseClockHMM(trimmed)
-		if err != nil {
-			return 0, 0, err
-		}
-		if strings.HasSuffix(value, "pm") && hour != 12 {
-			hour += 12
-		}
-		if strings.HasSuffix(value, "am") && hour == 12 {
-			hour = 0
-		}
-		return hour, minute, nil
-	}
-
-	return deliciousClamParseClockHMM(value)
-}
-
-func deliciousClamParseClockHMM(value string) (int, int, error) {
-	parts := strings.Split(value, ":")
-	switch len(parts) {
-	case 1:
-		hour, err := strconv.Atoi(parts[0])
-		if err != nil {
-			return 0, 0, err
-		}
-		return hour, 0, nil
-	case 2:
-		hour, err := strconv.Atoi(parts[0])
-		if err != nil {
-			return 0, 0, err
-		}
-		minute, err := strconv.Atoi(parts[1])
-		if err != nil {
-			return 0, 0, err
-		}
-		return hour, minute, nil
-	default:
-		return 0, 0, fmt.Errorf("unsupported time %q", value)
-	}
 }

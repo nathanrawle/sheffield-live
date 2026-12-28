@@ -12,7 +12,7 @@ import (
 )
 
 func TestBootstrapPagesRenderWithoutOriginLabels(t *testing.T) {
-	server := mustServer(t, store.NewSeedStore())
+	server := mustClockedServer(t, store.NewSeedStore())
 
 	for _, path := range []string{
 		"/events",
@@ -24,7 +24,7 @@ func TestBootstrapPagesRenderWithoutOriginLabels(t *testing.T) {
 }
 
 func TestLiveFixtureDataRendersWithoutLabel(t *testing.T) {
-	server := mustServer(t, store.NewStore(
+	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{{
 			Slug:          "live-venue",
 			Name:          "Live Venue",
@@ -58,7 +58,7 @@ func TestLiveFixtureDataRendersWithoutLabel(t *testing.T) {
 }
 
 func TestMixedPagesBadgeItemByItem(t *testing.T) {
-	server := mustServer(t, store.NewStore(
+	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{
 			{
 				Slug:          "seed-venue",
@@ -146,12 +146,14 @@ func TestMixedPagesBadgeItemByItem(t *testing.T) {
 	))
 
 	eventBody := renderPath(t, server, "/events?window=all")
+	assertLabelCount(t, eventBody, `class="origin-badge"`, 2)
 	assertLabelCount(t, eventBody, "Seed data", 0)
 	assertLabelCount(t, eventBody, "Test data", 1)
 	assertLabelCount(t, eventBody, "Development data", 1)
 	assertLabelCount(t, eventBody, "live data", 0)
 
 	venueBody := renderPath(t, server, "/venues")
+	assertLabelCount(t, venueBody, `class="origin-badge"`, 2)
 	assertLabelCount(t, venueBody, "Seed data", 0)
 	assertLabelCount(t, venueBody, "Test data", 1)
 	assertLabelCount(t, venueBody, "Development data", 1)
@@ -159,7 +161,7 @@ func TestMixedPagesBadgeItemByItem(t *testing.T) {
 }
 
 func TestMissingOriginRendersNoBadge(t *testing.T) {
-	server := mustServer(t, store.NewStore(
+	server := mustClockedServer(t, store.NewStore(
 		[]domain.Venue{{
 			Slug:          "missing-origin-venue",
 			Name:          "Missing Origin Venue",
@@ -203,22 +205,10 @@ func renderPath(t *testing.T, server http.Handler, path string) string {
 	return rr.Body.String()
 }
 
-func mustServer(t *testing.T, st *store.Store) *Server {
-	t.Helper()
-
-	server, err := NewServer(testServerDeps(st))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-	server.SetClockForTesting(func() time.Time {
-		return fixtureLocalTime(2026, time.April, 19, 10, 0)
-	})
-	return server
-}
-
 func assertNoOriginLabels(t *testing.T, body string) {
 	t.Helper()
 
+	assertLabelCount(t, body, `class="origin-badge"`, 0)
 	for _, label := range []string{"Seed data", "Test data", "Development data"} {
 		if strings.Contains(body, label) {
 			t.Fatalf("unexpected label %q in %q", label, body)

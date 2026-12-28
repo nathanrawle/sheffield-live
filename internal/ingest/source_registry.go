@@ -94,38 +94,8 @@ var venueNormalizerFamilies = map[string]venueNormalizerFunc{
 	},
 }
 
-func hasSourcePageParserFamily(name string) bool {
-	_, ok := sourcePageParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasSourcePageLinkExtractorFamily(name string) bool {
-	_, ok := sourcePageLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasICSLinkExtractorFamily(name string) bool {
-	_, ok := icsLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasICSParserFamily(name string) bool {
-	_, ok := icsParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasLinkedPageLinkExtractorFamily(name string) bool {
-	_, ok := linkedPageLinkExtractorFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasLinkedPageParserFamily(name string) bool {
-	_, ok := linkedPageParserFamilies[strings.TrimSpace(name)]
-	return ok
-}
-
-func hasVenueNormalizerFamily(name string) bool {
-	_, ok := venueNormalizerFamilies[strings.TrimSpace(name)]
+func hasFamily[T any](families map[string]T, name string) bool {
+	_, ok := families[strings.TrimSpace(name)]
 	return ok
 }
 
@@ -248,18 +218,6 @@ func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, cap
 	return normalizeParseResultEventTitles(cfg, parser(pageURL, body, capturedAt)), nil
 }
 
-func VenueSlugForSourceLocation(source, value string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return VenueSlugFromText(value)
-	}
-	family := strings.TrimSpace(cfg.VenueNormalizerFamily)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	return venueSlugForNormalizerFamily(family, value)
-}
-
 func limitParseResult(parse ParseResult, limit int) ParseResult {
 	if limit <= 0 || len(parse.Candidates) <= limit {
 		return parse
@@ -269,11 +227,7 @@ func limitParseResult(parse ParseResult, limit int) ParseResult {
 }
 
 func venueSlugForNormalizerFamily(family, value string) string {
-	family = strings.TrimSpace(family)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	normalizer, ok := venueNormalizerFamilies[family]
+	normalizer, ok := venueNormalizerFamilies[strings.TrimSpace(family)]
 	if !ok {
 		return VenueSlugFromText(value)
 	}

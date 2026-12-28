@@ -66,7 +66,7 @@ func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]str
 		}
 		return nil, nil
 	}
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		path := strings.TrimSuffix(strings.TrimSpace(u.EscapedPath()), "/")
 		if !hagglersCornerDetailPathPattern.MatchString(path) {
 			return false
@@ -74,27 +74,6 @@ func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]str
 		_, rejected := hagglersCornerRejectedDetailPaths[strings.Trim(strings.ToLower(path), "/")]
 		return !rejected
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		normalized := parsed.String()
-		if seen[normalized] {
-			continue
-		}
-		seen[normalized] = true
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func parseHagglersCornerPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
@@ -394,20 +373,20 @@ func hagglersCornerParseDateTime(dateText, startText, endText string) (time.Time
 		return time.Time{}, time.Time{}, err
 	}
 
-	startHour, startMinute, err := hagglersCornerParseClock(startText)
+	startClock, err := hagglersCornerParseClock(startText)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	startAt := time.Date(date.Year(), date.Month(), date.Day(), startHour, startMinute, 0, 0, loc)
+	startAt := time.Date(date.Year(), date.Month(), date.Day(), startClock.Hour(), startClock.Minute(), 0, 0, loc)
 
 	if strings.TrimSpace(endText) == "" {
 		return startAt.UTC(), time.Time{}, nil
 	}
-	endHour, endMinute, err := hagglersCornerParseClock(endText)
+	endClock, err := hagglersCornerParseClock(endText)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	endAt := time.Date(date.Year(), date.Month(), date.Day(), endHour, endMinute, 0, 0, loc)
+	endAt := time.Date(date.Year(), date.Month(), date.Day(), endClock.Hour(), endClock.Minute(), 0, 0, loc)
 	if !endAt.After(startAt) {
 		endAt = endAt.Add(24 * time.Hour)
 	}
@@ -432,9 +411,8 @@ func hagglersCornerParseDate(value string, loc *time.Location) (time.Time, error
 	if len(fields) == 0 {
 		return time.Time{}, fmt.Errorf("missing date")
 	}
+	fields[0] = dayOrdinalPattern.ReplaceAllString(fields[0], "$1")
 	value = strings.Join(fields, " ")
-	value = strings.NewReplacer("st ", " ", "nd ", " ", "rd ", " ", "th ", " ").Replace(value)
-	value = strings.TrimSpace(strings.NewReplacer("st", "", "nd", "", "rd", "", "th", "").Replace(value))
 
 	layouts := []string{
 		"2 January 2006",
@@ -456,15 +434,7 @@ func hagglersCornerParseDate(value string, loc *time.Location) (time.Time, error
 	return time.Time{}, fmt.Errorf("unsupported date %q", value)
 }
 
-func hagglersCornerParseClock(value string) (int, int, error) {
+func hagglersCornerParseClock(value string) (time.Time, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.TrimPrefix(value, "from ")
-	value = strings.ReplaceAll(value, " ", "")
-	for _, layout := range []string{"3:04pm", "3pm", "15:04"} {
-		parsed, err := time.Parse(layout, value)
-		if err == nil {
-			return parsed.Hour(), parsed.Minute(), nil
-		}
-	}
-	return 0, 0, fmt.Errorf("unsupported time %q", value)
+	return parseClock(strings.TrimPrefix(value, "from "))
 }

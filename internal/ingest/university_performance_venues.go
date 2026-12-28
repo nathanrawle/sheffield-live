@@ -21,38 +21,19 @@ var (
 	universityPerformanceVenuesChromePattern        = regexp.MustCompile(`(?is)<(?:header|nav|footer)\b[^>]*>.*?</(?:header|nav|footer)>`)
 	universityPerformanceVenuesYearPattern          = regexp.MustCompile(`\b(20\d{2})\b`)
 	universityPerformanceVenuesRangePattern         = regexp.MustCompile(`(?i)\b\d{1,2}(?:st|nd|rd|th)?\s*-\s*\d{1,2}(?:st|nd|rd|th)?\b`)
-	universityPerformanceVenuesDateChunkPattern     = regexp.MustCompile(`(?i)^(?:(?:mon(?:day)?|tues(?:day)?|wednes(?:day)?|thurs(?:day)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?(?:\s+([A-Za-z]+))?|([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s*(20\d{2}))?$`)
+	universityPerformanceVenuesDateChunkPattern     = regexp.MustCompile(`(?i)^(?:(?:mon(?:day)?|tue|tues(?:day)?|wed|wednes(?:day)?|thu|thurs(?:day)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?(?:\s+([A-Za-z]+))?|([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s*(20\d{2}))?$`)
 	universityPerformanceVenuesTimePattern          = regexp.MustCompile(`(?i)\b(\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|\d{2}:\d{2})\b`)
 	universityPerformanceVenuesMusicPositivePattern = regexp.MustCompile(`(?i)\b(?:gigs?|concerts?|music|musical|choir|orchestra|ensemble|recital|recitals|band|bands|trio|duo|quartet|quintet|folk|jazz|rock|pop|indie|metal|electronic|blues|soul|funk|reggae|sevdah|album|tribute|gig|symphony|strings?|wind orchestra|chamber choir|pop/jazz|classical)\b`)
-	universityPerformanceVenuesNonMusicPattern      = regexp.MustCompile(`(?i)\b(?:film|screening|q\s*&\s*a|theatre|theater|comedy|talk|lecture|workshop|ceremony|award|conference|panel|discussion|poetry|play|homo|fundraiser|quiz|private hire|hire)\b`)
+	universityPerformanceVenuesIncidentalPattern    = regexp.MustCompile(`(?i)\b(?:award[- ]winning|will play)\b`)
+	universityPerformanceVenuesTalkPattern          = regexp.MustCompile(`(?i)\btalk\b`)
+	universityPerformanceVenuesConcertPattern       = regexp.MustCompile(`(?i)\b(?:concerts?|gigs?|recitals?)\b`)
+	universityPerformanceVenuesNonMusicPattern      = regexp.MustCompile(`(?i)\b(?:film|screening|q\s*&\s*a|theatre|theater|comedy|lecture|workshop|ceremony|award|conference|panel|discussion|poetry|play|homo|fundraiser|quiz|private hire|hire)\b`)
 )
 
 func university_performance_venues_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		return universityPerformanceVenuesDetailPathPattern.MatchString(strings.TrimSpace(u.EscapedPath()))
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]struct{}, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		parsed.RawFragment = ""
-		normalized := parsed.String()
-		if _, ok := seen[normalized]; ok {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func ParseUniversityPerformanceVenuesDetailPage(pageURL string, raw []byte) ParseResult {
@@ -85,19 +66,17 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 		return nil, skip, nil
 	}
 
-	venueValue := strings.TrimSpace(fields["Venue"])
-	_, venueDisplay, venueRaw, ok := universityPerformanceVenuesVenueEvidence(venueValue)
+	venueRaw := strings.TrimSpace(fields["Venue"])
+	venueSlug, multiple, ok := universityPerformanceVenuesVenueSlugFromText(venueRaw)
 	if !ok {
-		switch {
-		case venueValue == "":
-			skip.Reason = "unsupported venue"
-		case universityPerformanceVenuesVenueHasMultipleKnownSlugs(venueValue):
+		if multiple {
 			skip.Reason = "ambiguous venue"
-		default:
+		} else {
 			skip.Reason = "unsupported venue"
 		}
 		return nil, skip, nil
 	}
+	venueDisplay := universityPerformanceVenuesVenueDisplayForSlug(venueSlug)
 
 	if !universityPerformanceVenuesHasMusicSignal(title, raw) {
 		skip.Reason = "non-music event"
@@ -143,11 +122,6 @@ func universityPerformanceVenuesDetailCandidates(pageURL string, raw []byte) ([]
 		candidates = append(candidates, candidate)
 	}
 
-	if len(candidates) == 0 {
-		skip.Reason = "missing event date"
-		return nil, skip, nil
-	}
-
 	return candidates, ParseSkip{}, nil
 }
 
@@ -163,19 +137,6 @@ func universityPerformanceVenuesPageTitle(raw []byte) string {
 		}
 	}
 	return ""
-}
-
-func universityPerformanceVenuesVenueEvidence(value string) (string, string, string, bool) {
-	slug, _, ok := universityPerformanceVenuesVenueSlugFromText(value)
-	if !ok {
-		return "", "", "", false
-	}
-	return slug, universityPerformanceVenuesVenueDisplayForSlug(slug), value, true
-}
-
-func universityPerformanceVenuesVenueHasMultipleKnownSlugs(value string) bool {
-	_, multiple, _ := universityPerformanceVenuesVenueSlugFromText(value)
-	return multiple
 }
 
 func universityPerformanceVenuesVenueSlugFromText(value string) (string, bool, bool) {
@@ -259,11 +220,18 @@ func universityPerformanceVenuesVenueParts(value string) []string {
 }
 
 func universityPerformanceVenuesHasMusicSignal(title string, raw []byte) bool {
-	text := strings.ToLower(title + "\n" + universityPerformanceVenuesMusicSignalText(raw))
-	if universityPerformanceVenuesNonMusicPattern.MatchString(text) {
+	text := title + "\n" + universityPerformanceVenuesMusicSignalText(raw)
+	text = universityPerformanceVenuesIncidentalPattern.ReplaceAllString(text, " ")
+	if !universityPerformanceVenuesMusicPositivePattern.MatchString(text) ||
+		universityPerformanceVenuesNonMusicPattern.MatchString(text) {
 		return false
 	}
-	return universityPerformanceVenuesMusicPositivePattern.MatchString(text)
+	// A talk can accompany a concert, but a billed talk may itself be about music.
+	if universityPerformanceVenuesTalkPattern.MatchString(text) {
+		return universityPerformanceVenuesConcertPattern.MatchString(title) &&
+			!universityPerformanceVenuesTalkPattern.MatchString(title)
+	}
+	return true
 }
 
 func universityPerformanceVenuesMusicSignalText(raw []byte) string {
@@ -293,13 +261,14 @@ func universityPerformanceVenuesParseDates(value string) ([]time.Time, string, e
 	for _, chunk := range chunks {
 		part := universityPerformanceVenuesParseDateChunk(chunk)
 		if part.ignore {
+			// A comma can separate a date from its explicit year.
+			if last := len(parts) - 1; last >= 0 && part.year != 0 && parts[last].year == 0 {
+				parts[last].year = part.year
+			}
 			continue
 		}
 		if part.err != nil {
 			return nil, "", part.err
-		}
-		if part.day == 0 {
-			continue
 		}
 		parts = append(parts, part)
 	}
@@ -339,9 +308,6 @@ func universityPerformanceVenuesParseDates(value string) ([]time.Time, string, e
 		if part.year != 0 {
 			yearValue = part.year
 		}
-		if part.month == 0 {
-			return nil, "missing event date", nil
-		}
 		date, err := time.ParseInLocation("2 January 2006", fmt.Sprintf("%d %s %d", part.day, part.month.String(), yearValue), loc)
 		if err != nil {
 			return nil, "", err
@@ -365,7 +331,10 @@ func universityPerformanceVenuesParseDateChunk(chunk string) universityPerforman
 		return universityPerformanceVenuesDatePart{ignore: true}
 	}
 	if universityPerformanceVenuesYearPattern.MatchString(chunk) && !strings.ContainsAny(chunk, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-		year, err := time.Parse("2006", universityPerformanceVenuesYearPattern.FindString(chunk))
+		if len(chunk) != 4 {
+			return universityPerformanceVenuesDatePart{ignore: true}
+		}
+		year, err := time.Parse("2006", chunk)
 		if err != nil {
 			return universityPerformanceVenuesDatePart{err: err}
 		}
@@ -413,9 +382,6 @@ func universityPerformanceVenuesParseDateChunk(chunk string) universityPerforman
 
 func universityPerformanceVenuesParseMonth(value string) (time.Month, error) {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" {
-		return 0, fmt.Errorf("missing month")
-	}
 	for _, layout := range []string{"January", "Jan"} {
 		parsed, err := time.Parse(layout, strings.Title(value))
 		if err == nil {
@@ -456,12 +422,8 @@ func universityPerformanceVenuesParseClock(value string) (int, int, bool) {
 		return 0, 0, false
 	}
 	normalized := strings.ToLower(strings.Join(strings.Fields(match), " "))
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return 0, 0, false
-	}
 	for _, layout := range []string{"3:04 pm", "3:04pm", "3 pm", "3pm", "15:04"} {
-		parsed, err := time.ParseInLocation(layout, normalized, loc)
+		parsed, err := time.Parse(layout, normalized)
 		if err == nil {
 			return parsed.Hour(), parsed.Minute(), true
 		}
@@ -477,14 +439,11 @@ func universityPerformanceVenuesTicketURL(pageURL string, raw []byte) string {
 
 	matches := universityPerformanceVenuesAnchorPattern.FindAllSubmatch(raw, -1)
 	for _, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
 		href := strings.TrimSpace(html.UnescapeString(string(match[1])))
 		if href == "" {
 			continue
 		}
-		text := strings.ToLower(strings.Join(strings.Fields(universityPerformanceVenuesAnchorText(string(match[2]))), " "))
+		text := strings.ToLower(strings.Join(strings.Fields(semanticInlineText(string(match[2]))), " "))
 		if !strings.Contains(text, "book now") && !strings.Contains(text, "buy tickets") && !strings.Contains(text, "tickets") {
 			continue
 		}
@@ -502,8 +461,4 @@ func universityPerformanceVenuesTicketURL(pageURL string, raw []byte) string {
 		}
 	}
 	return ""
-}
-
-func universityPerformanceVenuesAnchorText(raw string) string {
-	return semanticInlineText(raw)
 }

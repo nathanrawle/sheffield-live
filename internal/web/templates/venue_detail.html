@@ -33,21 +33,19 @@
     </div>
     <div class="venue-timeline" data-venue-timeline>
       {{range $sectionIndex, $section := .VenueTimelineSections}}
-      {{if .Events}}
         <div class="venue-timeline-day {{venueTimelineToneClass $sectionIndex}}" data-venue-day>
           {{range $index, $event := .Events}}
           <div class="venue-timeline-item">
             <span class="venue-day-marker{{if $index}} venue-day-marker-spacer{{end}}"{{if $index}} aria-hidden="true"{{end}}>
               <span class="venue-day-pill">
-                <span class="venue-day-title">{{venueTimelineTitle $section $.Now}}</span>
-                {{with venueTimelineMeta $section}}<span class="venue-day-meta">{{.}}</span>{{end}}
+                <span class="venue-day-title">{{$section.Title}}</span>
+                <span class="venue-day-meta">{{dateDayMonth $section.Date}} - {{showCount (len $section.Events)}}</span>
               </span>
             </span>
             {{template "event_card.html" $event}}
           </div>
           {{end}}
         </div>
-      {{end}}
       {{else}}
       <p class="empty-state">No upcoming shows listed for this venue.</p>
       {{end}}

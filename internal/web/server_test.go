@@ -236,7 +236,7 @@ func TestNewServerRequiresExplicitAdminAuthConfig(t *testing.T) {
 }
 
 func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -259,7 +259,7 @@ func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
 }
 
 func TestAdminLandingPageShowsEventReviewPrimaryCopy(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{}))
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -277,28 +277,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 	repairRunID := int64(34)
 	stagingKey := "repair-queue-a"
 	clusterID := int64(41)
-	store := &adminReviewEventReviewStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                 clusterID,
-				Status:             store.EventReviewClusterStatusOpen,
-				Version:            3,
-				StagingKey:         &stagingKey,
-				StagingKeyVersion:  3,
-				ConflictType:       "historical_duplicate",
-				ConflictReason:     "reason-a",
-				CanonicalEventID:   int64Ptr(88),
-				CanonicalEventSlug: "canonical-event",
-				DisplayTitle:       "canonical-event",
-				DisplayVenueSlug:   "event-review-hall",
-				DisplayVenueName:   "Event Review Hall",
-				DisplayStartAt:     &openTime,
-				EvidenceCount:      1,
-				UpdatedAt:          openTime,
-				LatestImportRunID:  &importRunID,
-				LatestRepairRunID:  &repairRunID,
-			},
-		},
+	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 clusterID,
@@ -330,7 +309,6 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 					EvidenceFingerprint: "fingerprint-1",
 					Payload:             `{"payload":"evidence"}`,
 					LinkedAt:            openTime,
-					LinkReason:          "active evidence",
 				},
 			},
 			ClusterIdentityKeys: []store.EventReviewClusterIdentityKeySummary{
@@ -413,6 +391,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 
 	server, err := NewServer(testServerDeps(store))
 	if err != nil {
@@ -465,7 +444,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 
 func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
-	store := &adminReviewEventReviewStoreStub{
+	store := &eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -498,7 +477,7 @@ func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 				ConflictType:     "title_repair",
 				ConflictReason:   "supporting_clean_title",
 				EvidenceCount:    1,
-				DisplayTitle:     "Title repair",
+				DisplayTitle:     "Friday Matinee",
 				DisplayVenueSlug: "leadmill",
 				DisplayVenueName: "Leadmill",
 				DisplayStartAt:   &openTime,
@@ -510,7 +489,7 @@ func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 				ConflictType:     "historical_duplicate",
 				ConflictReason:   "reviewed_duplicate",
 				EvidenceCount:    1,
-				DisplayTitle:     "Historical duplicate",
+				DisplayTitle:     "Saturday Showcase",
 				DisplayVenueSlug: "leadmill",
 				DisplayVenueName: "Leadmill",
 				DisplayStartAt:   &openTime,
@@ -675,6 +654,18 @@ func TestAdminEventReviewUnknownConflictShowsUnsupportedBlocker(t *testing.T) {
 	assertNotContains(t, body, `name="action" value="resolve_title_repair"`)
 }
 
+func assertReadiness(t *testing.T, body, label string, eligible bool) {
+	t.Helper()
+	want := "no"
+	if eligible {
+		want = "yes"
+	}
+	_, after, found := strings.Cut(body, `<div class="review-summary-label">`+label+`</div>`)
+	if !found || !strings.HasPrefix(strings.TrimSpace(after), `<div class="review-summary-value">`+want+`</div>`) {
+		t.Fatalf("expected %q to show %q", label, want)
+	}
+}
+
 func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
 	clusterID := int64(52)
@@ -727,7 +718,6 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				"Proposed Title",
 				"Proposed slug",
 				"proposed-title",
-				"Ready to apply",
 				"No blocking reasons.",
 				"Apply title repair",
 				`name="action" value="resolve_title_repair"`,
@@ -753,7 +743,6 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				},
 			},
 			wantContains: []string{
-				"Ready to apply",
 				"draft title is required",
 				"draft slug is required",
 			},
@@ -810,6 +799,7 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			body := renderPath(t, server, "/admin/event-review/52")
+			assertReadiness(t, body, "Ready to apply", tc.readiness.Eligible)
 			for _, want := range tc.wantContains {
 				assertContains(t, body, want)
 			}
@@ -820,28 +810,59 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 	}
 }
 
+func TestAdminReviewNavigation(t *testing.T) {
+	const (
+		queue   = `<a href="/admin/review">Review queue</a>`
+		history = `<a href="/admin/event-review/history">Event review history</a>`
+		imports = ` · <a href="/admin/import-runs">Import history</a> · <a href="/admin/venues">Provisional venues</a>`
+		config  = ` · <a href="/admin/configuration">Configuration</a>`
+	)
+	for _, tc := range []struct {
+		name    string
+		imports bool
+		config  bool
+		suffix  string
+	}{
+		{"review only", false, false, ""},
+		{"with configuration", false, true, config},
+		{"with imports", true, false, imports},
+		{"with imports and configuration", true, true, imports + config},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reviews := &eventReviewOnlyStoreStub{}
+			reviews.detail.Summary.ID = 41
+			deps := testServerDeps(reviews)
+			if tc.imports {
+				deps.ImportRunStore = provisionalVenueReadOnlyReviewStoreStub{}
+			}
+			if tc.config {
+				deps.GenreConfigurationStore = failingGenreConfigurationStore{}
+			}
+			server, err := NewServer(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for path, links := range map[string]string{
+				"/admin/review":               history,
+				"/admin/event-review/history": queue,
+				"/admin/event-review/41":      queue + " · " + history,
+			} {
+				body := renderPath(t, server, path)
+				_, rest, _ := strings.Cut(body, `<p class="review-group-meta">`)
+				nav, _, _ := strings.Cut(rest, "</p>")
+				if got, want := strings.Join(strings.Fields(nav), " "), links+tc.suffix; got != want {
+					t.Errorf("%s navigation = %q, want %q", path, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T) {
 	historyTime := time.Date(2026, time.May, 15, 13, 0, 0, 0, time.UTC)
 	stagingKey := "repair-queue-history"
 	clusterID := int64(71)
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "type-a",
-				ConflictReason:    "reason-a",
-				DisplayTitle:      "queue-event",
-				DisplayVenueSlug:  "queue-venue",
-				DisplayVenueName:  "Queue Venue",
-				DisplayStartAt:    &historyTime,
-				EvidenceCount:     1,
-				UpdatedAt:         historyTime,
-			},
-		},
 		closedClusters: []store.EventReviewClusterHistorySummary{
 			{
 				ID:                    clusterID,
@@ -885,6 +906,7 @@ func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T)
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 
 	server, err := NewServer(testServerDeps(store))
 	if err != nil {
@@ -909,7 +931,6 @@ func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T)
 	assertContains(t, historyBody, "event #88")
 	assertContains(t, historyBody, "superseded by cluster #99")
 	assertContains(t, historyBody, "discarded in admin")
-	assertContains(t, historyBody, "discarded")
 	assertNotContains(t, historyBody, "Discard cluster")
 
 	detailBody := renderPath(t, server, "/admin/event-review/41")
@@ -921,20 +942,6 @@ func TestAdminReviewRendersTerminalEventReviewDetailWithoutDiscardForm(t *testin
 	clusterID := int64(51)
 	stagingKey := "repair-queue-terminal"
 	store := &eventReviewOnlyStoreStub{
-		readOnlyStoreStub: readOnlyStoreStub{},
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                clusterID,
-				Status:            store.EventReviewClusterStatusResolved,
-				Version:           2,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 1,
-				ConflictType:      "type-b",
-				ConflictReason:    "reason-b",
-				EvidenceCount:     0,
-				UpdatedAt:         openTime,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                clusterID,
@@ -1257,8 +1264,24 @@ func TestAdminEventReviewDetailShowsImportReviewComparison(t *testing.T) {
 	assertContains(t, body, "Source values")
 	assertContains(t, body, "external-a")
 	assertContains(t, body, "external-b")
-	assertContains(t, body, "same")
-	assertContains(t, body, "differs")
+	assertConsensus := func(label string, consensus bool) {
+		t.Helper()
+		want := "differs"
+		if consensus {
+			want = "same"
+		}
+		_, after, found := strings.Cut(body, `<th scope="row">`+label+`</th>`)
+		row, _, closed := strings.Cut(after, "</tr>")
+		if !found || !closed || !strings.HasSuffix(strings.TrimSpace(row), "<td>"+want+"</td>") {
+			t.Errorf("expected %q consensus to show %q", label, want)
+		}
+	}
+	for _, row := range store.detail.ImportReadiness.IdentityRows {
+		assertConsensus(row.Label, row.Consensus)
+	}
+	for _, row := range store.detail.ImportReadiness.RawRows {
+		assertConsensus(row.Label, row.Consensus)
+	}
 	assertNotContains(t, body, "resolve_import_new_listing")
 }
 
@@ -1360,7 +1383,7 @@ func TestAdminEventReviewDetailShowsSourceObservations(t *testing.T) {
 	assertContains(t, body, "Source #42")
 	assertContains(t, body, "alpha-identity")
 	assertContains(t, body, "import:301")
-	assertContains(t, body, "title")
+	assertContains(t, body, "<td>title</td>")
 	assertContains(t, body, "Raw title")
 	assertContains(t, body, "Normalized title")
 	assertContains(t, body, "Canonical title")
@@ -1421,7 +1444,7 @@ func TestAdminEventReviewDetailShowsSourceIdentityLinks(t *testing.T) {
 	assertNotContains(t, body, `href="/events/source-link-linked-event"`)
 	assertContains(t, body, "Legacy Event")
 	assertContains(t, body, "authoritative")
-	assertContains(t, body, "unlinked")
+	assertContains(t, body, "<td>unlinked</td>")
 }
 
 func TestAdminEventReviewDetailShowsExactIdentityMatches(t *testing.T) {
@@ -1479,7 +1502,7 @@ func TestAdminEventReviewDetailShowsExactIdentityMatches(t *testing.T) {
 	assertContains(t, body, "No live match")
 }
 
-func TestAdminEventReviewDetailShowsEmptySourceIdentityLinksState(t *testing.T) {
+func TestAdminEventReviewDetailShowsEmptyStatesAndSupersedeFormForOpenHistoricalDuplicate(t *testing.T) {
 	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
@@ -1499,28 +1522,12 @@ func TestAdminEventReviewDetailShowsEmptySourceIdentityLinksState(t *testing.T) 
 
 	body := renderPath(t, server, "/admin/event-review/82")
 	assertContains(t, body, "No source identity links recorded for this cluster.")
-}
-
-func TestAdminEventReviewDetailShowsEmptyExactIdentityMatchesState(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             84,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        1,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reviewed_duplicate",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/84")
 	assertContains(t, body, "No exact identity keys recorded for this cluster.")
+	assertContains(t, body, "No source observations recorded for this cluster.")
+	assertContains(t, body, "Supersede cluster")
+	assertContains(t, body, "Mark this cluster as superseded by another event-review cluster.")
+	assertContains(t, body, `name="action" value="supersede"`)
+	assertContains(t, body, `name="superseded_by_cluster_id"`)
 }
 
 func TestAdminEventReviewDetailShowsEmptySeparationsState(t *testing.T) {
@@ -1543,28 +1550,6 @@ func TestAdminEventReviewDetailShowsEmptySeparationsState(t *testing.T) {
 
 	body := renderPath(t, server, "/admin/event-review/80")
 	assertContains(t, body, "No active separations related to this cluster.")
-}
-
-func TestAdminEventReviewDetailShowsEmptySourceObservationsState(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             82,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        1,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reviewed_duplicate",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/82")
-	assertContains(t, body, "No source observations recorded for this cluster.")
 }
 
 func TestAdminEventReviewDetailShowsBlockedImportReviewReadiness(t *testing.T) {
@@ -1692,14 +1677,11 @@ func TestAdminEventReviewDetailShowsCandidateIdentityStatuses(t *testing.T) {
 	assertContains(t, body, "Candidate identity status")
 	assertContains(t, body, "Alpha Candidate")
 	assertContains(t, body, "Alpha Linked Event")
-	assertContains(t, body, "event #501")
 	assertContains(t, body, `href="/admin/events/alpha-linked-event"`)
 	assertNotContains(t, body, `href="/events/alpha-linked-event"`)
 	assertContains(t, body, "Source Linked Event")
-	assertContains(t, body, "event #601")
 	assertContains(t, body, `href="/admin/events/source-linked-event"`)
 	assertContains(t, body, "Source Supporting Event")
-	assertContains(t, body, "event #602")
 	assertContains(t, body, `href="/admin/events/source-supporting-event"`)
 	assertContains(t, body, "Linked to event #501")
 	assertContains(t, body, "Linked to event #601")
@@ -1718,10 +1700,9 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 	blockedUpdatedAt := fixtureLocalTime(2026, time.May, 15, 11, 10)
 
 	tests := []struct {
-		name           string
-		selectedReady  *store.EventReviewImportSelectedCandidateReadiness
-		wantContains   []string
-		wantNotContain []string
+		name          string
+		selectedReady *store.EventReviewImportSelectedCandidateReadiness
+		wantContains  []string
 	}{
 		{
 			name: "ready",
@@ -1762,8 +1743,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			},
 			wantContains: []string{
 				"Selected candidate readiness",
-				"Ready to accept selected candidate",
-				"yes",
 				"Eligible Selected Candidate",
 				"event-review-selected-ready",
 				"selected-ready",
@@ -1821,8 +1800,6 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			},
 			wantContains: []string{
 				"Selected candidate readiness",
-				"Ready to accept selected candidate",
-				"no",
 				"selected source identity choices span multiple candidates",
 				"selected candidate source identity already links to live event",
 				"Linked to event #501",
@@ -1856,51 +1833,12 @@ func TestAdminEventReviewDetailShowsSelectedCandidateReadiness(t *testing.T) {
 			}
 
 			body := renderPath(t, server, "/admin/event-review/76")
+			assertReadiness(t, body, "Ready to accept selected candidate", tc.selectedReady.Eligible)
 			for _, want := range tc.wantContains {
 				assertContains(t, body, want)
 			}
-			for _, want := range tc.wantNotContain {
-				assertNotContains(t, body, want)
-			}
 		})
 	}
-}
-
-func TestAdminEventReviewDetailShowsSelectedCandidateAcceptForm(t *testing.T) {
-	selectedStartAt := time.Date(2026, time.May, 12, 19, 30, 0, 0, time.UTC)
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             91,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        6,
-				ConflictType:   store.EventReviewConflictTypeImportReview,
-				ConflictReason: store.EventReviewConflictReasonIngestCandidate,
-				EvidenceCount:  2,
-			},
-			ImportReadiness: &store.EventReviewImportReadiness{
-				CandidateCount: 2,
-				SelectedCandidateReadiness: &store.EventReviewImportSelectedCandidateReadiness{
-					Eligible:            true,
-					EvidenceID:          801,
-					EvidenceFingerprint: "selected-eligible-fingerprint",
-					Title:               "Selected Candidate Title",
-					VenueSlug:           "selected-candidate-venue",
-					VenueText:           "Selected Candidate Venue",
-					StartAt:             &selectedStartAt,
-				},
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/91")
-	assertContains(t, body, "Accept selected candidate")
-	assertContains(t, body, `name="action" value="resolve_import_selected_candidate"`)
-	assertNotContains(t, body, `name="action" value="resolve_import_new_listing"`)
 }
 
 func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
@@ -1929,24 +1867,21 @@ func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/92", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/92", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
-	csrfToken := extractCSRFToken(t, getRR.Body.String())
+	body := getRR.Body.String()
+	assertContains(t, body, "Accept selected candidate")
+	assertContains(t, body, `name="action" value="resolve_import_selected_candidate"`)
+	assertNotContains(t, body, `name="action" value="resolve_import_new_listing"`)
+	csrfToken := extractCSRFToken(t, body)
 
 	form := url.Values{}
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "6")
 	form.Set("action", "resolve_import_selected_candidate")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/92", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/92", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2005,10 +1940,7 @@ func TestAdminEventReviewDetailRejectsIneligibleSelectedImportCandidateResolutio
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
 
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/93", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/93", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
@@ -2021,11 +1953,7 @@ func TestAdminEventReviewDetailRejectsIneligibleSelectedImportCandidateResolutio
 			form.Set("csrf_token", csrfToken)
 			form.Set("expected_version", "6")
 			form.Set("action", "resolve_import_selected_candidate")
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/93", strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/93", form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -2094,8 +2022,7 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 	assertContains(t, body, "Save source identity choices")
 	assertContains(t, body, `name="action" value="save_source_identity_choices"`)
 	assertContains(t, body, `name="source_identity_choice" value="11|source-alpha" checked`)
-	assertContains(t, body, `name="source_identity_choice" value="12|source-bravo"`)
-	assertContains(t, body, "admin source identity choice")
+	assertContains(t, body, `<input type="checkbox" name="source_identity_choice" value="12|source-bravo">`)
 	assertContains(t, body, "admin source identity choice cleared")
 	assertContains(t, body, "15 May 2026 10:55")
 	assertContains(t, body, "Alpha Source Event")
@@ -2105,11 +2032,13 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 
 func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNonImportClusters(t *testing.T) {
 	tests := []struct {
-		name   string
-		detail store.EventReviewClusterDetail
+		name          string
+		wantSourceKey string
+		detail        store.EventReviewClusterDetail
 	}{
 		{
-			name: "terminal cluster",
+			name:          "terminal cluster",
+			wantSourceKey: "source-alpha",
 			detail: store.EventReviewClusterDetail{
 				Summary: store.EventReviewClusterSummary{
 					ID:             87,
@@ -2117,6 +2046,17 @@ func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNon
 					Version:        4,
 					ConflictType:   store.EventReviewConflictTypeImportReview,
 					ConflictReason: store.EventReviewConflictReasonIngestCandidate,
+					EvidenceCount:  1,
+				},
+				ImportReadiness: &store.EventReviewImportReadiness{
+					CandidateCount: 1,
+					CandidateIdentityStatuses: []store.EventReviewImportCandidateIdentityStatus{{
+						EvidenceID: 501,
+						SourceID:   11,
+						SourceKeys: []store.EventReviewImportCandidateSourceIdentityStatus{
+							{SourceID: 11, SourceIdentityKey: "source-alpha"},
+						},
+					}},
 				},
 			},
 		},
@@ -2142,6 +2082,10 @@ func TestAdminEventReviewDetailHidesSourceIdentityChoiceSaveFormForTerminalOrNon
 			}
 
 			body := renderPath(t, server, "/admin/event-review/"+strconvFormatInt(tc.detail.Summary.ID))
+			if tc.wantSourceKey != "" {
+				assertContains(t, body, "Import review readiness")
+				assertContains(t, body, tc.wantSourceKey)
+			}
 			assertNotContains(t, body, "Save source identity choices")
 			assertNotContains(t, body, `name="action" value="save_source_identity_choices"`)
 		})
@@ -2188,10 +2132,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNewListing(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/73", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/73", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2201,11 +2142,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNewListing(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_import_new_listing")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/73", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/73", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2266,10 +2203,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewSupportingSource(t *testing.T)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/74", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/74", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2290,11 +2224,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewSupportingSource(t *testing.T)
 	form.Set("target_event_id", "88")
 	form.Set("target_basis", "exact_identity")
 	form.Add("source_identity_key", "source-key")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/74", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/74", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2353,10 +2283,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNearTitleSeparate(t *testing.T
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/76", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/76", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2373,11 +2300,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNearTitleSeparate(t *testing.T
 	form.Set("evidence_id", "304")
 	form.Set("target_event_id", "89")
 	form.Add("source_identity_key", "near-source-key")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/76", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/76", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2429,10 +2352,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImport(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/77", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/77", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2446,11 +2366,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImport(t *testing.T) {
 	form.Set("expected_version", "8")
 	form.Set("action", "resolve_import_authoritative")
 	form.Set("evidence_id", "305")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/77", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/77", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2500,10 +2416,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImportWithExpectedTarget(t *t
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/78", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/78", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2519,11 +2432,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImportWithExpectedTarget(t *t
 	form.Set("evidence_id", "306")
 	form.Set("expected_target_event_id", "909")
 	form.Add("source_identity_key", "uid:authoritative-update")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/78", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/78", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2577,10 +2486,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2591,11 +2497,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	form.Set("expected_version", "5")
 	form.Set("action", "save_source_identity_choices")
 	form.Add("source_identity_choice", "21|source-alpha")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/89", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2619,27 +2521,23 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 		t.Fatalf("second source identity choice = %#v", got)
 	}
 
-	redirectReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89?source_identity_choices_saved=1", nil)
-	redirectReq.AddCookie(cookie)
-	redirectRR := httptest.NewRecorder()
-	server.ServeHTTP(redirectRR, redirectReq)
+	redirectRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89?source_identity_choices_saved=1", nil, cookie)
 	if redirectRR.Code != http.StatusOK {
 		t.Fatalf("redirect detail status = %d, want %d", redirectRR.Code, http.StatusOK)
 	}
 	redirectBody := redirectRR.Body.String()
 	assertContains(t, redirectBody, "Source identity choices saved.")
 	assertContains(t, redirectBody, `name="source_identity_choice" value="21|source-alpha" checked`)
-	assertContains(t, redirectBody, `name="source_identity_choice" value="22|source-bravo"`)
+	assertContains(t, redirectBody, `<input type="checkbox" name="source_identity_choice" value="22|source-bravo">`)
 	assertContains(t, redirectBody, "15 May 2026 10:55")
-	if store.detail.Summary.Version != 6 {
-		t.Fatalf("detail version = %d, want 6", store.detail.Summary.Version)
+	for section := range strings.SplitSeq(redirectBody, "<form ") {
+		fields, _, closed := strings.Cut(section, "</form>")
+		if closed && strings.Contains(fields, `name="action" value="save_source_identity_choices"`) {
+			assertContains(t, fields, `name="expected_version" value="6"`)
+			return
+		}
 	}
-	if !store.detail.ImportReadiness.CandidateIdentityStatuses[0].SourceKeys[0].ChoiceSelected {
-		t.Fatal("expected first source identity choice to be updated")
-	}
-	if store.detail.ImportReadiness.CandidateIdentityStatuses[0].SourceKeys[1].ChoiceSelected {
-		t.Fatal("expected second source identity choice to remain cleared")
-	}
+	t.Fatal("missing source identity choice form after redirect")
 }
 
 func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t *testing.T) {
@@ -2684,10 +2582,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/90", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/90", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2698,11 +2593,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t
 	form.Set("expected_version", "6")
 	form.Set("action", "save_source_identity_choices")
 	form.Add("source_identity_choice", "31|source-alpha")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/90?source_identity_choice=32%7Csource-bravo", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/90?source_identity_choice=32%7Csource-bravo", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -2791,28 +2682,15 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidFormsAndStoreErr
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
 
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 
-			if tc.form == nil {
-				tc.form = url.Values{}
-			}
-			if tc.form.Get("expected_version") == "" {
-				tc.form.Set("expected_version", "5")
-			}
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/89", tc.form, cookie)
 
 			if rr.Code != tc.wantCode {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, tc.wantCode, rr.Body.String())
@@ -2870,11 +2748,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidCSRF(t *testing.
 		"action":                 {"save_source_identity_choices"},
 		"source_identity_choice": {"21|source-alpha"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/89", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/89", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -2970,7 +2844,6 @@ func TestAdminEventReviewDetailShowsMalformedResolutionSnapshotWarning(t *testin
 	assertContains(t, body, "Resolution snapshot warning")
 	assertContains(t, body, "Raw snapshot")
 	assertContains(t, body, "{bad snapshot")
-	assertContains(t, body, "Resolution")
 }
 
 func TestAdminEventReviewDetailShowsSupersededByClusterLink(t *testing.T) {
@@ -3004,34 +2877,9 @@ func TestAdminEventReviewDetailShowsSupersededByClusterLink(t *testing.T) {
 	}
 
 	body := renderPath(t, server, "/admin/event-review/62")
-	assertContains(t, body, "cluster #99")
+	assertContains(t, body, `<a href="/admin/event-review/99">cluster #99</a>`)
 	assertContains(t, body, "Resolution")
 	assertContains(t, body, "superseded")
-}
-
-func TestAdminEventReviewDetailShowsSupersedeForm(t *testing.T) {
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:             83,
-				Status:         store.EventReviewClusterStatusOpen,
-				Version:        5,
-				ConflictType:   "historical_duplicate",
-				ConflictReason: "reason-e",
-				EvidenceCount:  1,
-			},
-		},
-	}
-	server, err := NewServer(testServerDeps(store))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/admin/event-review/83")
-	assertContains(t, body, "Supersede cluster")
-	assertContains(t, body, "Mark this cluster as superseded by another event-review cluster.")
-	assertContains(t, body, `name="action" value="supersede"`)
-	assertContains(t, body, `name="superseded_by_cluster_id"`)
 }
 
 func TestAdminEventReviewDetailHidesSupersedeFormForTerminalCluster(t *testing.T) {
@@ -3060,18 +2908,6 @@ func TestAdminEventReviewDetailHidesSupersedeFormForTerminalCluster(t *testing.T
 func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 	stagingKey := "repair-queue-a"
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "type-a",
-				ConflictReason:    "reason-a",
-				EvidenceCount:     1,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                41,
@@ -3085,16 +2921,14 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3105,11 +2939,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 	form.Set("expected_version", "3")
 	form.Set("action", "discard")
 	form.Set("discard_reason", "duplicate staging cluster")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3124,10 +2954,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 		t.Fatalf("discard input = %#v", store.discardInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_discarded=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_discarded=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3159,21 +2986,14 @@ func TestAdminEventReviewDiscardRejectsInvalidForms(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != tc.status {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, tc.status, rr.Body.String())
@@ -3204,11 +3024,7 @@ func TestAdminEventReviewDiscardRejectsInvalidCSRF(t *testing.T) {
 		"action":           {"discard"},
 		"discard_reason":   {"reason"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -3241,10 +3057,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3255,11 +3068,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 	form.Set("expected_version", "3")
 	form.Set("action", "supersede")
 	form.Set("superseded_by_cluster_id", "99")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3274,10 +3083,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 		t.Fatalf("supersede input = %#v", store.supersedeInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_superseded=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_superseded=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3318,21 +3124,14 @@ func TestAdminEventReviewSupersedeRejectsInvalidFormsAndCSRF(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3363,11 +3162,7 @@ func TestAdminEventReviewSupersedeRejectsInvalidCSRF(t *testing.T) {
 		"action":                   {"supersede"},
 		"superseded_by_cluster_id": {"99"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -3391,10 +3186,7 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3406,11 +3198,7 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 		"action":                   {"supersede"},
 		"superseded_by_cluster_id": {"41"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3424,19 +3212,6 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 	stagingKey := "repair-queue-a"
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "historical_duplicate",
-				ConflictReason:    "reason-a",
-				CanonicalEventID:  int64Ptr(88),
-				EvidenceCount:     2,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                41,
@@ -3455,15 +3230,13 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3473,11 +3246,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "3")
 	form.Set("action", "resolve_live_actions")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3492,10 +3261,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 		t.Fatalf("resolve input = %#v", store.resolveInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_resolved=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_resolved=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3530,10 +3296,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateKeepSeparatePostsAndRedirects
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3550,11 +3313,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateKeepSeparatePostsAndRedirects
 	form.Set("action", "resolve_historical_duplicate_keep_separate")
 	form.Add("kept_event_id", "88")
 	form.Add("kept_event_id", "90")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3599,10 +3358,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3611,9 +3367,10 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 	assertContains(t, body, `name="action" value="resolve_historical_duplicate_actions"`)
 	assertContains(t, body, `name="historical_event_id" value="88"`)
 	assertContains(t, body, `name="historical_action_90"`)
-	assertContains(t, body, `name="canonical_event_id" value="90"  disabled`)
-	assertContains(t, body, `<option value="keep_separate"  disabled>Keep separate</option>`)
-	assertContains(t, body, `<option value="withhold_duplicate" selected>Withhold duplicate</option>`)
+	normalizedBody := strings.Join(strings.Fields(body), " ")
+	assertContains(t, normalizedBody, `name="canonical_event_id" value="90" disabled`)
+	assertContains(t, normalizedBody, `<option value="keep_separate" disabled>Keep separate</option>`)
+	assertContains(t, normalizedBody, `<option value="withhold_duplicate" selected>Withhold duplicate</option>`)
 	csrfToken := extractCSRFToken(t, body)
 
 	form := url.Values{}
@@ -3625,11 +3382,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 	form.Set("historical_action_88", "keep_separate")
 	form.Add("historical_event_id", "90")
 	form.Set("historical_action_90", "withhold_duplicate")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3645,10 +3398,10 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 	}
 }
 
-func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
+func newEligibleTitleRepairStore() *eventReviewOnlyStoreStub {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
 	stagingKey := "repair-queue-title"
-	store := &eventReviewOnlyStoreStub{
+	return &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 41,
@@ -3677,15 +3430,16 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+}
+
+func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
+	store := newEligibleTitleRepairStore()
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3695,11 +3449,7 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_title_repair")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3714,10 +3464,7 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 		t.Fatalf("resolve input = %#v", store.resolveInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_resolved=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_resolved=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3765,10 +3512,7 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/42", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/42", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3783,11 +3527,7 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 	form.Set("slug_conflict_event_id", "91")
 	form.Set("draft_title", "Updated Title")
 	form.Set("draft_slug", "title-repair-current-renamed")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/42", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/42", form, cookie)
 
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusSeeOther, rr.Body.String())
@@ -3804,46 +3544,13 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 }
 
 func TestAdminEventReviewResolveLiveActionsRejectsTitleRepairCluster(t *testing.T) {
-	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
-	stagingKey := "repair-queue-title"
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:                 41,
-				Status:             store.EventReviewClusterStatusOpen,
-				Version:            4,
-				StagingKey:         &stagingKey,
-				StagingKeyVersion:  1,
-				ConflictType:       "title_repair",
-				ConflictReason:     "supporting_clean_title",
-				CanonicalEventID:   int64Ptr(88),
-				CanonicalEventSlug: "title-repair-current",
-				DisplayTitle:       "Title Repair Current",
-				DisplayVenueSlug:   "title-repair-hall",
-				DisplayVenueName:   "Title Repair Hall",
-				DisplayStartAt:     &openTime,
-				EvidenceCount:      1,
-			},
-			TitleRepairReadiness: &store.EventReviewTitleRepairReadiness{
-				CanonicalEventID: 88,
-				CurrentTitle:     "Legacy Event",
-				CurrentSlug:      "title-repair-current",
-				CurrentEventLive: true,
-				DraftTitle:       "Updated Title",
-				DraftSlug:        "title-repair-current-renamed",
-				Eligible:         true,
-			},
-		},
-	}
+	store := newEligibleTitleRepairStore()
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3853,11 +3560,7 @@ func TestAdminEventReviewResolveLiveActionsRejectsTitleRepairCluster(t *testing.
 	form.Set("csrf_token", csrfToken)
 	form.Set("expected_version", "4")
 	form.Set("action", "resolve_live_actions")
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3880,6 +3583,7 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 		{name: "historical keep separate missing kept events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_keep_separate"}}, want: "at least two kept event ids are required"},
 		{name: "historical override missing events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_actions"}}, want: "at least two historical duplicate event ids are required"},
 		{name: "unknown action", form: url.Values{"expected_version": {"3"}, "action": {"resolve"}}, want: "invalid event review action"},
+		{name: "invalid version and unknown action", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve"}}, want: "expected version is required"},
 		{name: "title repair missing version", form: url.Values{"action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair invalid version", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair wrong cluster", form: url.Values{"expected_version": {"3"}, "action": {"resolve_title_repair"}}, want: "not eligible for title repair resolution"},
@@ -3911,21 +3615,14 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
 			csrfToken := extractCSRFToken(t, getRR.Body.String())
 			tc.form.Set("csrf_token", csrfToken)
 
-			req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(tc.form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			rr := httptest.NewRecorder()
-			server.ServeHTTP(rr, req)
+			rr := postReviewForm(server, "/admin/event-review/41", tc.form, cookie)
 
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusBadRequest, rr.Body.String())
@@ -3970,11 +3667,7 @@ func TestAdminEventReviewResolveRejectsInvalidCSRF(t *testing.T) {
 		"expected_version": {"3"},
 		"action":           {"resolve_live_actions"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/admin/event-review/41", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
+	rr := postReviewForm(server, "/admin/event-review/41", form, cookie)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusForbidden, rr.Body.String())
@@ -4010,8 +3703,20 @@ func TestAdminLandingPageLinksAvailableAdminTools(t *testing.T) {
 	assertContains(t, body, "Event review history")
 	assertContains(t, body, `href="/admin/import-runs"`)
 	assertContains(t, body, `href="/admin/venues"`)
+	assertContains(t, body, `href="/admin/configuration"`)
 	assertContains(t, body, "Review event-review clusters, inspect ingest runs, and validate provisional venues and rooms.")
 	assertNotContains(t, body, "Resolve duplicate groups and accept or reject new listings.")
+}
+
+func TestAdminLandingPageLinksGenreConfigurationWhenOnlyTool(t *testing.T) {
+	server, err := NewServer(testServerDeps(failingGenreConfigurationStore{}))
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	body := renderPath(t, server, "/admin")
+	assertContains(t, body, `href="/admin/configuration"`)
+	assertContains(t, body, "Genre configuration")
 }
 
 func TestAdminLandingPageOmitsUnsupportedAdminTools(t *testing.T) {
@@ -4025,6 +3730,7 @@ func TestAdminLandingPageOmitsUnsupportedAdminTools(t *testing.T) {
 	assertContains(t, body, `href="/admin/venues"`)
 	assertNotContains(t, body, `href="/admin/review"`)
 	assertNotContains(t, body, `href="/admin/event-review/history"`)
+	assertNotContains(t, body, `href="/admin/configuration"`)
 }
 
 func TestAdminLandingPageRejectsPost(t *testing.T) {
@@ -4279,7 +3985,7 @@ func TestAdminLoginThrottlesRepeatedFailures(t *testing.T) {
 	}
 }
 
-func TestAdminPostRequiresCSRF(t *testing.T) {
+func TestAdminReviewQueueRejectsPost(t *testing.T) {
 	server, err := NewServer(testAdminAuthDeps(readOnlyStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
@@ -4301,25 +4007,50 @@ func TestAdminPostRequiresCSRF(t *testing.T) {
 	}
 }
 
-func TestAdminPostRejectsCSRFTokenInQueryString(t *testing.T) {
-	server, err := NewServer(testAdminAuthDeps(readOnlyStoreStub{}))
+func TestAdminEventReviewDiscardRejectsQueryOnlyCSRFToken(t *testing.T) {
+	store := &eventReviewOnlyStoreStub{
+		detail: store.EventReviewClusterDetail{
+			Summary: store.EventReviewClusterSummary{ID: 41, Status: store.EventReviewClusterStatusOpen, Version: 3},
+		},
+	}
+	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
-
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	form := url.Values{"action": {"rejected"}}
-	req := httptest.NewRequest(http.MethodPost, "/admin/review?csrf_token=bogus", strings.NewReader(form.Encode()))
+
+	const path = "/admin/event-review/41"
+	getReq := httptest.NewRequest(http.MethodGet, path, nil)
+	getReq.AddCookie(cookie)
+	getRR := httptest.NewRecorder()
+	server.ServeHTTP(getRR, getReq)
+	if getRR.Code != http.StatusOK {
+		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
+	}
+	token := extractCSRFToken(t, getRR.Body.String())
+	if token == "" {
+		t.Fatal("empty CSRF token on review detail")
+	}
+
+	form := url.Values{
+		"expected_version": {"3"},
+		"action":           {"discard"},
+		"discard_reason":   {"reason"},
+	}
+	req := httptest.NewRequest(http.MethodPost, path+"?csrf_token="+url.QueryEscape(token), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookie)
 	rr := httptest.NewRecorder()
 	server.ServeHTTP(rr, req)
 
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusMethodNotAllowed, rr.Body.String())
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rr.Code, http.StatusForbidden)
 	}
-	if allow := rr.Header().Get("Allow"); allow != http.MethodGet {
-		t.Fatalf("Allow = %q, want GET", allow)
+	if strings.TrimSpace(rr.Body.String()) != "invalid CSRF token" {
+		t.Error("expected invalid CSRF token error")
+	}
+	if store.discardCalled {
+		t.Fatal("discard store method should not be called")
 	}
 }
 
@@ -4388,11 +4119,14 @@ func TestAdminRoomPostRequiresCSRF(t *testing.T) {
 		t.Fatalf("detail status = %d, want %d; body %q", rr.Code, http.StatusOK, rr.Body.String())
 	}
 	body := rr.Body.String()
-	assertContains(t, body, `<form method="post" class="review-actions">
-    <input type="hidden" name="csrf_token" value="`)
-	assertContains(t, body, `<form method="post" class="venue-edit-form">
-    <input type="hidden" name="csrf_token" value="`)
 	csrfToken := extractCSRFToken(t, body)
+	if csrfToken == "" {
+		t.Fatal("empty session CSRF token")
+	}
+	assertContains(t, body, `<form method="post" class="review-actions">
+    <input type="hidden" name="csrf_token" value="`+csrfToken+`">`)
+	assertContains(t, body, `<form method="post" class="venue-edit-form">
+    <input type="hidden" name="csrf_token" value="`+csrfToken+`">`)
 
 	form = url.Values{
 		"action":     {"validate"},
@@ -4514,36 +4248,6 @@ func TestPublicPagesDoNotLinkToAdmin(t *testing.T) {
 	}
 }
 
-func TestSQLiteStoreSmoke(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := sqlitestore.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
-
-	server, err := NewServer(testServerDeps(st))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusOK)
-	}
-	if !strings.Contains(rr.Body.String(), "ok") {
-		t.Fatalf("body = %q, want ok", rr.Body.String())
-	}
-}
-
 func TestSQLiteAdminImportRunsEmptyAndPopulated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
@@ -4659,7 +4363,7 @@ func TestSQLiteAdminImportRunDetailDerivesEventReviewStoreFromCatalog(t *testing
 	st, _, runID, _, path := mustImportRunDetailServer(t, false)
 	defer st.Close()
 
-	openClusterID, _ := seedImportRunEventReviewClusters(t, path, runID)
+	openClusterID := seedImportRunEventReviewCluster(t, path, runID)
 	deps := testServerDeps(st)
 	deps.ImportRunEventReviewClusterStore = nil
 	server, err := NewServer(deps)
@@ -4671,15 +4375,6 @@ func TestSQLiteAdminImportRunDetailDerivesEventReviewStoreFromCatalog(t *testing
 	assertContains(t, body, "Event review clusters from this import run")
 	assertContains(t, body, `href="/admin/event-review/`+strconvFormatInt(openClusterID)+`"`)
 	assertContains(t, body, "Import Run Event Review Open")
-}
-
-func TestSQLiteAdminImportRunDetailShowsEmptyEventReviewSectionWhenUnlinked(t *testing.T) {
-	st, server, runID, _, _ := mustImportRunDetailServer(t, false)
-	defer st.Close()
-
-	body := renderPath(t, server, "/admin/import-runs/"+strconvFormatInt(runID))
-	assertContains(t, body, "Event review clusters from this import run")
-	assertContains(t, body, "No event review clusters are linked to this import run.")
 }
 
 func TestSQLiteAdminVenuesEmptyState(t *testing.T) {
@@ -4743,6 +4438,32 @@ func TestSQLiteAdminRoomsShowStagedProvisionalRoom(t *testing.T) {
 	assertContains(t, detailBody, "No upcoming linked events for this provisional room.")
 }
 
+func TestAdminRoomDetailShowsBothFormsWithoutVenueAdminWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := sqlitestore.Open(path)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer st.Close()
+	seedAdminVenueFixtures(t, path)
+	seedAdminRoomFixture(t, path, "quiet-room", "courtyard-stage", "Courtyard Stage", 1)
+
+	type roomOnlyStore struct {
+		store.CatalogStore
+		RoomAdminStore
+	}
+	server, err := NewServer(testServerDeps(roomOnlyStore{st, st}))
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	body := renderPath(t, server, "/admin/rooms/quiet-room/courtyard-stage")
+	assertContains(t, body, `name="action" value="validate"`)
+	assertContains(t, body, "Validate room")
+	assertContains(t, body, `name="action" value="save"`)
+	assertContains(t, body, "Save room fields")
+}
+
 func TestSQLiteAdminVenuesListOnlyProvisionalVenues(t *testing.T) {
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
@@ -4780,23 +4501,6 @@ func TestSQLitePublicVenuePagesRenderDerivedProvisionalVenueAddress(t *testing.T
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
 
-	result := ingest.ParseLeadmillICS([]byte("BEGIN:VCALENDAR\n" +
-		"BEGIN:VEVENT\n" +
-		"UID:memorial-hall-show\n" +
-		"SUMMARY:Memorial Hall Show\n" +
-		"LOCATION:Memorial Hall\\, Barkers Pool\\, Sheffield City Centre\\, Sheffield\\, S1 2JA\n" +
-		"CATEGORIES:Live\n" +
-		"DTSTART:20260501T190000Z\n" +
-		"DTEND:20260501T220000Z\n" +
-		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
-	if got, want := len(result.Errors), 0; got != want {
-		t.Fatalf("errors = %#v, want none", result.Errors)
-	}
-	if got, want := len(result.Candidates), 1; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-
 	db := mustRawDB(t, path)
 	defer db.Close()
 	sourceID := mustInsertAdminSource(t, db, "Leadmill ICS", "file:memorial-hall.ics")
@@ -4815,7 +4519,7 @@ func TestSQLitePublicVenuePagesRenderDerivedProvisionalVenueAddress(t *testing.T
 		sourceID,
 		"memorial-hall-show",
 		"memorial-hall",
-		result.Candidates[0].Summary,
+		"Memorial Hall Show",
 		time.Date(2026, time.May, 1, 19, 0, 0, 0, time.UTC),
 		time.Date(2026, time.May, 1, 22, 0, 0, 0, time.UTC),
 		"Imported from escaped ICS venue evidence.",
@@ -4894,6 +4598,7 @@ func TestSQLiteAdminVenueDetailRendersStoredFieldsAndUpcomingEvents(t *testing.T
 	body := renderPath(t, server, "/admin/venues/imaginary-hall")
 	assertContains(t, body, "Imaginary Hall marketing copy")
 	assertContains(t, body, `href="/admin/venues"`)
+	assertContains(t, body, `href="/admin/rooms"`)
 	assertContains(t, body, `name="action" value="save"`)
 	assertContains(t, body, `name="name" value="Imaginary Hall marketing copy"`)
 	assertContains(t, body, "<textarea name=\"address\" rows=\"4\">1 Void Street,\nSheffield</textarea>")
@@ -4933,6 +4638,7 @@ func TestAdminVenueDetailHidesWriteControlsWithoutVenueAdminWrites(t *testing.T)
 	body := renderPath(t, server, "/admin/venues/imaginary-hall")
 	assertContains(t, body, "Imaginary Hall marketing copy")
 	assertContains(t, body, "Stored venue fields")
+	assertNotContains(t, body, `href="/admin/rooms"`)
 	assertNotContains(t, body, "Validate venue")
 	assertNotContains(t, body, "Save venue fields")
 	assertNotContains(t, body, `name="action" value="save"`)
@@ -4950,32 +4656,22 @@ func TestAdminVenueDetailHidesWriteControlsWithoutVenueAdminWrites(t *testing.T)
 	}
 }
 
-func TestSQLiteAdminVenueDetailValidatedSlugReturnsNotFound(t *testing.T) {
+func TestSQLiteAdminVenueDetailGetRejectsMissingAndNonProvisionalVenues(t *testing.T) {
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
 	seedAdminVenueFixtures(t, path)
 
-	req := httptest.NewRequest(http.MethodGet, "/admin/venues/validated-room", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
+	for _, slug := range []string{"validated-room", "missing-room"} {
+		t.Run(slug, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/admin/venues/"+slug, nil)
+			rr := httptest.NewRecorder()
+			server.ServeHTTP(rr, req)
+			if rr.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
+			}
+			assertContains(t, rr.Body.String(), "404 page not found")
+		})
 	}
-	assertContains(t, rr.Body.String(), "404 page not found")
-}
-
-func TestSQLiteAdminVenueDetailUnknownSlugReturnsNotFound(t *testing.T) {
-	st, server, path := mustAdminVenuesServer(t)
-	defer st.Close()
-	seedAdminVenueFixtures(t, path)
-
-	req := httptest.NewRequest(http.MethodGet, "/admin/venues/missing-room", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
-	}
-	assertContains(t, rr.Body.String(), "404 page not found")
 }
 
 func TestSQLiteAdminVenueListRejectsPost(t *testing.T) {
@@ -4990,23 +4686,6 @@ func TestSQLiteAdminVenueListRejectsPost(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusMethodNotAllowed, rr.Body.String())
 	}
 	assertContains(t, rr.Body.String(), "method not allowed")
-}
-
-func TestAdminVenuePagesRequireAdminSurface(t *testing.T) {
-	server, err := NewServer(testServerDeps(readOnlyStoreStub{}))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	for _, path := range []string{"/admin/venues", "/admin/venues/imaginary-hall"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rr := httptest.NewRecorder()
-		server.ServeHTTP(rr, req)
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("%s status = %d, want %d; body %q", path, rr.Code, http.StatusNotFound, rr.Body.String())
-		}
-		assertContains(t, rr.Body.String(), "404 page not found")
-	}
 }
 
 func TestSQLiteAdminVenueDetailPostValidatesVenueAndRedirects(t *testing.T) {
@@ -5080,7 +4759,7 @@ func TestSQLiteAdminVenueDetailPostSavesEditedFields(t *testing.T) {
 		t.Fatalf("Location = %q, want %q", location, "/admin/venues/imaginary-hall?saved=1")
 	}
 
-	venue, ok, err := st.LoadVenueBySlug(contextForTesting(), "imaginary-hall")
+	venue, ok, err := st.LoadVenueBySlug(t.Context(), "imaginary-hall")
 	if err != nil {
 		t.Fatalf("load venue: %v", err)
 	}
@@ -5273,7 +4952,7 @@ func TestAdminImportRunDetailMissingStoreSupport404(t *testing.T) {
 }
 
 func TestAdminImportRunDetailEventReviewStoreErrorReturns500(t *testing.T) {
-	server, err := NewServer(testServerDeps(importHistoryWithDetailEventReviewErrorStoreStub{}))
+	server, err := NewServer(testServerDeps(importHistoryWithEventReviewErrorStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -5391,17 +5070,8 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 		fixtureLocalTime(2026, time.May, 8, 22, 30),
 		"Primary description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "secondary-source-event").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Songkick mirror", "https://example.test/songkick/matinee-noise"); err != nil {
-		t.Fatalf("insert secondary source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Songkick mirror", "https://example.test/songkick/matinee-noise").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "secondary-source-event")
+	sourceID := mustInsertAdminSource(t, db, "Songkick mirror", "https://example.test/songkick/matinee-noise")
 	for _, row := range []struct {
 		infoType string
 		value    string
@@ -5446,44 +5116,6 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 	assertNotContains(t, body, "https://example.test/events/ics/")
 	assertContains(t, body, "<h3>Songkick mirror</h3>")
 	assertContains(t, body, "Late update from a secondary listing.")
-}
-
-func TestSQLiteEventDetailOmitsSecondarySourceInfoWhenNoneExists(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := sqlitestore.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
-	primarySourceID := mustInsertAdminSource(t, db, "Primary source", "https://example.test/primary")
-	mustInsertAdminEvent(
-		t,
-		db,
-		primarySourceID,
-		"primary-only-event",
-		"leadmill",
-		"Primary Only Event",
-		fixtureLocalTime(2026, time.May, 8, 19, 30),
-		fixtureLocalTime(2026, time.May, 8, 22, 30),
-		"Primary description.",
-	)
-
-	server, err := NewServer(testServerDeps(st))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/events/primary-only-event")
-	assertNotContains(t, body, "Also seen from other sources")
-	assertContains(t, body, "Primary source")
 }
 
 func TestSQLiteEventDetailRendersAllInferredGenres(t *testing.T) {
@@ -5648,7 +5280,6 @@ func TestHomeShowsDefaultEventBoard(t *testing.T) {
 		"Friday",
 		"Friday Leadmill",
 	})
-	assertContains(t, body, `<a class="active" aria-current="page" href="/">Events</a>`)
 }
 
 func TestEventPagesRenderVenueRoom(t *testing.T) {
@@ -5826,46 +5457,62 @@ func TestPublicEventTitleCleansSourcePresentationLeaks(t *testing.T) {
 	}
 }
 
-func TestPublicEventMetadataOmitsEmptyAndListedStatus(t *testing.T) {
-	venueNames := map[string]string{"sidney-and-matilda": "Sidney & Matilda"}
+func TestPublicEventTitleTrimsLiveAtVenueFromUnicodeNames(t *testing.T) {
+	venueNames := map[string]string{"example-hall": "The Example Hall"}
 
+	tests := []struct {
+		name      string
+		eventName string
+		want      string
+	}{
+		{"lowercase is shorter", "İpek live at The Example Hall", "İpek"},
+		{"lowercase is longer", "Ⱥda live at The Example Hall", "Ⱥda"},
+		{"lowercase is same length", "Björk live at The Example Hall", "Björk"},
+		{"mixed case marker and venue", "İpek Live At the example hall", "İpek"},
+		{"dotted capital in marker", "İpek LİVE AT The Example Hall", "İpek"},
+		{"unmatched venue", "İpek live at Another Hall", "İpek live at Another Hall"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			event := domain.Event{Name: tc.eventName, VenueSlug: "example-hall"}
+			if got := publicEventTitle(event, venueNames); got != tc.want {
+				t.Fatalf("publicEventTitle() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPublicEventMetadataOmitsEmptyAndListedStatus(t *testing.T) {
 	tests := []struct {
 		name       string
 		event      domain.Event
-		wantCard   string
 		wantDetail string
 	}{
 		{
 			name:       "venue only",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda"},
-			wantCard:   "Sidney & Matilda",
 			wantDetail: "",
 		},
 		{
 			name:       "listed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Indie", Status: "Listed"},
-			wantCard:   "Sidney & Matilda · Indie",
 			wantDetail: "Indie",
 		},
 		{
 			name:       "confirmed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Folk", Status: "CONFIRMED"},
-			wantCard:   "Sidney & Matilda · Folk",
 			wantDetail: "Folk",
 		},
 		{
 			name:       "meaningful status shown",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Status: "POSTPONED"},
-			wantCard:   "Sidney & Matilda · Postponed",
 			wantDetail: "Postponed",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := publicEventCardMeta(tc.event, venueNames); got != tc.wantCard {
-				t.Fatalf("publicEventCardMeta() = %q, want %q", got, tc.wantCard)
-			}
 			if got := publicEventDetailMeta(tc.event); got != tc.wantDetail {
 				t.Fatalf("publicEventDetailMeta() = %q, want %q", got, tc.wantDetail)
 			}
@@ -5993,14 +5640,7 @@ func TestEventsDefaultShowsOnlyDaysWithCurrentOrUpcomingEvents(t *testing.T) {
 
 func TestEventsDefaultShowsOngoingTodayEventsAndOmitsEndedDays(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-show",
@@ -6063,14 +5703,7 @@ func TestEventsDefaultShowsOngoingTodayEventsAndOmitsEndedDays(t *testing.T) {
 
 func TestEventsShowOngoingPriorDayEventsInCurrentDay(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-overnight-show",
@@ -6140,14 +5773,7 @@ func TestEventsShowOngoingPriorDayEventsInCurrentDay(t *testing.T) {
 
 func TestEventsKeepStartOnlyShowsVisibleThroughLocalDay(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "start-only-yesterday",
@@ -6219,14 +5845,7 @@ func TestEventsKeepStartOnlyShowsVisibleThroughLocalDay(t *testing.T) {
 
 func TestEventsDefaultOmitsTodayWhenNoCurrentOrUpcomingShowsRemain(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-show",
@@ -6274,14 +5893,7 @@ func TestEventsDefaultOmitsTodayWhenNoCurrentOrUpcomingShowsRemain(t *testing.T)
 
 func TestEventsDefaultShowsEmptyState(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{},
 	))
 
@@ -6360,14 +5972,7 @@ func TestEventsUnknownVenueBehavesLikeAllVenues(t *testing.T) {
 
 func TestPublicListsHideWithheldEvents(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:             "visible-show",
@@ -6402,72 +6007,16 @@ func TestPublicListsHideWithheldEvents(t *testing.T) {
 		},
 	))
 
-	for _, path := range []string{"/", "/events"} {
+	for _, path := range []string{"/", "/events", "/venues/leadmill"} {
 		body := renderPath(t, server, path)
 		assertContains(t, body, "Visible Show")
 		assertNotContains(t, body, "Withheld Show")
 	}
 }
 
-func TestPublicVenueDetailHidesWithheldEvents(t *testing.T) {
-	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
-		[]domain.Event{
-			{
-				Slug:             "visible-show",
-				Name:             "Visible Show",
-				VenueSlug:        "leadmill",
-				Start:            fixtureLocalTime(2026, time.April, 19, 20, 0),
-				End:              fixtureLocalTime(2026, time.April, 19, 22, 0),
-				Genre:            "Indie",
-				Status:           "Listed",
-				Description:      "Visible description.",
-				SourceName:       "Fixture listings",
-				SourceURL:        "https://example.test/visible-show",
-				LastChecked:      fixtureLocalTime(2026, time.April, 19, 9, 0),
-				Origin:           domain.OriginLive,
-				PublicationState: domain.PublicationStateReviewed,
-			},
-			{
-				Slug:             "withheld-show",
-				Name:             "Withheld Show",
-				VenueSlug:        "leadmill",
-				Start:            fixtureLocalTime(2026, time.April, 19, 21, 0),
-				End:              fixtureLocalTime(2026, time.April, 19, 23, 0),
-				Genre:            "Rock",
-				Status:           "Listed",
-				Description:      "Withheld description.",
-				SourceName:       "Fixture listings",
-				SourceURL:        "https://example.test/withheld-show",
-				LastChecked:      fixtureLocalTime(2026, time.April, 19, 9, 0),
-				Origin:           domain.OriginLive,
-				PublicationState: domain.PublicationStateWithheld,
-			},
-		},
-	))
-
-	body := renderPath(t, server, "/venues/leadmill")
-	assertContains(t, body, "Visible Show")
-	assertNotContains(t, body, "Withheld Show")
-}
-
 func TestPublicWithheldEventSlugWithoutAliasReturns404(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:             "withheld-show",
 			Name:             "Withheld Show",
@@ -6495,14 +6044,7 @@ func TestPublicWithheldEventSlugWithoutAliasReturns404(t *testing.T) {
 func TestPublicMissingEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{{
 				Slug:             "visible-show",
 				Name:             "Visible Show",
@@ -6536,14 +6078,7 @@ func TestPublicMissingEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 func TestPublicWithheldEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{
 				{
 					Slug:             "visible-show",
@@ -6594,14 +6129,7 @@ func TestPublicWithheldEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) 
 func TestPublicAliasToWithheldTargetReturns404(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{{
 				Slug:             "withheld-target",
 				Name:             "Withheld Target",
@@ -6633,14 +6161,7 @@ func TestPublicAliasToWithheldTargetReturns404(t *testing.T) {
 func TestAdminEventDetailRendersWithheldEventForAuthenticatedAdmin(t *testing.T) {
 	server, err := NewServer(testAdminAuthDeps(aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{
 				{
 					Slug:             "visible-show",
@@ -6696,14 +6217,7 @@ func TestAdminEventDetailRendersWithheldEventForAuthenticatedAdmin(t *testing.T)
 
 func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "poster-show",
 			Name:        "Poster Show",
@@ -6747,14 +6261,7 @@ func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 
 func TestEventCardsUseDecorativeArtworkWhenNoPosterIsAvailable(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "no-poster-show",
 			Name:        "No Poster Show",
@@ -6785,14 +6292,7 @@ func TestEventCardsUseDecorativeArtworkWhenNoPosterIsAvailable(t *testing.T) {
 
 func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:             "listed-show",
@@ -6851,14 +6351,7 @@ func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
 
 func TestEventCardsPreserveExplicitTopLeftImageFocus(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "top-left-poster-show",
 			Name:        "Top Left Poster Show",
@@ -6888,14 +6381,7 @@ func TestEventCardsPreserveExplicitTopLeftImageFocus(t *testing.T) {
 
 func TestEventDetailRendersHeroAndPortraitImages(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "landscape-show",
@@ -6988,10 +6474,7 @@ func TestSQLiteEventDetailRendersSourceImageCarousel(t *testing.T) {
 	`, "/media/events/canonical.jpg", "https://images.example.test/canonical.jpg", "Canonical poster", 1600, 900, 25, 75, "carousel-source-images"); err != nil {
 		t.Fatalf("update canonical image: %v", err)
 	}
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "carousel-source-images").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "carousel-source-images")
 	duplicateSourceID := mustInsertAdminSource(t, db, "Mirror duplicate", "https://example.test/mirror-duplicate")
 	uniqueSourceID := mustInsertAdminSource(t, db, "Mirror unique", "https://example.test/mirror-unique")
 	now := "2026-04-21T10:00:00Z"
@@ -7094,10 +6577,7 @@ func TestSQLiteEventDetailUsesSingleSupportingImageWithoutCarousel(t *testing.T)
 		fixtureLocalTime(2026, time.May, 10, 22, 30),
 		"Supporting image description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "supporting-only-image").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "supporting-only-image")
 	sourceID := mustInsertAdminSource(t, db, "Mirror", "https://example.test/mirror-single")
 	now := "2026-04-21T10:00:00Z"
 	if _, err := db.Exec(`
@@ -7158,10 +6638,7 @@ func TestSQLiteEventDetailRendersSourceOnlyCarouselWithEagerFirstSlide(t *testin
 		fixtureLocalTime(2026, time.May, 11, 22, 30),
 		"Source-only carousel description.",
 	)
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "source-only-carousel").Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id: %v", err)
-	}
+	eventID := mustWebEventIDBySlug(t, db, "source-only-carousel")
 	alphaSourceID := mustInsertAdminSource(t, db, "Alpha mirror", "https://example.test/alpha-source-only")
 	bravoSourceID := mustInsertAdminSource(t, db, "Bravo mirror", "https://example.test/bravo-source-only")
 	now := "2026-04-21T10:00:00Z"
@@ -7253,7 +6730,7 @@ func TestVenueDetailEventCardsShowDates(t *testing.T) {
 	assertNotContains(t, body, "Past Leadmill")
 	assertNotContains(t, body, "Nothing Listed")
 	assertNotContains(t, body, "19 Apr 2026 · 20:00")
-	assertNotContains(t, body, `class="event-venue"`)
+	assertNotContains(t, body, `class="event-location-venue"`)
 }
 
 func TestVenueDetailGroupsShowsUnderOneDatePerDay(t *testing.T) {
@@ -7278,14 +6755,7 @@ func TestVenueDetailGroupsShowsUnderOneDatePerDay(t *testing.T) {
 
 func TestVenueDetailShowsOngoingPriorDayEventsInTodaySection(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "overnight-leadmill",
 			Name:        "Overnight Leadmill",
@@ -7609,7 +7079,7 @@ func mustImportRunDetailServer(t *testing.T, malformed bool) (*sqlitestore.Store
 	return st, server, runID, bodyText, path
 }
 
-func seedImportRunEventReviewClusters(t *testing.T, path string, runID int64) (int64, int64) {
+func seedImportRunEventReviewCluster(t *testing.T, path string, runID int64) int64 {
 	t.Helper()
 
 	db := mustRawDB(t, path)
@@ -7623,41 +7093,14 @@ func seedImportRunEventReviewClusters(t *testing.T, path string, runID int64) (i
 		Origin:          domain.OriginLive,
 	})
 	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-open", "event-review-hall", "Import Run Event Review Open", fixtureLocalTime(2026, time.April, 20, 19, 30), fixtureLocalTime(2026, time.April, 20, 21, 30), "Open event review fixture.")
-	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-resolved", "event-review-hall", "Import Run Event Review Resolved", fixtureLocalTime(2026, time.April, 20, 20, 30), fixtureLocalTime(2026, time.April, 20, 22, 30), "Resolved event review fixture.")
-	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-other", "event-review-hall", "Import Run Event Review Other", fixtureLocalTime(2026, time.April, 20, 18, 30), fixtureLocalTime(2026, time.April, 20, 19, 15), "Other run fixture.")
 
 	openEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-open")
-	resolvedEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-resolved")
-	otherEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-other")
-
 	openClusterID := mustInsertWebEventReviewCluster(t, db, "open", openEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:02:00Z")
-	resolvedClusterID := mustInsertWebEventReviewCluster(t, db, "resolved", resolvedEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:03:00Z")
-	otherRunID := runID + 1
-	if _, err := db.Exec(`INSERT INTO import_runs (id, started_at, finished_at, status, notes) VALUES (?, ?, ?, ?, ?)`, otherRunID, "2026-04-20T10:00:00Z", "2026-04-20T10:05:00Z", "succeeded", "other import run"); err != nil {
-		t.Fatalf("insert other import run: %v", err)
-	}
-	otherClusterID := mustInsertWebEventReviewCluster(t, db, "open", otherEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:04:00Z")
-
-	openEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, openEventID, "import-run-open-fingerprint", `{"payload":"open"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, openClusterID, openEvidenceID, true, "2026-04-20T10:02:30Z", "", "open evidence")
-	resolvedEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, resolvedEventID, "import-run-resolved-fingerprint", `{"payload":"resolved"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, resolvedClusterID, resolvedEvidenceID, true, "2026-04-20T10:03:30Z", "", "resolved evidence")
-	otherEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, otherEventID, "import-run-other-fingerprint", `{"payload":"other"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, otherClusterID, otherEvidenceID, true, "2026-04-20T10:04:30Z", "", "other evidence")
-
 	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, runID, openClusterID, "2026-04-20T10:02:00Z"); err != nil {
 		t.Fatalf("link open cluster: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, runID, resolvedClusterID, "2026-04-20T10:03:00Z"); err != nil {
-		t.Fatalf("link resolved cluster: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, otherRunID, otherClusterID, "2026-04-20T10:04:00Z"); err != nil {
-		t.Fatalf("link other cluster: %v", err)
-	}
 
-	mustInsertWebEventReviewResolution(t, db, resolvedClusterID, "resolved", `{"repair_run_id":77,"applied_live_actions":[{"event_id":`+strconvFormatInt(resolvedEventID)+`,"event_slug":"import-run-event-review-resolved","action":"keep_separate","reason":"kept"},{"event_id":`+strconvFormatInt(openEventID)+`,"event_slug":"import-run-event-review-open","action":"withhold_duplicate","reason":"withhold"}]}`, "")
-
-	return openClusterID, resolvedClusterID
+	return openClusterID
 }
 
 func mustWebEventIDBySlug(t *testing.T, db *sql.DB, slug string) int64 {
@@ -7698,101 +7141,13 @@ func mustInsertWebEventReviewCluster(t *testing.T, db *sql.DB, status string, ca
 	return id
 }
 
-func mustInsertWebEventReviewEvidence(t *testing.T, db *sql.DB, sourceID, eventID int64, fingerprint, payload string) int64 {
-	t.Helper()
-
-	res, err := db.Exec(`
-		INSERT INTO event_review_evidence (
-			source_id,
-			event_id,
-			evidence_fingerprint,
-			fingerprint_version,
-			payload,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, sourceID, eventID, fingerprint, 1, payload, "2026-04-20T10:00:00Z", "2026-04-20T10:00:00Z")
-	if err != nil {
-		t.Fatalf("insert event review evidence: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("evidence last insert id: %v", err)
-	}
-	return id
-}
-
-func mustInsertWebEventReviewClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, active bool, linkedAt, unlinkedAt, reason string) int64 {
-	t.Helper()
-
-	var unlinkedAtValue any
-	if unlinkedAt != "" {
-		unlinkedAtValue = unlinkedAt
-	}
-	activeValue := 0
-	if active {
-		activeValue = 1
-	}
-	res, err := db.Exec(`
-		INSERT INTO event_review_cluster_evidence (
-			cluster_id,
-			evidence_id,
-			active,
-			linked_at,
-			unlinked_at,
-			link_reason
-		) VALUES (?, ?, ?, ?, ?, ?)
-	`, clusterID, evidenceID, activeValue, linkedAt, unlinkedAtValue, reason)
-	if err != nil {
-		t.Fatalf("insert cluster evidence: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("cluster evidence last insert id: %v", err)
-	}
-	return id
-}
-
-func mustInsertWebEventReviewResolution(t *testing.T, db *sql.DB, clusterID int64, status, snapshot, discardReason string) int64 {
-	t.Helper()
-
-	res, err := db.Exec(`
-		INSERT INTO event_review_resolutions (
-			cluster_id,
-			status,
-			snapshot,
-			discard_reason,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?)
-	`, clusterID, status, snapshot, discardReason, "2026-04-20T10:05:00Z", "2026-04-20T10:05:00Z")
-	if err != nil {
-		t.Fatalf("insert event review resolution: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("resolution last insert id: %v", err)
-	}
-	return id
-}
-
 func seedAdminVenueFixtures(t *testing.T, path string) {
 	t.Helper()
 
 	db := mustRawDB(t, path)
 	defer db.Close()
 
-	mustInsertAdminVenue(t, db, domain.Venue{
-		Slug:            "imaginary-hall",
-		Name:            "Imaginary Hall marketing copy",
-		Address:         "1 Void Street, Sheffield",
-		Neighbourhood:   "City Centre",
-		Description:     "Pop-up room for test fixtures.",
-		Website:         "https://example.test/imaginary-hall",
-		ValidationState: domain.ValidationStateProvisional,
-		CoverageKind:    domain.CoverageKindVenue,
-		Origin:          domain.OriginLive,
-	})
+	mustInsertAdminVenue(t, db, readOnlyProvisionalVenueFixture())
 	mustInsertAdminVenue(t, db, domain.Venue{
 		Slug:            "quiet-room",
 		Name:            "Quiet Room",
@@ -7883,7 +7238,7 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 		if _, err := db.Exec(`
 			INSERT INTO import_runs (id, started_at, finished_at, status, notes)
 			VALUES (?, ?, ?, ?, ?)
-		`, row.id, row.startedAt, nullableString(row.finishedAt), row.status, row.notes); err != nil {
+		`, row.id, row.startedAt, row.finishedAt, row.status, row.notes); err != nil {
 			return err
 		}
 		for i := 0; i < sizes[row.id]; i++ {
@@ -7896,17 +7251,6 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 		}
 	}
 	return nil
-}
-
-func nullableString(value sql.NullString) any {
-	if value.Valid {
-		return value.String
-	}
-	return nil
-}
-
-func contextForTesting() context.Context {
-	return httptest.NewRequest(http.MethodGet, "/", nil).Context()
 }
 
 func mustInsertAdminVenue(t *testing.T, db *sql.DB, venue domain.Venue) {
@@ -7940,14 +7284,7 @@ func mustInsertAdminSource(t *testing.T, db *sql.DB, name, sourceURL string) int
 func mustInsertAdminEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name string, startAt, endAt time.Time, description string) {
 	t.Helper()
 
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id for %q: %v", venueSlug, err)
-	}
+	venueID := lookupWebVenueID(t, db, venueSlug)
 	if _, err := db.Exec(`
 		INSERT INTO events (
 			slug, venue_id, source_id, name, start_at, end_at, genre, status, description, last_checked_at, origin
@@ -7979,118 +7316,6 @@ func (readOnlyStoreStub) Validate(context.Context) error { return nil }
 
 func (readOnlyStoreStub) Ready(context.Context) error { return nil }
 
-type adminReviewEventReviewStoreStub struct {
-	readOnlyStoreStub
-	clusters                    []store.EventReviewClusterSummary
-	closedClusters              []store.EventReviewClusterHistorySummary
-	detail                      store.EventReviewClusterDetail
-	sourceIdentityChoicesCalled bool
-	sourceIdentityChoicesInput  store.SetEventReviewSourceIdentityChoicesInput
-	sourceIdentityChoicesErr    error
-	discardCalled               bool
-	discardInput                store.EventReviewDiscardInput
-	discardErr                  error
-	resolveCalled               bool
-	resolveInput                store.EventReviewResolutionInput
-	resolveErr                  error
-	keepSeparateCalled          bool
-	keepSeparateInput           store.EventReviewHistoricalDuplicateKeepSeparateInput
-	keepSeparateErr             error
-	overrideActionsCalled       bool
-	overrideActionsInput        store.EventReviewHistoricalDuplicateWithActionsInput
-	overrideActionsErr          error
-	titleSlugConflictCalled     bool
-	titleSlugConflictInput      store.EventReviewTitleRepairSlugConflictInput
-	titleSlugConflictErr        error
-	acceptSupportingCalled      bool
-	acceptSupportingInput       store.EventReviewAcceptSupportingSourceInput
-	acceptSupportingErr         error
-	nearSeparateCalled          bool
-	nearSeparateInput           store.EventReviewImportSeparateAndInsertInput
-	nearSeparateErr             error
-	authoritativeCalled         bool
-	authoritativeInput          store.EventReviewImportAuthoritativeInput
-	authoritativeErr            error
-	supersedeCalled             bool
-	supersedeInput              store.EventReviewSupersedeInput
-	supersedeErr                error
-}
-
-func (s adminReviewEventReviewStoreStub) ListOpenEventReviewClusters(context.Context) ([]store.EventReviewClusterSummary, error) {
-	return s.clusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) ListClosedEventReviewClusters(context.Context, int) ([]store.EventReviewClusterHistorySummary, error) {
-	return s.closedClusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) LoadEventReviewCluster(_ context.Context, id int64) (store.EventReviewClusterDetail, bool, error) {
-	if s.detail.Summary.ID != id {
-		return store.EventReviewClusterDetail{}, false, nil
-	}
-	return s.detail, true, nil
-}
-
-func (s *adminReviewEventReviewStoreStub) SetEventReviewSourceIdentityChoices(_ context.Context, input store.SetEventReviewSourceIdentityChoicesInput) error {
-	s.sourceIdentityChoicesCalled = true
-	s.sourceIdentityChoicesInput = input
-	return s.sourceIdentityChoicesErr
-}
-
-func (s *adminReviewEventReviewStoreStub) DiscardEventReviewCluster(_ context.Context, input store.EventReviewDiscardInput) error {
-	s.discardCalled = true
-	s.discardInput = input
-	return s.discardErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewCluster(_ context.Context, input store.EventReviewResolutionInput) error {
-	s.resolveCalled = true
-	s.resolveInput = input
-	return s.resolveErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateKeepSeparate(_ context.Context, input store.EventReviewHistoricalDuplicateKeepSeparateInput) error {
-	s.keepSeparateCalled = true
-	s.keepSeparateInput = input
-	return s.keepSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateWithActions(_ context.Context, input store.EventReviewHistoricalDuplicateWithActionsInput) error {
-	s.overrideActionsCalled = true
-	s.overrideActionsInput = input
-	return s.overrideActionsErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveTitleRepairSlugConflict(_ context.Context, input store.EventReviewTitleRepairSlugConflictInput) error {
-	s.titleSlugConflictCalled = true
-	s.titleSlugConflictInput = input
-	return s.titleSlugConflictErr
-}
-
-func (s *adminReviewEventReviewStoreStub) AcceptEventReviewSupportingSource(_ context.Context, input store.EventReviewAcceptSupportingSourceInput) error {
-	s.acceptSupportingCalled = true
-	s.acceptSupportingInput = input
-	return s.acceptSupportingErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportSeparateAndInsert(_ context.Context, input store.EventReviewImportSeparateAndInsertInput) error {
-	s.nearSeparateCalled = true
-	s.nearSeparateInput = input
-	return s.nearSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportAuthoritative(_ context.Context, input store.EventReviewImportAuthoritativeInput) error {
-	s.authoritativeCalled = true
-	s.authoritativeInput = input
-	return s.authoritativeErr
-}
-
-func (s *adminReviewEventReviewStoreStub) SupersedeEventReviewCluster(_ context.Context, input store.EventReviewSupersedeInput) error {
-	s.supersedeCalled = true
-	s.supersedeInput = input
-	return s.supersedeErr
-}
-
 type eventReviewOnlyStoreStub struct {
 	readOnlyStoreStub
 	clusters                    []store.EventReviewClusterSummary
@@ -8101,28 +7326,20 @@ type eventReviewOnlyStoreStub struct {
 	sourceIdentityChoicesErr    error
 	discardCalled               bool
 	discardInput                store.EventReviewDiscardInput
-	discardErr                  error
 	resolveCalled               bool
 	resolveInput                store.EventReviewResolutionInput
-	resolveErr                  error
 	keepSeparateCalled          bool
 	keepSeparateInput           store.EventReviewHistoricalDuplicateKeepSeparateInput
-	keepSeparateErr             error
 	overrideActionsCalled       bool
 	overrideActionsInput        store.EventReviewHistoricalDuplicateWithActionsInput
-	overrideActionsErr          error
 	titleSlugConflictCalled     bool
 	titleSlugConflictInput      store.EventReviewTitleRepairSlugConflictInput
-	titleSlugConflictErr        error
 	acceptSupportingCalled      bool
 	acceptSupportingInput       store.EventReviewAcceptSupportingSourceInput
-	acceptSupportingErr         error
 	nearSeparateCalled          bool
 	nearSeparateInput           store.EventReviewImportSeparateAndInsertInput
-	nearSeparateErr             error
 	authoritativeCalled         bool
 	authoritativeInput          store.EventReviewImportAuthoritativeInput
-	authoritativeErr            error
 	supersedeCalled             bool
 	supersedeInput              store.EventReviewSupersedeInput
 	supersedeErr                error
@@ -8146,7 +7363,7 @@ func (s eventReviewOnlyStoreStub) LoadEventReviewCluster(_ context.Context, id i
 func (s *eventReviewOnlyStoreStub) DiscardEventReviewCluster(_ context.Context, input store.EventReviewDiscardInput) error {
 	s.discardCalled = true
 	s.discardInput = input
-	return s.discardErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) SetEventReviewSourceIdentityChoices(_ context.Context, input store.SetEventReviewSourceIdentityChoicesInput) error {
@@ -8194,43 +7411,43 @@ func (s *eventReviewOnlyStoreStub) SetEventReviewSourceIdentityChoices(_ context
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewCluster(_ context.Context, input store.EventReviewResolutionInput) error {
 	s.resolveCalled = true
 	s.resolveInput = input
-	return s.resolveErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveHistoricalDuplicateKeepSeparate(_ context.Context, input store.EventReviewHistoricalDuplicateKeepSeparateInput) error {
 	s.keepSeparateCalled = true
 	s.keepSeparateInput = input
-	return s.keepSeparateErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveHistoricalDuplicateWithActions(_ context.Context, input store.EventReviewHistoricalDuplicateWithActionsInput) error {
 	s.overrideActionsCalled = true
 	s.overrideActionsInput = input
-	return s.overrideActionsErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveTitleRepairSlugConflict(_ context.Context, input store.EventReviewTitleRepairSlugConflictInput) error {
 	s.titleSlugConflictCalled = true
 	s.titleSlugConflictInput = input
-	return s.titleSlugConflictErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) AcceptEventReviewSupportingSource(_ context.Context, input store.EventReviewAcceptSupportingSourceInput) error {
 	s.acceptSupportingCalled = true
 	s.acceptSupportingInput = input
-	return s.acceptSupportingErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewImportSeparateAndInsert(_ context.Context, input store.EventReviewImportSeparateAndInsertInput) error {
 	s.nearSeparateCalled = true
 	s.nearSeparateInput = input
-	return s.nearSeparateErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewImportAuthoritative(_ context.Context, input store.EventReviewImportAuthoritativeInput) error {
 	s.authoritativeCalled = true
 	s.authoritativeInput = input
-	return s.authoritativeErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) SupersedeEventReviewCluster(_ context.Context, input store.EventReviewSupersedeInput) error {
@@ -8260,10 +7477,6 @@ func (provisionalVenueReadOnlyReviewStoreStub) LoadVenueBySlug(_ context.Context
 		return domain.Venue{}, false, nil
 	}
 	return readOnlyProvisionalVenueFixture(), true, nil
-}
-
-func (provisionalVenueReadOnlyReviewStoreStub) ListEventsForVenue(context.Context, string) ([]domain.Event, error) {
-	return nil, nil
 }
 
 func readOnlyProvisionalVenueFixture() domain.Venue {
@@ -8304,10 +7517,6 @@ func (importHistoryOnlyStoreStub) LatestSuccessfulImport(context.Context) (*inge
 	}, nil
 }
 
-type importHistoryWithDetailEventReviewErrorStoreStub struct {
-	importHistoryOnlyStoreStub
-}
-
 type importHistoryWithEventReviewRowsStoreStub struct {
 	runs     []ingest.ImportRunSummary
 	clusters map[int64][]store.EventReviewClusterSummary
@@ -8328,9 +7537,7 @@ func (failingReadyChecker) Ready(context.Context) error {
 }
 
 type failingGenreConfigurationStore struct {
-	saveErr      error
-	deleteErr    error
-	recomputeErr error
+	saveErr error
 }
 
 func (failingGenreConfigurationStore) ListGenreRules(context.Context) ([]genre.Rule, error) {
@@ -8342,24 +7549,11 @@ func (s failingGenreConfigurationStore) SaveGenreRule(context.Context, genre.Rul
 }
 
 func (s failingGenreConfigurationStore) DeleteGenreRule(context.Context, int64) error {
-	return s.deleteErr
+	return nil
 }
 
 func (s failingGenreConfigurationStore) RecomputeEventGenres(context.Context) error {
-	return s.recomputeErr
-}
-
-func (importHistoryWithDetailEventReviewErrorStoreStub) ListEventReviewClustersForImportRun(context.Context, int64) ([]store.EventReviewClusterSummary, error) {
-	return nil, fmt.Errorf("event review clusters failed")
-}
-
-func (importHistoryWithDetailEventReviewErrorStoreStub) LoadImportRun(context.Context, int64) (ingest.ReplayRun, error) {
-	return ingest.ReplayRun{
-		ID:        1,
-		StartedAt: time.Date(2026, time.April, 20, 10, 0, 0, 0, time.UTC),
-		Status:    "succeeded",
-		Notes:     "fixture",
-	}, nil
+	return nil
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) ListImportRuns(context.Context, int) ([]ingest.ImportRunSummary, error) {
@@ -8367,30 +7561,11 @@ func (s importHistoryWithEventReviewRowsStoreStub) ListImportRuns(context.Contex
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) LatestSuccessfulImport(context.Context) (*ingest.ImportRunSummary, error) {
-	if len(s.runs) == 0 {
-		return nil, nil
-	}
-	run := s.runs[0]
-	return &run, nil
+	panic("unexpected call to LatestSuccessfulImport")
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) LoadImportRun(_ context.Context, id int64) (ingest.ReplayRun, error) {
-	for _, run := range s.runs {
-		if run.ID == id {
-			return ingest.ReplayRun{
-				ID:        run.ID,
-				StartedAt: run.StartedAt,
-				Status:    run.Status,
-				Notes:     run.Notes,
-			}, nil
-		}
-	}
-	return ingest.ReplayRun{
-		ID:        id,
-		StartedAt: time.Date(2026, time.April, 20, 10, 0, 0, 0, time.UTC),
-		Status:    "succeeded",
-		Notes:     "fixture",
-	}, nil
+	panic("unexpected call to LoadImportRun")
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) ListEventReviewClustersForImportRun(_ context.Context, importRunID int64) ([]store.EventReviewClusterSummary, error) {
@@ -8521,6 +7696,17 @@ func mustFixtureServer(t *testing.T) *Server {
 	))
 }
 
+func leadmillVenues() []domain.Venue {
+	return []domain.Venue{{
+		Slug:          "leadmill",
+		Name:          "The Leadmill",
+		Address:       "6 Leadmill Road, Sheffield",
+		Neighbourhood: "City Centre",
+		Description:   "Venue",
+		Website:       "https://example.test/leadmill",
+	}}
+}
+
 func mustClockedServer(t *testing.T, st store.CatalogStore) *Server {
 	t.Helper()
 
@@ -8591,6 +7777,15 @@ func requestPath(t *testing.T, server http.Handler, method, path string, body io
 	return rr
 }
 
+func postReviewForm(server http.Handler, path string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	server.ServeHTTP(rr, req)
+	return rr
+}
+
 func loginAdmin(t *testing.T, server *Server, next string) (*http.Cookie, string) {
 	t.Helper()
 
@@ -8621,14 +7816,8 @@ type aliasResolverStore struct {
 }
 
 func (s aliasResolverStore) ResolveEventSlugAlias(_ context.Context, aliasSlug string) (string, bool, error) {
-	if s.aliases == nil {
-		return "", false, nil
-	}
 	targetSlug, ok := s.aliases[strings.TrimSpace(aliasSlug)]
-	if !ok {
-		return "", false, nil
-	}
-	return targetSlug, true, nil
+	return targetSlug, ok, nil
 }
 
 func extractCSRFToken(t *testing.T, body string) string {

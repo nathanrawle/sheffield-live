@@ -101,9 +101,6 @@ func attachExistingCandidateImages(ctx context.Context, st any, candidates []Eve
 }
 
 func applyImageAssetToCandidate(candidate *EventCandidate, asset ImageAsset) {
-	if candidate == nil {
-		return
-	}
 	candidate.ImageURL = strings.TrimSpace(asset.PublicURL)
 	candidate.ImageSourceURL = strings.TrimSpace(asset.SourceURL)
 	candidate.ImageWidth = asset.Width

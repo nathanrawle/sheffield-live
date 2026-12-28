@@ -24,9 +24,10 @@ activate() {
 }
 
 healthy() {
-	local path
+	local path body
 	for path in healthz readyz; do
-		[[ $(curl -fs --max-time 2 "http://127.0.0.1:8080/$path") == ok ]] || return 1
+		body=$(curl -fs --max-time 2 "http://127.0.0.1:8080/$path") || return 1
+		[[ $body == ok ]] || return 1
 	done
 }
 

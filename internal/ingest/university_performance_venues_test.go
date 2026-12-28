@@ -30,6 +30,7 @@ func TestUniversityPerformanceVenuesDetailLinksExtractOurEventsOnly(t *testing.T
 }
 
 func TestUniversityPerformanceVenuesVenueNormalizerAliases(t *testing.T) {
+	catalog := mustLoadRepoCatalog(t)
 	cases := []struct {
 		value string
 		want  string
@@ -44,7 +45,7 @@ func TestUniversityPerformanceVenuesVenueNormalizerAliases(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.value, func(t *testing.T) {
-			if got := VenueSlugForSourceLocation(UniversityOfSheffieldPerformanceVenuesSource, tc.value); got != tc.want {
+			if got := catalog.VenueSlugForSourceLocation(UniversityOfSheffieldPerformanceVenuesSource, tc.value); got != tc.want {
 				t.Fatalf("venue slug = %q, want %q", got, tc.want)
 			}
 		})
@@ -72,7 +73,7 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 			pageURL:        "https://performancevenues.group.shef.ac.uk/event/man-in-the-mirror/",
 			title:          "Man in the Mirror",
 			dates:          "Friday 7th August, 2026",
-			venue:          "Octagon Centre",
+			venue:          "  The Octagon Centre  ",
 			times:          "7:30 pm",
 			cost:           "£35.75",
 			description:    "Join us for a thrilling tribute concert and live music.",
@@ -100,6 +101,24 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 			wantLocations: []string{"Firth Hall", "Firth Hall"},
 			wantStarts:    []string{"2026-08-07T17:00:00Z", "2026-08-08T17:00:00Z"},
 		},
+		{
+			name:           "explicit years across new year",
+			pageURL:        "https://performancevenues.group.shef.ac.uk/event/new-year/",
+			title:          "New Year Concert",
+			dates:          "Thursday 31st December, 2026 & Friday 1st January, 2027",
+			venue:          "Firth Hall",
+			times:          "6pm",
+			cost:           "Free",
+			description:    "Live music.",
+			ticketURL:      "https://performancevenues.gigantic.com/new-year",
+			wantCandidates: 2,
+			wantUIDs: []string{
+				"https://performancevenues.gigantic.com/new-year|2026-12-31",
+				"https://performancevenues.gigantic.com/new-year|2027-01-01",
+			},
+			wantLocations: []string{"Firth Hall", "Firth Hall"},
+			wantStarts:    []string{"2026-12-31T18:00:00Z", "2027-01-01T18:00:00Z"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -124,7 +143,7 @@ func TestParseUniversityPerformanceVenuesDetailPageParsesRecognizedVenueAndMulti
 				if got, want := candidate.Location, tc.wantLocations[i]; got != want {
 					t.Fatalf("candidate %d location = %q, want %q", i, got, want)
 				}
-				if got, want := candidate.LocationRaw, tc.wantLocations[i]; got != want {
+				if got, want := candidate.LocationRaw, strings.TrimSpace(tc.venue); got != want {
 					t.Fatalf("candidate %d location raw = %q, want %q", i, got, want)
 				}
 				if got, want := candidate.StartAt, tc.wantStarts[i]; got != want {
@@ -264,6 +283,41 @@ func TestParseUniversityPerformanceVenuesDetailPageSkipsUnknownNonMusicAndInvali
 	}
 }
 
+func TestParseUniversityPerformanceVenuesDetailPageMusicSignal(t *testing.T) {
+	for _, tc := range []struct {
+		title, description string
+		wantMusic          bool
+	}{
+		{"The North Winds", "The folk band will play songs from their new album.", true},
+		{"The North Winds", "Award-winning folk band in concert.", true},
+		{"Award-winning Folk Band", "An evening at Firth Hall.", true},
+		{"Spring Concert", "Join us for a short talk before the performance.", true},
+		{"Spring Concert", "The folk band will perform songs from their new album.", true},
+		{"Open Evening", "Award-winning guests will play games.", false},
+		{"Award Ceremony", "Featuring live music from the band.", false},
+		{"Hamlet", "A play with live music.", false},
+		{"Film Screening", "Watch the band's final concert.", false},
+		{"Concert Talk", "Hear about the orchestra.", false},
+		{"Artist Talk", "Hear about the orchestra's new album.", false},
+		{"An Evening With Alice", "A talk about folk music.", false},
+	} {
+		t.Run(tc.title+"/"+tc.description, func(t *testing.T) {
+			raw := universityPerformanceVenuesDetailHTML(tc.title, "7th August, 2026", "Firth Hall", "6pm", "Free", tc.description, "")
+			result := ParseUniversityPerformanceVenuesDetailPage("https://performancevenues.group.shef.ac.uk/our-events/spring/", raw)
+			if len(result.Errors) != 0 {
+				t.Fatalf("errors = %#v", result.Errors)
+			}
+			if tc.wantMusic {
+				if len(result.Candidates) != 1 || len(result.Skips) != 0 {
+					t.Fatalf("want one candidate, got %#v", result)
+				}
+			} else if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "non-music event" {
+				t.Fatalf("want non-music skip, got %#v", result)
+			}
+		})
+	}
+}
+
 func TestParseUniversityPerformanceVenuesDetailPageIgnoresChromeMusicText(t *testing.T) {
 	raw := []byte(`
 		<html>
@@ -295,6 +349,38 @@ func TestParseUniversityPerformanceVenuesDetailPageIgnoresChromeMusicText(t *tes
 	}
 	if got, want := result.Skips[0].Reason, "non-music event"; got != want {
 		t.Fatalf("skip reason = %q, want %q", got, want)
+	}
+}
+
+func TestParseUniversityPerformanceVenuesDetailPageWeekdayPrefixes(t *testing.T) {
+	const page = "https://performancevenues.group.shef.ac.uk/event/student-recitals/"
+	const ticket = "https://performancevenues.gigantic.com/student-recitals"
+	for _, tc := range []struct {
+		dates string
+		want  []string
+	}{
+		{"Fri 7 August, 2026 & Wed 12 August, 2026", []string{"2026-08-07", "2026-08-12"}},
+		{"Tue 11 August, 2026", []string{"2026-08-11"}},
+		{"Wed 12 August, 2026", []string{"2026-08-12"}},
+		{"Thu 13 August, 2026", []string{"2026-08-13"}},
+	} {
+		t.Run(tc.dates, func(t *testing.T) {
+			raw := universityPerformanceVenuesDetailHTML("Student Recitals", tc.dates, "Firth Hall", "6pm", "Free", "Live music recital.", ticket)
+			result := ParseUniversityPerformanceVenuesDetailPage(page, raw)
+			if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != len(tc.want) {
+				t.Fatalf("got %d candidates, skips %v, errors %v, want dates %v", len(result.Candidates), result.Skips, result.Errors, tc.want)
+			}
+			for i, date := range tc.want {
+				uid := ticket
+				if len(tc.want) > 1 {
+					uid += "|" + date
+				}
+				got := result.Candidates[i]
+				if got.StartAt != date+"T17:00:00Z" || got.UID != uid {
+					t.Errorf("candidate %d: got %s, %q, want %sT17:00:00Z, %q", i, got.StartAt, got.UID, date, uid)
+				}
+			}
+		})
 	}
 }
 
