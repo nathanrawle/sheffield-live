@@ -3572,9 +3572,6 @@ func equalInt64Slices(got, want []int64) bool {
 type fakeEventReviewClustersResult struct {
 	id                   int64
 	created              bool
-	autoResolved         bool
-	autoResolvedResult   string
-	canonicalEventSlug   string
 	supersededClusterIDs []int64
 	clusterStatus        seedstore.EventReviewClusterStatus
 }
@@ -3629,9 +3626,6 @@ func (s *fakeEventReviewClustersStore) StageEventReviewEvidence(_ context.Contex
 		Attached:             true,
 		ClusterCreated:       result.created,
 		ClusterReused:        !result.created,
-		AutoResolved:         result.autoResolved,
-		AutoResolvedResult:   result.autoResolvedResult,
-		CanonicalEventSlug:   result.canonicalEventSlug,
 		SupersededClusterIDs: append([]int64(nil), result.supersededClusterIDs...),
 	}, nil
 }
