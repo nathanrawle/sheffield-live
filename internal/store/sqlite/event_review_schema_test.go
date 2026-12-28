@@ -863,6 +863,16 @@ func insertEventReviewEvidenceIdentityKey(t *testing.T, db *sql.DB, evidenceID, 
 	return res.LastInsertId()
 }
 
+func insertEventReviewEvidenceIdentityKeyOK(t *testing.T, db *sql.DB, evidenceID, identityKeyID int64, sourceID *int64, role seedstore.EventReviewEvidenceIdentityKeyRole) int64 {
+	t.Helper()
+
+	linkID, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, identityKeyID, sourceID, role)
+	if err != nil {
+		t.Fatalf("insert evidence identity key: %v", err)
+	}
+	return linkID
+}
+
 func insertEventReviewClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, active bool, linkedAt time.Time, unlinkedAt *time.Time, reason string) (int64, error) {
 	t.Helper()
 
@@ -916,6 +926,16 @@ func insertEventReviewClusterIdentityKey(t *testing.T, db *sql.DB, clusterID, id
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+func insertEventReviewClusterIdentityKeyOK(t *testing.T, db *sql.DB, clusterID, identityKeyID int64, active bool, linkedAt time.Time, unlinkedAt *time.Time) int64 {
+	t.Helper()
+
+	linkID, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, active, linkedAt, unlinkedAt)
+	if err != nil {
+		t.Fatalf("insert cluster identity key: %v", err)
+	}
+	return linkID
 }
 
 func insertEventReviewResolution(t *testing.T, db *sql.DB, clusterID int64, status seedstore.EventReviewResolutionStatus, snapshot, discardReason string) (int64, error) {
@@ -1004,6 +1024,16 @@ func insertEventReviewSourceIdentityChoice(t *testing.T, db *sql.DB, clusterID, 
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+func insertEventReviewSourceIdentityChoiceOK(t *testing.T, db *sql.DB, clusterID, sourceID int64, sourceIdentityKey string, selected bool, selectionReason string, updatedAt time.Time) int64 {
+	t.Helper()
+
+	choiceID, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, sourceIdentityKey, selected, selectionReason, updatedAt)
+	if err != nil {
+		t.Fatalf("insert source identity choice: %v", err)
+	}
+	return choiceID
 }
 
 func insertEventReviewLiveAction(t *testing.T, db *sql.DB, clusterID, eventID int64, action string, reason string, createdAt time.Time) (int64, error) {
