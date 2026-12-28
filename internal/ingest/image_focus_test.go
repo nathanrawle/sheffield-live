@@ -562,30 +562,8 @@ func panelRegionOnlyParams() verticalRectangleParams {
 }
 
 func focusTestSample(img image.Image) ([]float64, []float64, []float64, []float64, int, int) {
-	bounds := img.Bounds()
-	width := bounds.Dx()
-	height := bounds.Dy()
-	sampleWidth, sampleHeight := focusSampleSize(width, height)
-	red := make([]float64, sampleWidth*sampleHeight)
-	green := make([]float64, sampleWidth*sampleHeight)
-	blue := make([]float64, sampleWidth*sampleHeight)
-	luma := make([]float64, sampleWidth*sampleHeight)
-	for y := 0; y < sampleHeight; y++ {
-		srcY := bounds.Min.Y + minInt(height-1, y*height/sampleHeight)
-		for x := 0; x < sampleWidth; x++ {
-			srcX := bounds.Min.X + minInt(width-1, x*width/sampleWidth)
-			c := color.NRGBAModel.Convert(img.At(srcX, srcY)).(color.NRGBA)
-			idx := y*sampleWidth + x
-			r := float64(c.R) / 255
-			g := float64(c.G) / 255
-			b := float64(c.B) / 255
-			red[idx] = r
-			green[idx] = g
-			blue[idx] = b
-			luma[idx] = 0.2126*r + 0.7152*g + 0.0722*b
-		}
-	}
-	return red, green, blue, luma, sampleWidth, sampleHeight
+	sample := sampleImageFocus(img)
+	return sample.red, sample.green, sample.blue, sample.luma, sample.width, sample.height
 }
 
 func TestEstimateImageFocusPrioritizesSepiaSkinToneRange(t *testing.T) {
