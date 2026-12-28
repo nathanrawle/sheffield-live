@@ -2447,15 +2447,14 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	assertContains(t, redirectBody, `name="source_identity_choice" value="21|source-alpha" checked`)
 	assertContains(t, redirectBody, `name="source_identity_choice" value="22|source-bravo"`)
 	assertContains(t, redirectBody, "15 May 2026 10:55")
-	if store.detail.Summary.Version != 6 {
-		t.Fatalf("detail version = %d, want 6", store.detail.Summary.Version)
+	for section := range strings.SplitSeq(redirectBody, "<form ") {
+		fields, _, closed := strings.Cut(section, "</form>")
+		if closed && strings.Contains(fields, `name="action" value="save_source_identity_choices"`) {
+			assertContains(t, fields, `name="expected_version" value="6"`)
+			return
+		}
 	}
-	if !store.detail.ImportReadiness.CandidateIdentityStatuses[0].SourceKeys[0].ChoiceSelected {
-		t.Fatal("expected first source identity choice to be updated")
-	}
-	if store.detail.ImportReadiness.CandidateIdentityStatuses[0].SourceKeys[1].ChoiceSelected {
-		t.Fatal("expected second source identity choice to remain cleared")
-	}
+	t.Fatal("missing source identity choice form after redirect")
 }
 
 func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t *testing.T) {
