@@ -1611,31 +1611,7 @@ func TestUpsertEventTxPreservesExistingImageFieldsWhenImageURLBlank(t *testing.T
 	sourceID := mustEnsureReviewTestSource(t, st.db)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-blank-image"
-	if _, err := st.db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
-		t.Fatalf("insert event: %v", err)
-	}
+	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
 
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1688,31 +1664,7 @@ func TestUpsertEventTxReplacesImageFieldsWhenImageURLNonEmpty(t *testing.T) {
 	sourceID := mustEnsureReviewTestSource(t, st.db)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-replace-image"
-	if _, err := st.db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
-		t.Fatalf("insert event: %v", err)
-	}
+	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
 
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1750,6 +1702,36 @@ func TestUpsertEventTxReplacesImageFieldsWhenImageURLNonEmpty(t *testing.T) {
 	}
 
 	assertEventImageFields(t, st.db, slug, "/media/events/replaced.jpg", "https://example.test/replaced.jpg", "Replaced alt", 1200, 800, 0, 0)
+}
+
+func insertImageUpsertEvent(t *testing.T, db *sql.DB, slug string, venueID, sourceID int64) {
+	t.Helper()
+
+	if _, err := db.Exec(`
+		INSERT INTO events (
+			slug,
+			venue_id,
+			source_id,
+			name,
+			start_at,
+			end_at,
+			genre,
+			status,
+			description,
+			image_url,
+			image_source_url,
+			image_alt,
+			image_width,
+			image_height,
+			image_focus_x,
+			image_focus_y,
+			last_checked_at,
+			origin,
+			publication_state
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, slug, venueID, sourceID, "Original name", "2026-05-10T19:00:00Z", "2026-05-10T22:00:00Z", "Indie", "Listed", "Original description", "/media/events/original.jpg", "https://example.test/original.jpg", "Original alt", 640, 360, 25, 75, "2026-05-09T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
+		t.Fatalf("insert event: %v", err)
+	}
 }
 
 func assertEventImageFields(t *testing.T, db *sql.DB, slug, wantURL, wantSourceURL, wantAlt string, wantWidth, wantHeight, wantFocusX, wantFocusY int) {
