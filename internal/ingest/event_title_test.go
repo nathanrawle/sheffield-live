@@ -28,6 +28,36 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 			want:      "Maybe Gold",
 		},
 		{
+			name:      "closing parenthesis before dash",
+			title:     "Big Band (Album Launch) - Yellow Arch",
+			venueSlug: "yellow-arch",
+			want:      "Big Band (Album Launch)",
+		},
+		{
+			name:      "exclamation mark before at sign",
+			title:     "Wham! @ Yellow Arch",
+			venueSlug: "yellow-arch",
+			want:      "Wham!",
+		},
+		{
+			name:      "question mark before dash",
+			title:     "Therapy? - The Leadmill",
+			venueSlug: "leadmill",
+			want:      "Therapy?",
+		},
+		{
+			name:      "punctuation before double slash and longer alias",
+			title:     "Wham! // Yellow Arch Studios",
+			venueSlug: "yellow-arch",
+			want:      "Wham!",
+		},
+		{
+			name:      "partial venue suffix is preserved",
+			title:     "Therapy? - The Leadmillers",
+			venueSlug: "leadmill",
+			want:      "Therapy? - The Leadmillers",
+		},
+		{
 			name:      "venue followed by a subtitle is not a suffix",
 			title:     "NYE @ Alder: Something Soulful w/ Kent & Alder Karaoke",
 			venueSlug: "alder",
