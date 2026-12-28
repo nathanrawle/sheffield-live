@@ -2357,7 +2357,10 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 	for _, row := range evidence {
 		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if record, ok, err := loadLiveEventRecordBySlugTx(ctx, tx, material.Event.Slug); err != nil {
 			return nil, err
@@ -2406,7 +2409,10 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 	for _, row := range evidence {
 		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if material.SourceAuthority != seedstore.SourceAuthorityAuthoritative {
 			continue
@@ -2529,7 +2535,10 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 		}
 		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
