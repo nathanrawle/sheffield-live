@@ -22,7 +22,7 @@ func TestParseJazzAtTheLescarPage(t *testing.T) {
 	if got, want := first.Location, "The Lescar"; got != want {
 		t.Fatalf("location = %q, want %q", got, want)
 	}
-	if got, want := first.StartAt, "2027-04-15T19:30:00Z"; got != want {
+	if got, want := first.StartAt, "2026-04-15T19:30:00Z"; got != want {
 		t.Fatalf("start = %q, want %q", got, want)
 	}
 	if got, want := first.Status, "Listed"; got != want {
@@ -36,6 +36,10 @@ func TestParseJazzAtTheLescarPage(t *testing.T) {
 	}
 	if first.URL != "" {
 		t.Fatalf("url = %q, want blank", first.URL)
+	}
+
+	if got, want := result.Candidates[1].StartAt, "2026-04-22T19:30:00Z"; got != want {
+		t.Fatalf("second start = %q, want %q", got, want)
 	}
 
 	if got, want := result.Skips[0].Summary, "Keystones Piano festival at The Samuel Worth Chapel"; got != want {

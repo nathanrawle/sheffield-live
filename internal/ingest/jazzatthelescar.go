@@ -195,9 +195,6 @@ func jazzAtTheLescarStartAt(datePart, startTime string, updatedDate time.Time) (
 	if err != nil {
 		return time.Time{}, err
 	}
-	if candidate.Before(updatedDate) {
-		candidate = candidate.AddDate(1, 0, 0)
-	}
 	return candidate.UTC(), nil
 }
 
