@@ -1071,34 +1071,36 @@ func eventReviewClusterSeparationEndpointKeys(summary seedstore.EventReviewClust
 }
 
 type eventReviewClusterSeparationRow struct {
-	id                     int64
-	endpointAKind          string
-	endpointAKey           string
-	endpointAEventID       sql.NullInt64
-	endpointAEvidenceID    sql.NullInt64
-	endpointAIdentityKeyID sql.NullInt64
-	endpointACanonicalID   sql.NullInt64
-	endpointAEventSlug     string
-	endpointAEvidenceFP    string
-	endpointAIdentityHash  string
-	endpointAIdentityKind  string
-	endpointANormalizedKey string
-	endpointACanonicalSlug string
-	endpointBKind          string
-	endpointBKey           string
-	endpointBEventID       sql.NullInt64
-	endpointBEvidenceID    sql.NullInt64
-	endpointBIdentityKeyID sql.NullInt64
-	endpointBCanonicalID   sql.NullInt64
-	endpointBEventSlug     string
-	endpointBEvidenceFP    string
-	endpointBIdentityHash  string
-	endpointBIdentityKind  string
-	endpointBNormalizedKey string
-	endpointBCanonicalSlug string
-	reason                 string
-	createdAt              string
-	updatedAt              string
+	id        int64
+	endpointA eventReviewSeparationEndpointRow
+	endpointB eventReviewSeparationEndpointRow
+	reason    string
+	createdAt string
+	updatedAt string
+}
+
+type eventReviewSeparationEndpointRow struct {
+	kind                string
+	key                 string
+	eventID             sql.NullInt64
+	evidenceID          sql.NullInt64
+	identityKeyID       sql.NullInt64
+	canonicalEventID    sql.NullInt64
+	eventSlug           string
+	evidenceFingerprint string
+	identityKeyHash     string
+	identityKeyKind     string
+	normalizedKey       string
+	canonicalEventSlug  string
+}
+
+func (r *eventReviewSeparationEndpointRow) appendScanDestinations(dest []any) []any {
+	return append(dest,
+		&r.kind, &r.key,
+		&r.eventID, &r.evidenceID, &r.identityKeyID, &r.canonicalEventID,
+		&r.eventSlug, &r.evidenceFingerprint, &r.identityKeyHash,
+		&r.identityKeyKind, &r.normalizedKey, &r.canonicalEventSlug,
+	)
 }
 
 type eventReviewClusterObservationSummaryRow struct {
@@ -1215,36 +1217,12 @@ func loadEventReviewClusterSeparationSummariesTx(ctx context.Context, q queryer,
 	var separations []seedstore.EventReviewClusterSeparationSummary
 	for rows.Next() {
 		var row eventReviewClusterSeparationRow
-		if err := rows.Scan(
-			&row.id,
-			&row.endpointAKind,
-			&row.endpointAKey,
-			&row.endpointAEventID,
-			&row.endpointAEvidenceID,
-			&row.endpointAIdentityKeyID,
-			&row.endpointACanonicalID,
-			&row.endpointAEventSlug,
-			&row.endpointAEvidenceFP,
-			&row.endpointAIdentityHash,
-			&row.endpointAIdentityKind,
-			&row.endpointANormalizedKey,
-			&row.endpointACanonicalSlug,
-			&row.endpointBKind,
-			&row.endpointBKey,
-			&row.endpointBEventID,
-			&row.endpointBEvidenceID,
-			&row.endpointBIdentityKeyID,
-			&row.endpointBCanonicalID,
-			&row.endpointBEventSlug,
-			&row.endpointBEvidenceFP,
-			&row.endpointBIdentityHash,
-			&row.endpointBIdentityKind,
-			&row.endpointBNormalizedKey,
-			&row.endpointBCanonicalSlug,
-			&row.reason,
-			&row.createdAt,
-			&row.updatedAt,
-		); err != nil {
+		dest := make([]any, 0, 28)
+		dest = append(dest, &row.id)
+		dest = row.endpointA.appendScanDestinations(dest)
+		dest = row.endpointB.appendScanDestinations(dest)
+		dest = append(dest, &row.reason, &row.createdAt, &row.updatedAt)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		separations = append(separations, row.toSummary())
@@ -1602,63 +1580,37 @@ func (r eventReviewClusterExactIdentityMatchRow) toSummary() seedstore.EventRevi
 
 func (r eventReviewClusterSeparationRow) toSummary() seedstore.EventReviewClusterSeparationSummary {
 	return seedstore.EventReviewClusterSeparationSummary{
-		ID: r.id,
-		EndpointA: r.endpointSummary(
-			r.endpointAKind,
-			r.endpointAKey,
-			r.endpointAEventID,
-			r.endpointAEventSlug,
-			r.endpointAEvidenceID,
-			r.endpointAEvidenceFP,
-			r.endpointAIdentityKeyID,
-			r.endpointAIdentityHash,
-			r.endpointAIdentityKind,
-			r.endpointANormalizedKey,
-			r.endpointACanonicalID,
-			r.endpointACanonicalSlug,
-		),
-		EndpointB: r.endpointSummary(
-			r.endpointBKind,
-			r.endpointBKey,
-			r.endpointBEventID,
-			r.endpointBEventSlug,
-			r.endpointBEvidenceID,
-			r.endpointBEvidenceFP,
-			r.endpointBIdentityKeyID,
-			r.endpointBIdentityHash,
-			r.endpointBIdentityKind,
-			r.endpointBNormalizedKey,
-			r.endpointBCanonicalID,
-			r.endpointBCanonicalSlug,
-		),
+		ID:        r.id,
+		EndpointA: r.endpointA.toSummary(),
+		EndpointB: r.endpointB.toSummary(),
 		Reason:    r.reason,
 		CreatedAt: mustParseSeparationTimestamp(r.createdAt),
 		UpdatedAt: mustParseSeparationTimestamp(r.updatedAt),
 	}
 }
 
-func (r eventReviewClusterSeparationRow) endpointSummary(kindText, key string, eventID sql.NullInt64, eventSlug string, evidenceID sql.NullInt64, evidenceFingerprint string, identityKeyID sql.NullInt64, identityKeyHash, identityKeyKind, normalizedKey string, canonicalEventID sql.NullInt64, canonicalEventSlug string) seedstore.EventReviewSeparationEndpointSummary {
+func (r eventReviewSeparationEndpointRow) toSummary() seedstore.EventReviewSeparationEndpointSummary {
 	summary := seedstore.EventReviewSeparationEndpointSummary{
-		Kind:                seedstore.EventReviewSeparationEndpointKind(kindText),
-		Key:                 key,
-		EventSlug:           strings.TrimSpace(eventSlug),
-		EvidenceFingerprint: strings.TrimSpace(evidenceFingerprint),
-		IdentityKeyHash:     strings.TrimSpace(identityKeyHash),
-		IdentityKeyKind:     seedstore.EventReviewIdentityKeyKind(strings.TrimSpace(identityKeyKind)),
-		NormalizedKey:       strings.TrimSpace(normalizedKey),
-		CanonicalEventSlug:  strings.TrimSpace(canonicalEventSlug),
+		Kind:                seedstore.EventReviewSeparationEndpointKind(r.kind),
+		Key:                 r.key,
+		EventSlug:           strings.TrimSpace(r.eventSlug),
+		EvidenceFingerprint: strings.TrimSpace(r.evidenceFingerprint),
+		IdentityKeyHash:     strings.TrimSpace(r.identityKeyHash),
+		IdentityKeyKind:     seedstore.EventReviewIdentityKeyKind(strings.TrimSpace(r.identityKeyKind)),
+		NormalizedKey:       strings.TrimSpace(r.normalizedKey),
+		CanonicalEventSlug:  strings.TrimSpace(r.canonicalEventSlug),
 	}
-	if eventID.Valid {
-		summary.EventID = &eventID.Int64
+	if r.eventID.Valid {
+		summary.EventID = &r.eventID.Int64
 	}
-	if evidenceID.Valid {
-		summary.EvidenceID = &evidenceID.Int64
+	if r.evidenceID.Valid {
+		summary.EvidenceID = &r.evidenceID.Int64
 	}
-	if identityKeyID.Valid {
-		summary.IdentityKeyID = &identityKeyID.Int64
+	if r.identityKeyID.Valid {
+		summary.IdentityKeyID = &r.identityKeyID.Int64
 	}
-	if canonicalEventID.Valid {
-		summary.CanonicalEventID = &canonicalEventID.Int64
+	if r.canonicalEventID.Valid {
+		summary.CanonicalEventID = &r.canonicalEventID.Int64
 	}
 	return summary
 }
