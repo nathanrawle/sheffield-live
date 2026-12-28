@@ -186,6 +186,26 @@ func TestParseDeliciousClamTicketPageRejectsDateOnlyItems(t *testing.T) {
 	}
 }
 
+func TestDeliciousClamStartAtUsesFirstDateWindow(t *testing.T) {
+	lines := []string{"Heading", "24 July 2026", "24/07/26", "Lineup", "Doors", "7:30pm"}
+	start, multiDay, ok := deliciousClamStartAt(lines)
+	if !ok || multiDay || start.Format(time.RFC3339) != "2026-07-24T19:30:00+01:00" {
+		t.Fatalf("repeated date with clock on fifth line: start = %v, multiDay = %v, ok = %v", start, multiDay, ok)
+	}
+
+	lines = []string{"Heading", "24 July 2026", "24/07/26", "Lineup", "Doors", "Tickets", "7:30pm"}
+	if _, multiDay, ok := deliciousClamStartAt(lines); ok || multiDay {
+		t.Fatalf("clock on sixth line: multiDay = %v, ok = %v", multiDay, ok)
+	}
+}
+
+func TestDeliciousClamStartAtValidatesDatesAfterSecondDay(t *testing.T) {
+	lines := []string{"24 July 2026", "25 July 2026", "31 February 2026"}
+	if _, multiDay, ok := deliciousClamStartAt(lines); ok || multiDay {
+		t.Fatalf("invalid third date: multiDay = %v, ok = %v", multiDay, ok)
+	}
+}
+
 func TestParseDeliciousClamTicketPageRejectsMultiDayItems(t *testing.T) {
 	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/99999999", readFixture(t, "delicious_clam_detail_multiday.html"), deliciousClamFixtureTime())
 

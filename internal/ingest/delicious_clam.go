@@ -185,7 +185,7 @@ func deliciousClamTicketPageCandidate(pageURL string, raw []byte, capturedAt tim
 		skip.Filtered = true
 		return EventCandidate{}, skip, nil
 	}
-	startAt, _, multiDay, ok := deliciousClamStartAt(lines)
+	startAt, multiDay, ok := deliciousClamStartAt(lines)
 	if !ok {
 		skip.Reason = "missing event start time"
 		return EventCandidate{}, skip, nil
@@ -306,15 +306,10 @@ func deliciousClamNearbyAddress(lines []string, index int) bool {
 	return false
 }
 
-func deliciousClamStartAt(lines []string) (time.Time, int, bool, bool) {
-	var (
-		firstDate     time.Time
-		firstDateText string
-		firstIndex    = -1
-		multiDay      bool
-	)
-	seenDates := make(map[string]struct{})
-
+func deliciousClamStartAt(lines []string) (time.Time, bool, bool) {
+	var firstDate time.Time
+	firstIndex := -1
+	multiDay := false
 	for i, line := range lines {
 		dateText, ok := deliciousClamDateText(line)
 		if !ok {
@@ -322,36 +317,29 @@ func deliciousClamStartAt(lines []string) (time.Time, int, bool, bool) {
 		}
 		date, err := deliciousClamParseDate(dateText)
 		if err != nil {
-			return time.Time{}, 0, false, false
+			return time.Time{}, false, false
 		}
-		key := date.Format("2006-01-02")
 		if firstIndex < 0 {
 			firstDate = date
-			firstDateText = dateText
 			firstIndex = i
-		} else if key != firstDate.Format("2006-01-02") {
+		} else if !date.Equal(firstDate) {
 			multiDay = true
 		}
-		seenDates[key] = struct{}{}
 	}
 
-	if len(seenDates) == 0 || firstIndex < 0 {
-		return time.Time{}, 0, false, false
+	if firstIndex < 0 {
+		return time.Time{}, false, false
 	}
-	if multiDay || len(seenDates) > 1 {
-		return time.Time{}, firstIndex, true, true
-	}
-
-	timeText := deliciousClamTimeText(lines, firstIndex)
-	if timeText == "" {
-		return time.Time{}, firstIndex, false, false
+	if multiDay {
+		return time.Time{}, true, true
 	}
 
-	startAt, err := deliciousClamParseDateTime(firstDateText, timeText)
+	hour, minute, err := deliciousClamParseClock(deliciousClamTimeText(lines, firstIndex))
 	if err != nil {
-		return time.Time{}, 0, false, false
+		return time.Time{}, false, false
 	}
-	return startAt, firstIndex, false, true
+	year, month, day := firstDate.Date()
+	return time.Date(year, month, day, hour, minute, 0, 0, firstDate.Location()), false, true
 }
 
 func deliciousClamDateText(line string) (string, bool) {
@@ -435,19 +423,6 @@ func deliciousClamNormalizeClockText(value string) string {
 	value = strings.ReplaceAll(value, " ", "")
 	value = strings.ReplaceAll(value, ".", ":")
 	return value
-}
-
-func deliciousClamParseDateTime(dateText, timeText string) (time.Time, error) {
-	date, err := deliciousClamParseDate(dateText)
-	if err != nil {
-		return time.Time{}, err
-	}
-	hour, minute, err := deliciousClamParseClock(timeText)
-	if err != nil {
-		return time.Time{}, err
-	}
-	loc := deliciousClamLondonLocation()
-	return time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, loc), nil
 }
 
 func deliciousClamParseDate(value string) (time.Time, error) {
