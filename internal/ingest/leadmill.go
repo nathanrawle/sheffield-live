@@ -77,9 +77,6 @@ func parseHTMLAttributes(tag string) map[string]string {
 	matches := leadmillAttrPattern.FindAllStringSubmatch(tag, -1)
 	attrs := make(map[string]string, len(matches))
 	for _, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
 		key := strings.ToLower(strings.TrimSpace(match[1]))
 		value := strings.TrimSpace(match[2])
 		value = strings.Trim(value, `"'`)

@@ -36,10 +36,7 @@ func firstDocumentImageURL(pageURL string, raw []byte) string {
 			}
 		}
 	}
-	if imageURL := firstJSONLDImageURL(pageURL, raw); imageURL != "" {
-		return imageURL
-	}
-	return ""
+	return firstJSONLDImageURL(pageURL, raw)
 }
 
 func firstJSONLDImageURL(pageURL string, raw []byte) string {
