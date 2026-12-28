@@ -181,6 +181,9 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if first.Status != seedstore.EventReviewClusterStatusOpen {
 		t.Fatalf("status = %q, want open", first.Status)
 	}
+	if first.Version != 1 {
+		t.Fatalf("version = %d, want 1", first.Version)
+	}
 	if got, want := len(first.EvidenceIDs), 2; got != want {
 		t.Fatalf("evidence IDs = %#v, want %d", first.EvidenceIDs, want)
 	}
