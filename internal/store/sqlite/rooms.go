@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"sheffield-live/internal/domain"
@@ -99,20 +100,29 @@ func hydrateEventRooms(ctx context.Context, q queryer, events []domain.Event) er
 	}
 	positions := make(map[string][]int, len(events))
 	args := make([]any, 0, len(events))
-	placeholders := make([]string, 0, len(events))
 	for i := range events {
 		slug := strings.TrimSpace(events[i].Slug)
 		if slug == "" {
 			continue
 		}
+		if len(positions[slug]) == 0 {
+			args = append(args, slug)
+		}
 		positions[slug] = append(positions[slug], i)
-		args = append(args, slug)
-		placeholders = append(placeholders, "?")
-	}
-	if len(args) == 0 {
-		return nil
 	}
 
+	// Stay within SQLite's legacy 999-variable default as well as the bundled limit.
+	const batchSize = 999
+	for batch := range slices.Chunk(args, batchSize) {
+		if err := hydrateEventRoomBatch(ctx, q, events, positions, batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hydrateEventRoomBatch(ctx context.Context, q queryer, events []domain.Event, positions map[string][]int, args []any) error {
+	placeholders := "?" + strings.Repeat(",?", len(args)-1)
 	rows, err := q.QueryContext(ctx, `
 		SELECT
 			e.slug,
@@ -127,7 +137,7 @@ func hydrateEventRooms(ctx context.Context, q queryer, events []domain.Event) er
 		LEFT JOIN event_rooms er ON er.event_id = e.id
 		LEFT JOIN venue_rooms r ON r.id = er.room_id
 		LEFT JOIN venues v ON v.id = r.venue_id
-		WHERE e.slug IN (`+strings.Join(placeholders, ",")+`)
+		WHERE e.slug IN (`+placeholders+`)
 		ORDER BY e.slug, er.position
 	`, args...)
 	if err != nil {
