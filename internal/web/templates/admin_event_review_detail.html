@@ -376,13 +376,7 @@
               {{with .ChoiceUpdatedAt}}<br><small>{{dateShortPtr .}} {{timeShortPtr .}}</small>{{end}}
             </td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-              {{else}}
-                No source link
-              {{end}}
+              {{template "eventReviewSourceIdentityLink" .}}
             </td>
           </tr>
           {{end}}
@@ -491,12 +485,7 @@
             <td><code>{{.NormalizedKey}}</code></td>
             <td><code>{{.IdentityKeyHash}}</code></td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-              {{else}}
-                No live match
-              {{end}}
+              {{template "eventReviewExactIdentityLink" .}}
             </td>
           </tr>
           {{else}}
@@ -523,13 +512,7 @@
             <td><code>{{.SourceIdentityKey}}</code></td>
             <td>{{if .SourceName}}{{.SourceName}}{{else}}Source #{{.SourceID}}{{end}}</td>
             <td>
-              {{if .LinkedEventID}}
-                {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-              {{else}}
-                No source link
-              {{end}}
+              {{template "eventReviewSourceIdentityLink" .}}
             </td>
           </tr>
           {{else}}
@@ -576,12 +559,7 @@
               <li>
                 <code>{{.NormalizedKey}}</code><br>
                 <small>hash <code>{{.IdentityKeyHash}}</code></small><br>
-                {{if .LinkedEventID}}
-                  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                {{else}}
-                  No live match
-                {{end}}
+                {{template "eventReviewExactIdentityLink" .}}
               </li>
               {{end}}
             </ul>
@@ -596,13 +574,7 @@
               <li>
                 <code>{{.SourceIdentityKey}}</code><br>
                 <small>{{if .SourceName}}{{.SourceName}}{{else}}Source #{{.SourceID}}{{end}}</small><br>
-                {{if .LinkedEventID}}
-                  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
-                  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
-                  <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
-                {{else}}
-                  No source link
-                {{end}}
+                {{template "eventReviewSourceIdentityLink" .}}
               </li>
               {{end}}
             </ul>
@@ -1407,3 +1379,22 @@
     </table>
   </div>
 </section>
+
+{{define "eventReviewSourceIdentityLink"}}
+{{if .LinkedEventID}}
+  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
+  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
+  <br><small>{{if .Authoritative}}authoritative{{else}}supporting{{end}}</small>
+{{else}}
+  No source link
+{{end}}
+{{end}}
+
+{{define "eventReviewExactIdentityLink"}}
+{{if .LinkedEventID}}
+  {{if .LinkedEventSlug}}<a href="/admin/events/{{.LinkedEventSlug}}">Linked to event #{{.LinkedEventID}}</a>{{else}}Linked to event #{{.LinkedEventID}}{{end}}
+  {{with .LinkedEventTitle}}<br><small>{{.}}</small>{{end}}
+{{else}}
+  No live match
+{{end}}
+{{end}}
