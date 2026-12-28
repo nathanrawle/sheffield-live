@@ -256,7 +256,7 @@ func TestStageRepairEventReviewClusterRejectsStaleResolutionAfterActionSwap(t *t
 	stage := func(keep, withhold int64) seedstore.StageRepairEventReviewClusterResult {
 		t.Helper()
 		result, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-			RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: 71},
+			RepairRunID:       71,
 			StagingKey:        "same-pair",
 			StagingKeyVersion: 1,
 			ConflictType:      "historical_duplicate",
@@ -928,4 +928,81 @@ func insertEventReviewClusterWithStagingKeyOK(t *testing.T, db *sql.DB, status s
 
 func strPtr(value string) *string {
 	return &value
+}
+
+func TestStageRepairEventReviewClusterReplaysClosedSuccessor(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+	defer st.Close()
+
+	sourceID := insertStoreTestSource(t, db)
+	eventID := lookupOrInsertTestEvent(t, db, "repair-replay")
+	stage := func(runID int64, payload string) seedstore.StageRepairEventReviewClusterResult {
+		t.Helper()
+		insertRepairRunFixture(t, db, runID)
+		ref := seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID}
+		result, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
+			RepairRunID: ref.ID, StagingKey: "repair-replay", StagingKeyVersion: 1,
+			ConflictType: "duplicate", ConflictReason: "possible duplicate", CanonicalEventID: &eventID,
+			Evidence: []seedstore.StageRepairEventReviewEvidenceInput{{
+				RunRef: ref, SourceID: sourceID, EventID: &eventID,
+				SourceName: "Repair", SourceURL: "https://example.test/repair",
+				SourceAuthority:     seedstore.SourceAuthoritySupporting,
+				EvidenceFingerprint: "stable", ExactIdentityKeys: []string{"same-event"}, Payload: payload,
+			}},
+		})
+		if err != nil || len(result.EvidenceIDs) != 1 {
+			t.Fatalf("stage run %d: %+v, %v", runID, result, err)
+		}
+		return result
+	}
+	resolve := func(id int64) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE event_review_clusters SET status = 'resolved', version = version + 1 WHERE id = ?", id); err != nil {
+			t.Fatal(err)
+		}
+		insertEventReviewResolutionOK(t, db, id, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
+	}
+
+	original := stage(1, `{"revision":1}`)
+	resolve(original.ClusterID)
+	successor := stage(2, `{"revision":2}`)
+	if successor.Status != seedstore.EventReviewClusterStatusOpen || successor.ClusterID == original.ClusterID || successor.EvidenceIDs[0] == original.EvidenceIDs[0] {
+		t.Fatalf("expected a new open successor, got %+v", successor)
+	}
+	resolve(successor.ClusterID)
+
+	replay := stage(3, `{"revision":2}`)
+	if !replay.TerminalReused || replay.ClusterID != successor.ClusterID || replay.Status != seedstore.EventReviewClusterStatusResolved ||
+		replay.Version != successor.Version+1 || replay.EvidenceIDs[0] != successor.EvidenceIDs[0] {
+		t.Fatalf("expected closed successor %+v and its revision, got %+v", successor, replay)
+	}
+	for _, table := range []string{"event_review_clusters", "event_review_evidence", "event_review_cluster_evidence", "event_review_cluster_identity_keys"} {
+		if count := mustCount(t, db, table); count != 2 {
+			t.Fatalf("%s count = %d, want 2", table, count)
+		}
+	}
+	var reason string
+	if err := db.QueryRow(`
+		SELECT e.link_reason FROM repair_run_event_review_evidence e
+		JOIN repair_run_event_review_clusters c USING (repair_run_id, cluster_id)
+		WHERE e.repair_run_id = 3 AND e.cluster_id = ? AND e.evidence_id = ?
+	`, successor.ClusterID, successor.EvidenceIDs[0]).Scan(&reason); err != nil || reason != "terminal exact replay" {
+		t.Fatalf("replay provenance = %q, %v", reason, err)
+	}
+
+	changed := stage(4, `{"revision":3}`)
+	if changed.Status != seedstore.EventReviewClusterStatusOpen || changed.ClusterID == successor.ClusterID || changed.EvidenceIDs[0] == successor.EvidenceIDs[0] {
+		t.Fatalf("expected fresh review for changed material, got %+v", changed)
+	}
+	var previousID int64
+	if err := db.QueryRow("SELECT previous_cluster_id FROM event_review_clusters WHERE id = ?", changed.ClusterID).Scan(&previousID); err != nil || previousID != successor.ClusterID {
+		t.Fatalf("new review previous cluster = %d, want %d: %v", previousID, successor.ClusterID, err)
+	}
+	resolve(changed.ClusterID)
+	again := stage(5, `{"revision":3}`)
+	if again.ClusterID != changed.ClusterID || again.EvidenceIDs[0] != changed.EvidenceIDs[0] || again.Status != seedstore.EventReviewClusterStatusResolved {
+		t.Fatalf("expected replay of the second successor, got %+v", again)
+	}
 }
