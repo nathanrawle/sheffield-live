@@ -343,20 +343,19 @@ func TestEventReviewIdentityKeySharingAndLookupIndexes(t *testing.T) {
 
 func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 	t.Run("superseded_requires_superseded_by", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusSuperseded), nil, nil, nil)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusSuperseded, `{"cluster":"superseded"}`, "")
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "superseded without superseded_by_cluster_id") {
 			t.Fatalf("validate error = %v, want missing superseded_by_cluster_id", err)
 		}
 	})
 
 	t.Run("non_superseded_rejects_superseded_by", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
@@ -365,14 +364,13 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := db.Exec(`UPDATE event_review_clusters SET superseded_by_cluster_id = ? WHERE id = ?`, supersededBy, superseder); err != nil {
 			t.Fatalf("set superseded_by_cluster_id: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "must not carry superseded_by_cluster_id") {
 			t.Fatalf("validate error = %v, want forbidden superseded_by_cluster_id", err)
 		}
 	})
 
 	t.Run("self_reference_validation", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
@@ -380,14 +378,13 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := db.Exec(`UPDATE event_review_clusters SET previous_cluster_id = ? WHERE id = ?`, clusterID, clusterID); err != nil {
 			t.Fatalf("set previous_cluster_id self reference: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "self reference") {
 			t.Fatalf("validate error = %v, want self reference", err)
 		}
 	})
 
 	t.Run("superseded_active_identity_links", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		clusterB := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
@@ -397,7 +394,6 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := insertEventReviewClusterIdentityKey(t, db, clusterA, identityKeyID, true, time.Date(2026, time.May, 15, 10, 20, 0, 0, time.UTC), nil); err != nil {
 			t.Fatalf("insert active identity link: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "retains 1 active identity-key links") {
 			t.Fatalf("validate error = %v, want active identity-key link rejection", err)
 		}
@@ -446,7 +442,7 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 	})
 
 	t.Run("withheld_canonical_event_rejected", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		sourceID := insertStoreTestSource(t, db)
@@ -458,14 +454,13 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 		}
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &canonicalEventID)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
 			t.Fatalf("validate error = %v, want withheld canonical event", err)
 		}
 	})
 
 	t.Run("live_non_withheld_event_validates_and_canonical_choice_is_separate", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		sourceID := insertStoreTestSource(t, db)
@@ -479,7 +474,6 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 		if _, err := insertEventReviewCanonicalChoice(t, db, clusterID, "canonical_event_id", seedstore.EventReviewChoiceKindEvent, &choiceEventID, nil, "choice-live", time.Date(2026, time.May, 15, 10, 30, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("insert canonical choice: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err != nil {
 			t.Fatalf("validate store: %v", err)
 		}
@@ -679,12 +673,6 @@ func mustHaveIndexNamed(t *testing.T, db *sql.DB, table, want string) {
 	if !found {
 		t.Fatalf("missing index %s on %s", want, table)
 	}
-}
-
-func mustStoreFromDB(t *testing.T, db *sql.DB) *Store {
-	t.Helper()
-
-	return &Store{db: db}
 }
 
 func setIgnoreCheckConstraints(t *testing.T, db *sql.DB, enabled bool) {
