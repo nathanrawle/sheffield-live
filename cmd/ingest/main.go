@@ -9,9 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1752,35 +1754,23 @@ func createEventReviewClustersFromReport(ctx context.Context, st eventReviewClus
 			SupersededClusterIDs: supersededClusterIDs,
 		})
 
-		if len(openClusterEvidenceIDs) > 0 {
-			openClusterIDs := make([]int64, 0, len(openClusterEvidenceIDs))
-			for openClusterID := range openClusterEvidenceIDs {
-				openClusterIDs = append(openClusterIDs, openClusterID)
+		for _, openClusterID := range slices.Sorted(maps.Keys(openClusterEvidenceIDs)) {
+			evidenceIDs := slices.Sorted(maps.Keys(openClusterEvidenceIDs[openClusterID]))
+			resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, openClusterID, evidenceIDs)
+			if err != nil {
+				message := fmt.Sprintf("finalize event-review cluster %q: %v", cluster.Title, err)
+				stage.Errors = append(stage.Errors, message)
+				return stage, errors.New(message)
 			}
-			sort.Slice(openClusterIDs, func(i, j int) bool { return openClusterIDs[i] < openClusterIDs[j] })
-			for _, openClusterID := range openClusterIDs {
-				ids := openClusterEvidenceIDs[openClusterID]
-				evidenceIDs := make([]int64, 0, len(ids))
-				for evidenceID := range ids {
-					evidenceIDs = append(evidenceIDs, evidenceID)
-				}
-				sort.Slice(evidenceIDs, func(i, j int) bool { return evidenceIDs[i] < evidenceIDs[j] })
-				resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, openClusterID, evidenceIDs)
-				if err != nil {
-					message := fmt.Sprintf("finalize event-review cluster %q: %v", cluster.Title, err)
-					stage.Errors = append(stage.Errors, message)
-					return stage, errors.New(message)
-				}
-				if resolution != nil && resolution.AppliedAutoResolution != nil {
-					stage.EventReviewClustersAutoResolvedCount++
-					stage.EventReviewClustersAutoResolved = append(stage.EventReviewClustersAutoResolved, eventReviewClusterAutoResolvedReport{
-						Title:              cluster.Title,
-						Result:             resolution.AppliedAutoResolution.Result,
-						ClusterID:          resolution.ClusterID,
-						CandidateCount:     len(cluster.Candidates),
-						CanonicalEventSlug: resolution.AppliedAutoResolution.EventSlug,
-					})
-				}
+			if resolution != nil && resolution.AppliedAutoResolution != nil {
+				stage.EventReviewClustersAutoResolvedCount++
+				stage.EventReviewClustersAutoResolved = append(stage.EventReviewClustersAutoResolved, eventReviewClusterAutoResolvedReport{
+					Title:              cluster.Title,
+					Result:             resolution.AppliedAutoResolution.Result,
+					ClusterID:          resolution.ClusterID,
+					CandidateCount:     len(cluster.Candidates),
+					CanonicalEventSlug: resolution.AppliedAutoResolution.EventSlug,
+				})
 			}
 		}
 	}
