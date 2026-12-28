@@ -511,7 +511,7 @@ func crookesClubStartAt(dateLine, yearText, timeText string) (time.Time, error) 
 
 	clock := tm.Format("15:04")
 	for _, layout := range []string{"2 Jan 2006 15:04", "2 January 2006 15:04"} {
-		start, parseErr := time.ParseInLocation(layout, day+" "+month+" "+year+" "+clock, crookesClubLondonLocation())
+		start, parseErr := time.ParseInLocation(layout, day+" "+month+" "+year+" "+clock, londonLocationOrUTC())
 		if parseErr == nil {
 			return start.UTC(), nil
 		}
@@ -528,20 +528,12 @@ func crookesClubNormalizeClock(value string) string {
 func crookesClubParseClock(value string) (time.Time, error) {
 	normalized := crookesClubNormalizeClock(value)
 	for _, layout := range []string{"3:04pm", "3pm", "15:04"} {
-		tm, err := time.ParseInLocation(layout, normalized, crookesClubLondonLocation())
+		tm, err := time.ParseInLocation(layout, normalized, londonLocationOrUTC())
 		if err == nil {
 			return tm, nil
 		}
 	}
 	return time.Time{}, fmt.Errorf("parse time %q", value)
-}
-
-func crookesClubLondonLocation() *time.Location {
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
 }
 
 func crookesClubEventUID(roomSlug, title string, startAt time.Time) string {
