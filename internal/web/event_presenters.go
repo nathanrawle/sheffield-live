@@ -137,14 +137,6 @@ var cardArt = [...]string{
 	"keyboard", "speakers", "vinyl", "mirrorball",
 }
 
-func (p eventPresenter) Cards(events []domain.Event, mode eventCardLocationMode) []EventCardView {
-	cards := make([]EventCardView, 0, len(events))
-	for _, event := range events {
-		cards = append(cards, p.Card(event, mode))
-	}
-	return cards
-}
-
 func (p eventPresenter) Detail(event domain.Event, venue domain.Venue, sourceImages []seedstore.EventImage) EventDetailView {
 	images := eventDetailImageViews(event, sourceImages)
 	var image EventImageView

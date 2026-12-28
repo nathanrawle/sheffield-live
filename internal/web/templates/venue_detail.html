@@ -38,8 +38,8 @@
           <div class="venue-timeline-item">
             <span class="venue-day-marker{{if $index}} venue-day-marker-spacer{{end}}"{{if $index}} aria-hidden="true"{{end}}>
               <span class="venue-day-pill">
-                <span class="venue-day-title">{{venueTimelineTitle $section $.Now}}</span>
-                {{with venueTimelineMeta $section}}<span class="venue-day-meta">{{.}}</span>{{end}}
+                <span class="venue-day-title">{{$section.Title}}</span>
+                <span class="venue-day-meta">{{dateDayMonth $section.Date}} - {{showCount (len $section.Events)}}</span>
               </span>
             </span>
             {{template "event_card.html" $event}}

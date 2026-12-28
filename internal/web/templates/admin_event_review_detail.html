@@ -3,14 +3,10 @@
   <h1>Event review cluster #{{.EventReviewDetail.Summary.ID}}</h1>
   <p class="lede">Event review detail.</p>
   <p class="review-group-meta">
-    {{if .HasEventReviewStorage}}<a href="/admin/review">Review queue</a>{{end}}
-    {{if .HasEventReviewStorage}} · <a href="/admin/event-review/history">Event review history</a>{{end}}
-    {{if and .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    {{if .HasImportHistory}}<a href="/admin/import-runs">Import history</a>{{end}}
-    {{if .HasVenueAdmin}}
-      {{if or .HasEventReviewStorage .HasImportHistory}} · {{end}}
-      <a href="/admin/venues">Provisional venues</a>
-    {{end}}
+    <a href="/admin/review">Review queue</a>
+    · <a href="/admin/event-review/history">Event review history</a>
+    {{if .HasImportHistory}} · <a href="/admin/import-runs">Import history</a>{{end}}
+    {{if .HasVenueAdmin}} · <a href="/admin/venues">Provisional venues</a>{{end}}
     {{if .HasGenreConfiguration}} · <a href="/admin/configuration">Configuration</a>{{end}}
   </p>
 </section>
@@ -75,14 +71,7 @@
       <div class="review-summary-value">{{if .NewListingScope}}yes{{else}}no{{end}}</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Payload warnings</div>
@@ -395,14 +384,7 @@
         <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
       </div>
       <div class="review-summary-row">
-        <div class="review-summary-label">Blocking reasons</div>
-        <div class="review-summary-value">
-          {{if .BlockingReasons}}
-          <ul>
-            {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-          </ul>
-          {{else}}No blocking reasons.{{end}}
-        </div>
+        {{template "reviewBlockingReasons" .}}
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Selected evidence</div>
@@ -632,14 +614,7 @@
       <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     {{if .SlugConflictEventID}}
     <div class="review-summary-row">
@@ -1387,4 +1362,15 @@
 {{else}}
   No live match
 {{end}}
+{{end}}
+
+{{define "reviewBlockingReasons"}}
+<div class="review-summary-label">Blocking reasons</div>
+<div class="review-summary-value">
+  {{if .BlockingReasons}}
+  <ul>
+    {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{else}}No blocking reasons.{{end}}
+</div>
 {{end}}

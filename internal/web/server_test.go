@@ -236,7 +236,7 @@ func TestNewServerRequiresExplicitAdminAuthConfig(t *testing.T) {
 }
 
 func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -259,7 +259,7 @@ func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
 }
 
 func TestAdminLandingPageShowsEventReviewPrimaryCopy(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{}))
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 	repairRunID := int64(34)
 	stagingKey := "repair-queue-a"
 	clusterID := int64(41)
-	store := &adminReviewEventReviewStoreStub{
+	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 clusterID,
@@ -444,7 +444,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 
 func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
-	store := &adminReviewEventReviewStoreStub{
+	store := &eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -2022,7 +2022,7 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 	assertContains(t, body, "Save source identity choices")
 	assertContains(t, body, `name="action" value="save_source_identity_choices"`)
 	assertContains(t, body, `name="source_identity_choice" value="11|source-alpha" checked`)
-	assertContains(t, body, `name="source_identity_choice" value="12|source-bravo"`)
+	assertContains(t, body, `<input type="checkbox" name="source_identity_choice" value="12|source-bravo">`)
 	assertContains(t, body, "admin source identity choice cleared")
 	assertContains(t, body, "15 May 2026 10:55")
 	assertContains(t, body, "Alpha Source Event")
@@ -2528,7 +2528,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	redirectBody := redirectRR.Body.String()
 	assertContains(t, redirectBody, "Source identity choices saved.")
 	assertContains(t, redirectBody, `name="source_identity_choice" value="21|source-alpha" checked`)
-	assertContains(t, redirectBody, `name="source_identity_choice" value="22|source-bravo"`)
+	assertContains(t, redirectBody, `<input type="checkbox" name="source_identity_choice" value="22|source-bravo">`)
 	assertContains(t, redirectBody, "15 May 2026 10:55")
 	for section := range strings.SplitSeq(redirectBody, "<form ") {
 		fields, _, closed := strings.Cut(section, "</form>")
@@ -3583,6 +3583,7 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 		{name: "historical keep separate missing kept events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_keep_separate"}}, want: "at least two kept event ids are required"},
 		{name: "historical override missing events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_actions"}}, want: "at least two historical duplicate event ids are required"},
 		{name: "unknown action", form: url.Values{"expected_version": {"3"}, "action": {"resolve"}}, want: "invalid event review action"},
+		{name: "invalid version and unknown action", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve"}}, want: "expected version is required"},
 		{name: "title repair missing version", form: url.Values{"action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair invalid version", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair wrong cluster", form: url.Values{"expected_version": {"3"}, "action": {"resolve_title_repair"}}, want: "not eligible for title repair resolution"},
@@ -5483,45 +5484,35 @@ func TestPublicEventTitleTrimsLiveAtVenueFromUnicodeNames(t *testing.T) {
 }
 
 func TestPublicEventMetadataOmitsEmptyAndListedStatus(t *testing.T) {
-	venueNames := map[string]string{"sidney-and-matilda": "Sidney & Matilda"}
-
 	tests := []struct {
 		name       string
 		event      domain.Event
-		wantCard   string
 		wantDetail string
 	}{
 		{
 			name:       "venue only",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda"},
-			wantCard:   "Sidney & Matilda",
 			wantDetail: "",
 		},
 		{
 			name:       "listed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Indie", Status: "Listed"},
-			wantCard:   "Sidney & Matilda · Indie",
 			wantDetail: "Indie",
 		},
 		{
 			name:       "confirmed hidden",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Genre: "Folk", Status: "CONFIRMED"},
-			wantCard:   "Sidney & Matilda · Folk",
 			wantDetail: "Folk",
 		},
 		{
 			name:       "meaningful status shown",
 			event:      domain.Event{VenueSlug: "sidney-and-matilda", Status: "POSTPONED"},
-			wantCard:   "Sidney & Matilda · Postponed",
 			wantDetail: "Postponed",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := publicEventCardMeta(tc.event, venueNames); got != tc.wantCard {
-				t.Fatalf("publicEventCardMeta() = %q, want %q", got, tc.wantCard)
-			}
 			if got := publicEventDetailMeta(tc.event); got != tc.wantDetail {
 				t.Fatalf("publicEventDetailMeta() = %q, want %q", got, tc.wantDetail)
 			}
@@ -7247,7 +7238,7 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 		if _, err := db.Exec(`
 			INSERT INTO import_runs (id, started_at, finished_at, status, notes)
 			VALUES (?, ?, ?, ?, ?)
-		`, row.id, row.startedAt, nullableString(row.finishedAt), row.status, row.notes); err != nil {
+		`, row.id, row.startedAt, row.finishedAt, row.status, row.notes); err != nil {
 			return err
 		}
 		for i := 0; i < sizes[row.id]; i++ {
@@ -7258,13 +7249,6 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func nullableString(value sql.NullString) any {
-	if value.Valid {
-		return value.String
 	}
 	return nil
 }
@@ -7331,118 +7315,6 @@ func (readOnlyStoreStub) ListEventsForVenue(context.Context, string) ([]domain.E
 func (readOnlyStoreStub) Validate(context.Context) error { return nil }
 
 func (readOnlyStoreStub) Ready(context.Context) error { return nil }
-
-type adminReviewEventReviewStoreStub struct {
-	readOnlyStoreStub
-	clusters                    []store.EventReviewClusterSummary
-	closedClusters              []store.EventReviewClusterHistorySummary
-	detail                      store.EventReviewClusterDetail
-	sourceIdentityChoicesCalled bool
-	sourceIdentityChoicesInput  store.SetEventReviewSourceIdentityChoicesInput
-	sourceIdentityChoicesErr    error
-	discardCalled               bool
-	discardInput                store.EventReviewDiscardInput
-	discardErr                  error
-	resolveCalled               bool
-	resolveInput                store.EventReviewResolutionInput
-	resolveErr                  error
-	keepSeparateCalled          bool
-	keepSeparateInput           store.EventReviewHistoricalDuplicateKeepSeparateInput
-	keepSeparateErr             error
-	overrideActionsCalled       bool
-	overrideActionsInput        store.EventReviewHistoricalDuplicateWithActionsInput
-	overrideActionsErr          error
-	titleSlugConflictCalled     bool
-	titleSlugConflictInput      store.EventReviewTitleRepairSlugConflictInput
-	titleSlugConflictErr        error
-	acceptSupportingCalled      bool
-	acceptSupportingInput       store.EventReviewAcceptSupportingSourceInput
-	acceptSupportingErr         error
-	nearSeparateCalled          bool
-	nearSeparateInput           store.EventReviewImportSeparateAndInsertInput
-	nearSeparateErr             error
-	authoritativeCalled         bool
-	authoritativeInput          store.EventReviewImportAuthoritativeInput
-	authoritativeErr            error
-	supersedeCalled             bool
-	supersedeInput              store.EventReviewSupersedeInput
-	supersedeErr                error
-}
-
-func (s adminReviewEventReviewStoreStub) ListOpenEventReviewClusters(context.Context) ([]store.EventReviewClusterSummary, error) {
-	return s.clusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) ListClosedEventReviewClusters(context.Context, int) ([]store.EventReviewClusterHistorySummary, error) {
-	return s.closedClusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) LoadEventReviewCluster(_ context.Context, id int64) (store.EventReviewClusterDetail, bool, error) {
-	if s.detail.Summary.ID != id {
-		return store.EventReviewClusterDetail{}, false, nil
-	}
-	return s.detail, true, nil
-}
-
-func (s *adminReviewEventReviewStoreStub) SetEventReviewSourceIdentityChoices(_ context.Context, input store.SetEventReviewSourceIdentityChoicesInput) error {
-	s.sourceIdentityChoicesCalled = true
-	s.sourceIdentityChoicesInput = input
-	return s.sourceIdentityChoicesErr
-}
-
-func (s *adminReviewEventReviewStoreStub) DiscardEventReviewCluster(_ context.Context, input store.EventReviewDiscardInput) error {
-	s.discardCalled = true
-	s.discardInput = input
-	return s.discardErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewCluster(_ context.Context, input store.EventReviewResolutionInput) error {
-	s.resolveCalled = true
-	s.resolveInput = input
-	return s.resolveErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateKeepSeparate(_ context.Context, input store.EventReviewHistoricalDuplicateKeepSeparateInput) error {
-	s.keepSeparateCalled = true
-	s.keepSeparateInput = input
-	return s.keepSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateWithActions(_ context.Context, input store.EventReviewHistoricalDuplicateWithActionsInput) error {
-	s.overrideActionsCalled = true
-	s.overrideActionsInput = input
-	return s.overrideActionsErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveTitleRepairSlugConflict(_ context.Context, input store.EventReviewTitleRepairSlugConflictInput) error {
-	s.titleSlugConflictCalled = true
-	s.titleSlugConflictInput = input
-	return s.titleSlugConflictErr
-}
-
-func (s *adminReviewEventReviewStoreStub) AcceptEventReviewSupportingSource(_ context.Context, input store.EventReviewAcceptSupportingSourceInput) error {
-	s.acceptSupportingCalled = true
-	s.acceptSupportingInput = input
-	return s.acceptSupportingErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportSeparateAndInsert(_ context.Context, input store.EventReviewImportSeparateAndInsertInput) error {
-	s.nearSeparateCalled = true
-	s.nearSeparateInput = input
-	return s.nearSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportAuthoritative(_ context.Context, input store.EventReviewImportAuthoritativeInput) error {
-	s.authoritativeCalled = true
-	s.authoritativeInput = input
-	return s.authoritativeErr
-}
-
-func (s *adminReviewEventReviewStoreStub) SupersedeEventReviewCluster(_ context.Context, input store.EventReviewSupersedeInput) error {
-	s.supersedeCalled = true
-	s.supersedeInput = input
-	return s.supersedeErr
-}
 
 type eventReviewOnlyStoreStub struct {
 	readOnlyStoreStub

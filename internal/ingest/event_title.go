@@ -56,11 +56,11 @@ func cleanEventCandidateSummaryForCatalog(catalog *Catalog, source string, candi
 
 func CleanEventTitleForVenue(title, venueSlug string) string {
 	venueSlug = strings.TrimSpace(venueSlug)
-	cleaned := normalizeEventTitleSpacing(decodeEventTitleHTMLEntities(strings.TrimSpace(title)))
+	cleaned := normalizeEventTitleSpacing(DecodeHTMLEntities(strings.TrimSpace(title)))
 	if cleaned == "" {
 		return ""
 	}
-	if trimmed := trimLeadingEventTitlePunctuation(cleaned); trimmed != "" {
+	if trimmed := TrimLeadingEventTitlePunctuation(cleaned); trimmed != "" {
 		cleaned = trimmed
 	}
 
@@ -103,7 +103,7 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 	return title
 }
 
-func decodeEventTitleHTMLEntities(value string) string {
+func DecodeHTMLEntities(value string) string {
 	for i := 0; i < 4; i++ {
 		decoded := html.UnescapeString(value)
 		if decoded == value {
@@ -114,7 +114,7 @@ func decodeEventTitleHTMLEntities(value string) string {
 	return value
 }
 
-func trimLeadingEventTitlePunctuation(value string) string {
+func TrimLeadingEventTitlePunctuation(value string) string {
 	trimmed := strings.TrimLeftFunc(value, func(r rune) bool {
 		switch r {
 		case '|', '-', '–', '—', ':', '•', '·':
