@@ -1135,10 +1135,10 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		{name: "replay description repair dry run", args: []string{"replay", "-descriptions", "-dry-run", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDesc: true, wantDryRun: true},
 		{name: "global db replay", args: []string{"-db", "global.db", "replay", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
 		{name: "global long db replay", args: []string{"--db", "global.db", "replay", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
-		{name: "global long db equals fix", args: []string{"--db=global.db", "fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantDB: "global.db", wantTitle: true},
+		{name: "global long db equals fix", args: []string{"--db=global.db", "fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantDB: "global.db"},
 		{name: "matching global and local db", args: []string{"-db", "global.db", "replay", "-db", "global.db", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
-		{name: "fix titles", args: []string{"fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantTitle: true},
-		{name: "fix descriptions source", args: []string{"fix", "descriptions", "-source", ingest.CafeNo9Source}, wantCmd: ingestCommandFix, wantFix: fixCommandDescriptions, wantSource: ingest.CafeNo9Source, wantSet: true, wantDesc: true},
+		{name: "fix titles", args: []string{"fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true},
+		{name: "fix descriptions source", args: []string{"fix", "descriptions", "-source", ingest.CafeNo9Source}, wantCmd: ingestCommandFix, wantFix: fixCommandDescriptions, wantSource: ingest.CafeNo9Source, wantSet: true},
 		{name: "fix historical duplicates", args: []string{"fix", "historical-duplicates", "-dry-run"}, wantCmd: ingestCommandFix, wantFix: fixCommandHistoricalDuplicates, wantDryRun: true},
 		{name: "fix image focus", args: []string{"fix", "image-focus"}, wantCmd: ingestCommandFix, wantFix: fixCommandImageFocus},
 		{name: "fix media", args: []string{"fix", "media", "-dry-run"}, wantCmd: ingestCommandFix, wantFix: fixCommandMedia, wantDryRun: true},
@@ -1228,9 +1228,8 @@ func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 
 func TestIngestModeReportsFixTitleRepair(t *testing.T) {
 	cfg := ingestCommandConfig{
-		command:           ingestCommandFix,
-		fixKind:           fixCommandTitles,
-		repairEventTitles: true,
+		command: ingestCommandFix,
+		fixKind: fixCommandTitles,
 	}
 	if got, want := ingestMode(cfg), "title_repair_live"; got != want {
 		t.Fatalf("ingest mode = %q, want %q", got, want)
