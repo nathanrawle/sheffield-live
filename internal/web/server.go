@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -465,7 +464,7 @@ func publicEventTitle(event domain.Event, venueNames map[string]string) string {
 	if title == "" {
 		return strings.TrimSpace(event.Name)
 	}
-	if trimmed := trimLeadingTitlePunctuation(title); trimmed != "" {
+	if trimmed := ingest.TrimLeadingEventTitlePunctuation(title); trimmed != "" {
 		title = trimmed
 	}
 	if venueName := publicVenueName(venueNames, event.VenueSlug); strings.TrimSpace(venueName) != "" {
@@ -518,35 +517,8 @@ func publicVenueName(venueNames map[string]string, slug string) string {
 }
 
 func normalizePublicText(value string) string {
-	value = decodePublicHTMLEntities(strings.TrimSpace(value))
+	value = ingest.DecodeHTMLEntities(strings.TrimSpace(value))
 	return strings.Join(strings.Fields(value), " ")
-}
-
-func decodePublicHTMLEntities(value string) string {
-	for i := 0; i < 4; i++ {
-		decoded := html.UnescapeString(value)
-		if decoded == value {
-			break
-		}
-		value = decoded
-	}
-	return value
-}
-
-func trimLeadingTitlePunctuation(value string) string {
-	trimmed := strings.TrimLeftFunc(value, func(r rune) bool {
-		switch r {
-		case '|', '-', '–', '—', ':', '•', '·':
-			return true
-		default:
-			return unicode.IsSpace(r)
-		}
-	})
-	trimmed = strings.TrimSpace(trimmed)
-	if trimmed == "" {
-		return value
-	}
-	return trimmed
 }
 
 func stripPublicEventVenueSuffix(title, venueName string) string {
