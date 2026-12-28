@@ -527,7 +527,7 @@ func TestRepairHistoricalDuplicateEventsUsesAuthoritativeCanonicalSelection(t *t
 		if got, want := report.Changes[0].CanonicalEventID, fixture.targetID; got != want {
 			t.Fatalf("canonical event id = %d, want %d", got, want)
 		}
-		if got, want := report.Changes[0].LoserEventIDs, []int64{fixture.loserID}; !equalInt64Slices(got, want) {
+		if got, want := report.Changes[0].LoserEventIDs, []int64{fixture.loserID}; !slices.Equal(got, want) {
 			t.Fatalf("loser event ids = %#v, want %#v", got, want)
 		}
 
@@ -827,7 +827,7 @@ func TestRepairHistoricalDuplicateEventsAppliesExactDuplicateAndIsIdempotent(t *
 	if got, want := report.Changes[0].CanonicalEventID, fixture.targetID; got != want {
 		t.Fatalf("canonical event id = %d, want %d", got, want)
 	}
-	if got, want := report.Changes[0].LoserEventIDs, []int64{fixture.loserID}; !equalInt64Slices(got, want) {
+	if got, want := report.Changes[0].LoserEventIDs, []int64{fixture.loserID}; !slices.Equal(got, want) {
 		t.Fatalf("loser event ids = %#v, want %#v", got, want)
 	}
 
@@ -1839,18 +1839,6 @@ func mustLoadHistoricalDuplicateEventWithholdState(t *testing.T, db *sql.DB, slu
 	return state, canonicalID, reason.String, repairRunID
 }
 
-func equalInt64Slices(a, b []int64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func historicalDuplicateRepairSetPublicationState(t *testing.T, db *sql.DB, slug string, state domain.PublicationState) {
 	t.Helper()
 
@@ -1875,14 +1863,7 @@ func historicalDuplicateRepairInsertSourceLink(t *testing.T, db *sql.DB, sourceI
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?)
-	`, sourceID, eventID, sourceEventKey, boolToInt(authoritative), "2026-05-12T09:00:00Z", "2026-05-12T09:00:00Z"); err != nil {
+	`, sourceID, eventID, sourceEventKey, boolInt(authoritative), "2026-05-12T09:00:00Z", "2026-05-12T09:00:00Z"); err != nil {
 		t.Fatalf("insert event source link for %d/%q: %v", eventID, sourceEventKey, err)
 	}
-}
-
-func boolToInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }
