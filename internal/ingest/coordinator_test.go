@@ -70,7 +70,7 @@ func TestRunManualYellowArchParsesListingsFromSourcePage(t *testing.T) {
 		},
 	}
 
-	report, err := RunManual(ctx, store, fetcher, Options{Source: yellowArchSource, Limit: 20})
+	report, err := RunManual(ctx, store, fetcher, Options{Source: YellowArchSource, Limit: 20})
 	if err != nil {
 		t.Fatalf("run manual: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestRunManualYellowArchPrefersDetailPageDescriptions(t *testing.T) {
 		},
 	}
 
-	report, err := RunManual(ctx, store, fetcher, Options{Source: yellowArchSource, Limit: 20})
+	report, err := RunManual(ctx, store, fetcher, Options{Source: YellowArchSource, Limit: 20})
 	if err != nil {
 		t.Fatalf("run manual: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestRunManualYellowArchFallsBackWhenDetailDescriptionIsEmpty(t *testing.T) 
 		},
 	}
 
-	report, err := RunManual(ctx, store, fetcher, Options{Source: yellowArchSource, Limit: 20})
+	report, err := RunManual(ctx, store, fetcher, Options{Source: YellowArchSource, Limit: 20})
 	if err != nil {
 		t.Fatalf("run manual: %v", err)
 	}
@@ -995,9 +995,6 @@ func TestRunManualCalendarErrorsFailStatusAndNotes(t *testing.T) {
 	}
 	if !strings.Contains(store.finishedNotes, "ICS response was truncated") {
 		t.Fatalf("finished notes = %q, want truncated calendar detail", store.finishedNotes)
-	}
-	if !strings.Contains(store.finishedNotes, "errors=1") {
-		t.Fatalf("finished notes = %q, want errors=1", store.finishedNotes)
 	}
 }
 

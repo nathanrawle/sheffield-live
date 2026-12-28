@@ -281,7 +281,7 @@ func TestReplayImportRunRebuildsYellowArchReportFromSourcePageSnapshot(t *testin
 	if got, want := report.Status, importStatusSucceeded; got != want {
 		t.Fatalf("status = %q, want %q", got, want)
 	}
-	if got, want := report.Source, yellowArchSource; got != want {
+	if got, want := report.Source, YellowArchSource; got != want {
 		t.Fatalf("source = %q, want %q", got, want)
 	}
 	if got, want := report.SourceURL, "https://www.yellowarch.com/events/"; got != want {
