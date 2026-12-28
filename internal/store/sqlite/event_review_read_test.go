@@ -2633,39 +2633,14 @@ func TestEventReviewReadModelsResolutionSnapshots(t *testing.T) {
 func insertEventReviewClusterAt(t *testing.T, db *sql.DB, status string, stagingKey *string, stagingKeyVersion int, canonicalEventID *int64, conflictType, conflictReason string, when time.Time, supersededByClusterID ...*int64) int64 {
 	t.Helper()
 
-	var stagingKeyValue any
-	if stagingKey != nil {
-		stagingKeyValue = *stagingKey
+	var supersededBy *int64
+	if len(supersededByClusterID) > 0 {
+		supersededBy = supersededByClusterID[0]
 	}
-	var canonicalValue any
-	if canonicalEventID != nil {
-		canonicalValue = *canonicalEventID
-	}
-	var supersededValue any
-	if len(supersededByClusterID) > 0 && supersededByClusterID[0] != nil {
-		supersededValue = *supersededByClusterID[0]
-	}
-	res, err := db.Exec(`
-		INSERT INTO event_review_clusters (
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		) VALUES (?, 1, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
-	`, status, stagingKeyValue, stagingKeyVersion, supersededValue, canonicalValue, conflictType, conflictReason, formatRFC3339UTC(when), formatRFC3339UTC(when))
+	clusterID, err := insertEventReviewClusterWithStagingKeyAt(db, status, stagingKey, stagingKeyVersion,
+		supersededBy, nil, canonicalEventID, conflictType, conflictReason, formatRFC3339UTC(when))
 	if err != nil {
 		t.Fatalf("insert event review cluster: %v", err)
-	}
-	clusterID, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("cluster last insert id: %v", err)
 	}
 	return clusterID
 }
