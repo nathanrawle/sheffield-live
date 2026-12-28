@@ -199,9 +199,6 @@ func sidneyRoomEvidenceFromText(value string) (sourceRoomEvidence, bool) {
 			rooms = append(rooms, RoomCandidate{Slug: VenueSlugFromText(part), Name: titleRoomName(part)})
 		}
 	}
-	if len(rooms) == 0 {
-		return sourceRoomEvidence{}, false
-	}
 	return sourceRoomEvidence{Text: text, Rooms: rooms}, true
 }
 
@@ -222,9 +219,6 @@ func sidneyUnknownRoomLabel(value string) bool {
 func titleRoomName(value string) string {
 	words := strings.Fields(strings.ToLower(value))
 	for i, word := range words {
-		if word == "" {
-			continue
-		}
 		words[i] = strings.ToUpper(word[:1]) + word[1:]
 	}
 	return strings.Join(words, " ")
