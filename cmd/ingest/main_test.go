@@ -2315,6 +2315,25 @@ func checkMediaCleanup(t *testing.T, mediaRoot string, flags ...string) {
 	}
 }
 
+func TestLocalMediaPublicURL(t *testing.T) {
+	for _, tc := range []struct{ prefix, path, want string }{
+		{" ", "events/a.jpg", "/media/events/a.jpg"},
+		{"///", "events/a.jpg", "/media/events/a.jpg"},
+		{" assets/// ", " //events/a.jpg ", "/assets/events/a.jpg"},
+		{"/assets", " /// ", ""},
+	} {
+		if got := localMediaPublicURL(tc.prefix, tc.path); got != tc.want {
+			t.Errorf("localMediaPublicURL(%q, %q) = %q, want %q", tc.prefix, tc.path, got, tc.want)
+		}
+	}
+
+	if filepath.Separator == '/' {
+		if got := localMediaPublicURL("/assets", `events/a\b.jpg`); got != `/assets/events/a\b.jpg` {
+			t.Errorf("literal backslash changed in URL %q", got)
+		}
+	}
+}
+
 func TestRunWithArgsCleanupMediaDryRunDoesNotMutate(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")

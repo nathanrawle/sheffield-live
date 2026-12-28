@@ -146,7 +146,7 @@ func (s *Store) CleanupMedia(ctx context.Context, opts MediaCleanupOptions) (Med
 	return state.report, nil
 }
 
-func normalizeMediaCleanupURLPrefix(prefix string) string {
+func NormalizeMediaCleanupURLPrefix(prefix string) string {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {
 		prefix = "/media"
@@ -595,7 +595,7 @@ func mediaCleanupDisplayEnd(start, end time.Time, loc *time.Location) (time.Time
 
 func mediaURLUnderPrefix(value, prefix string) bool {
 	value = strings.TrimSpace(value)
-	prefix = normalizeMediaCleanupURLPrefix(prefix)
+	prefix = NormalizeMediaCleanupURLPrefix(prefix)
 	return value == prefix || strings.HasPrefix(value, prefix+"/")
 }
 
@@ -604,7 +604,7 @@ func mediaCleanupPublicURL(prefix, storagePath string) string {
 	if storagePath == "" {
 		return ""
 	}
-	return normalizeMediaCleanupURLPrefix(prefix) + "/" + storagePath
+	return NormalizeMediaCleanupURLPrefix(prefix) + "/" + storagePath
 }
 
 func normalizeStoragePath(value string) string {
