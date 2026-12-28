@@ -1129,7 +1129,7 @@ func (s *Server) handleAdminEventReviewHistory(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
-	if s.catalog == nil || !s.hasVenueAdmin() {
+	if !s.hasVenueAdmin() {
 		http.NotFound(w, r)
 		return
 	}
@@ -1177,7 +1177,7 @@ func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) {
 	roomStore := s.roomAdminStore()
-	if s.catalog == nil || roomStore == nil {
+	if roomStore == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -1277,10 +1277,6 @@ func (s *Server) handleAdminConfiguration(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) postAdminConfiguration(w http.ResponseWriter, r *http.Request) {
-	if s.genreConfigStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -1354,7 +1350,7 @@ func genreRuleInputFromForm(form url.Values) (genre.RuleInput, error) {
 }
 
 func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, slug string) {
-	if s.catalog == nil || !s.hasVenueAdmin() {
+	if !s.hasVenueAdmin() {
 		http.NotFound(w, r)
 		return
 	}
@@ -1421,7 +1417,7 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleAdminRoomDetail(w http.ResponseWriter, r *http.Request, raw string) {
 	roomStore := s.roomAdminStore()
-	if s.catalog == nil || roomStore == nil {
+	if roomStore == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -1644,10 +1640,6 @@ func (s *Server) postAdminVenueDecision(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) postAdminRoomDecision(w http.ResponseWriter, r *http.Request, venueSlug, roomSlug string) {
 	roomStore := s.roomAdminStore()
-	if roomStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -1762,10 +1754,6 @@ func (s *Server) handleAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Request, clusterID int64) {
-	if s.eventReviewStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -2169,10 +2157,6 @@ func (s *Server) loadEventReviewCluster(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Request, clusterID int64) {
-	if s.eventReviewStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 	if !ok {
 		return
@@ -2532,10 +2516,6 @@ func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, path 
 }
 
 func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
-	if s.catalog == nil {
-		http.NotFound(w, r)
-		return
-	}
 	slug = strings.TrimSpace(slug)
 	if slug == "" || strings.Contains(slug, "/") {
 		http.NotFound(w, r)
