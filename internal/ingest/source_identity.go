@@ -173,20 +173,16 @@ func SourceIdentityLookupKeys(keys []string) []string {
 }
 
 func NormalizeDetailURL(raw string) (string, bool) {
-	return normalizeSourceURL(raw, false)
+	parsed := parseAbsoluteHTTPURL(raw)
+	if parsed == nil || looksLikeFallbackSourceURL(parsed) {
+		return "", false
+	}
+	return normalizeSourceURL(parsed), true
 }
 
 func NormalizeEventIdentityURL(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+	parsed := parseAbsoluteHTTPURL(raw)
+	if parsed == nil {
 		return "", false
 	}
 	if strings.Trim(strings.ToLower(strings.TrimSpace(parsed.EscapedPath())), "/") == "" {
@@ -199,7 +195,7 @@ func NormalizeEventIdentityURL(raw string) (string, bool) {
 		return "", false
 	}
 
-	return normalizeSourceURL(raw, false)
+	return normalizeSourceURL(parsed), true
 }
 
 func normalizeSourceIdentityURL(raw string) (string, bool) {
@@ -228,22 +224,11 @@ func SourceIdentityKey(raw string) (string, bool) {
 }
 
 func normalizeAllowedCalendarIdentityURL(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	parsed := parseAbsoluteHTTPURL(raw)
+	if parsed == nil || !isSidneyAndMatildaCalendarURL(parsed) || looksLikeFallbackSourceURL(parsed) {
 		return "", false
 	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
-		return "", false
-	}
-	if !isSidneyAndMatildaCalendarURL(parsed) {
-		return "", false
-	}
-	return normalizeSourceURL(raw, false)
+	return normalizeSourceURL(parsed), true
 }
 
 func isSidneyAndMatildaCalendarURL(parsed *url.URL) bool {
@@ -277,23 +262,7 @@ func isSidneyAndMatildaFeedShapedEventPathSegment(segment string) bool {
 	}
 }
 
-func normalizeSourceURL(raw string, allowFallback bool) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", false
-	}
-	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
-		return "", false
-	}
-	if !allowFallback && looksLikeFallbackSourceURL(parsed) {
-		return "", false
-	}
-
+func normalizeSourceURL(parsed *url.URL) string {
 	normalized := &url.URL{
 		Scheme: strings.ToLower(parsed.Scheme),
 		User:   parsed.User,
@@ -309,7 +278,7 @@ func normalizeSourceURL(raw string, allowFallback bool) (string, bool) {
 	normalized.Host = host
 	normalized.RawQuery = normalizeSourceURLQuery(parsed.Query())
 
-	return normalized.String(), true
+	return normalized.String()
 }
 
 func normalizeSourceURLPath(path string) string {
@@ -370,12 +339,19 @@ func isDefaultHTTPPort(scheme, port string) bool {
 	}
 }
 
-func isAbsoluteHTTPURL(raw string) bool {
+func parseAbsoluteHTTPURL(raw string) *url.URL {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !parsed.IsAbs() {
-		return false
+		return nil
 	}
-	return strings.EqualFold(parsed.Scheme, "http") || strings.EqualFold(parsed.Scheme, "https")
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return nil
+	}
+	return parsed
+}
+
+func isAbsoluteHTTPURL(raw string) bool {
+	return parseAbsoluteHTTPURL(raw) != nil
 }
 
 func looksLikeFallbackSourceURL(parsed *url.URL) bool {
