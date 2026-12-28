@@ -893,8 +893,7 @@ func loadEventReviewClusterEvidenceSummariesTx(ctx context.Context, q queryer, c
 			COALESCE(ev.slug, ''),
 			e.evidence_fingerprint,
 			e.payload,
-			ce.linked_at,
-			ce.link_reason
+			ce.linked_at
 		FROM event_review_cluster_evidence ce
 		JOIN event_review_evidence e ON e.id = ce.evidence_id
 		LEFT JOIN sources s ON s.id = e.source_id
@@ -924,7 +923,6 @@ func loadEventReviewClusterEvidenceSummariesTx(ctx context.Context, q queryer, c
 			&row.EvidenceFingerprint,
 			&row.Payload,
 			&linkedAt,
-			&row.LinkReason,
 		); err != nil {
 			return nil, err
 		}
@@ -1132,7 +1130,6 @@ type eventReviewClusterSourceIdentityLinkRow struct {
 	rawLinkedEventID          sql.NullInt64
 	rawLinkedEventSlug        string
 	rawLinkedPublicationState string
-	resolvedFromWithheld      int
 	authoritative             int
 	linkUpdatedAt             sql.NullString
 }
@@ -1324,12 +1321,6 @@ func loadEventReviewClusterSourceIdentityLinkSummariesTx(ctx context.Context, q 
 			linked_ev.id,
 			COALESCE(linked_ev.slug, ''),
 			COALESCE(linked_ev.publication_state, ''),
-			CASE
-				WHEN linked_ev.id IS NOT NULL
-					AND ev.id IS NOT NULL
-					AND linked_ev.id <> ev.id THEN 1
-				ELSE 0
-			END,
 			COALESCE(l.is_authoritative, 0),
 			l.updated_at
 		FROM event_review_cluster_evidence ce
@@ -1387,7 +1378,6 @@ func loadEventReviewClusterSourceIdentityLinkSummariesTx(ctx context.Context, q 
 			&row.rawLinkedEventID,
 			&row.rawLinkedEventSlug,
 			&row.rawLinkedPublicationState,
-			&row.resolvedFromWithheld,
 			&row.authoritative,
 			&row.linkUpdatedAt,
 		); err != nil {
@@ -1561,7 +1551,6 @@ func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventRevi
 		LinkedEventTitle:          strings.TrimSpace(r.linkedEventTitle),
 		RawLinkedEventSlug:        strings.TrimSpace(r.rawLinkedEventSlug),
 		RawLinkedPublicationState: strings.TrimSpace(r.rawLinkedPublicationState),
-		ResolvedFromWithheld:      r.resolvedFromWithheld != 0,
 		Authoritative:             r.authoritative != 0,
 	}
 	if r.linkedEventID.Valid {
@@ -2466,7 +2455,6 @@ func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClu
 				RawLinkedEventID:          sourceKey.RawLinkedEventID,
 				RawLinkedEventSlug:        sourceKey.RawLinkedEventSlug,
 				RawLinkedPublicationState: sourceKey.RawLinkedPublicationState,
-				ResolvedFromWithheld:      sourceKey.ResolvedFromWithheld,
 				BlockingReasons:           blockingReasons,
 			})
 		}
@@ -2614,9 +2602,6 @@ func normalizeEventReviewImportExistingEventTargets(targets []seedstore.EventRev
 		}
 		if existing.RawLinkedPublicationState == "" {
 			existing.RawLinkedPublicationState = target.RawLinkedPublicationState
-		}
-		if target.ResolvedFromWithheld {
-			existing.ResolvedFromWithheld = true
 		}
 	}
 
@@ -3203,7 +3188,6 @@ func buildEventReviewCandidateIdentityStatuses(statuses []seedstore.EventReviewI
 				rowStatus.RawLinkedEventID = link.RawLinkedEventID
 				rowStatus.RawLinkedEventSlug = link.RawLinkedEventSlug
 				rowStatus.RawLinkedPublicationState = link.RawLinkedPublicationState
-				rowStatus.ResolvedFromWithheld = link.ResolvedFromWithheld
 				rowStatus.Authoritative = link.Authoritative
 			}
 			if choice, ok := sourceChoiceByKey[key]; ok {

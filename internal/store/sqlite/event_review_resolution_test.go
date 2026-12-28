@@ -1914,7 +1914,7 @@ func TestAcceptEventReviewSupportingSourceResolvesSourceLinkThroughCanonicalTarg
 		t.Fatal("source canonical target cluster missing readiness")
 	}
 	target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, canonicalID, seedstore.EventReviewImportTargetBasisSourceIdentity)
-	if target.RawLinkedEventID == nil || *target.RawLinkedEventID != rawLinkedID || target.RawLinkedEventSlug != "source-link-withheld-raw" || target.RawLinkedPublicationState != string(domain.PublicationStateWithheld) || !target.ResolvedFromWithheld {
+	if target.RawLinkedEventID == nil || *target.RawLinkedEventID != rawLinkedID || target.RawLinkedEventSlug != "source-link-withheld-raw" || target.RawLinkedPublicationState != string(domain.PublicationStateWithheld) {
 		t.Fatalf("source canonical readiness target = %#v", target)
 	}
 	if len(target.BlockingReasons) != 0 {
@@ -1980,7 +1980,7 @@ func TestImportReviewReadinessResolvesNonLiveSourceLinkThroughCanonicalTarget(t 
 		t.Fatal("non-live source canonical target cluster missing readiness")
 	}
 	target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, canonicalID, seedstore.EventReviewImportTargetBasisSourceIdentity)
-	if target.RawLinkedEventID == nil || *target.RawLinkedEventID != rawLinkedID || target.RawLinkedPublicationState != string(domain.PublicationStateReviewed) || !target.ResolvedFromWithheld {
+	if target.RawLinkedEventID == nil || *target.RawLinkedEventID != rawLinkedID || target.RawLinkedPublicationState != string(domain.PublicationStateReviewed) {
 		t.Fatalf("non-live source canonical readiness target = %#v", target)
 	}
 	if len(target.BlockingReasons) != 0 {
