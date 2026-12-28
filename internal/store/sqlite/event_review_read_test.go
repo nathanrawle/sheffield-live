@@ -750,15 +750,9 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 		exactKeyID := insertEventReviewIdentityKeyOK(t, db, "no-selected-existing-exact-hash", seedstore.EventReviewIdentityKeyKindExact, exactKey)
 		sourceKeyID := insertEventReviewIdentityKeyOK(t, db, "no-selected-existing-source-hash", seedstore.EventReviewIdentityKeyKindSource, "no-selected-existing-source")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert no-selected exact evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, sourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert no-selected source evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "no-selected-existing-source", false, "not selected", time.Date(2026, time.May, 15, 9, 35, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert no-selected source choice: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, sourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "no-selected-existing-source", false, "not selected", time.Date(2026, time.May, 15, 9, 35, 0, 0, time.UTC))
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -807,18 +801,10 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 		selectedAKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-a-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-a")
 		selectedBKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-b-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-b")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceIDs[0], selectedAKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert selected candidate evidence a identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceIDs[1], selectedBKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert selected candidate evidence b identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "selected-a", true, "selected a", time.Date(2026, time.May, 15, 9, 40, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert selected candidate choice a: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "selected-b", true, "selected b", time.Date(2026, time.May, 15, 9, 41, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert selected candidate choice b: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], selectedAKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[1], selectedBKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "selected-a", true, "selected a", time.Date(2026, time.May, 15, 9, 40, 0, 0, time.UTC))
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "selected-b", true, "selected b", time.Date(2026, time.May, 15, 9, 41, 0, 0, time.UTC))
 		multiSelectedExactKey := "multi-evidence-selected-exact-key"
 		if _, err := db.Exec(`
 			INSERT INTO event_exact_identities (
@@ -839,9 +825,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("insert multi-evidence selected exact identity: %v", err)
 		}
 		multiSelectedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "multi-evidence-selected-exact-hash", seedstore.EventReviewIdentityKeyKindExact, multiSelectedExactKey)
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceIDs[0], multiSelectedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert multi-evidence selected exact evidence identity: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], multiSelectedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -887,12 +871,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-ready-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-ready")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert eligible selected candidate evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "selected-ready", true, "selected ready", time.Date(2026, time.May, 15, 9, 50, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert eligible selected candidate choice: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "selected-ready", true, "selected ready", time.Date(2026, time.May, 15, 9, 50, 0, 0, time.UTC))
 		unselectedLinkedEventID := mustInsertExactIdentityEvent(t, db, "selected-ready-unselected-link", "Linked Unselected Ready", venueID, sourceID, time.Date(2026, time.May, 10, 21, 0, 0, 0, time.UTC), time.Date(2026, time.May, 10, 23, 0, 0, 0, time.UTC), time.Date(2026, time.May, 15, 9, 25, 0, 0, time.UTC), domain.OriginLive)
 		if _, err := db.Exec(`
 			INSERT INTO event_source_links (
@@ -907,12 +887,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("insert unselected linked source identity: %v", err)
 		}
 		unselectedKeyID := insertEventReviewIdentityKeyOK(t, db, "unselected-ready-hash", seedstore.EventReviewIdentityKeyKindSource, "unselected-ready")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, unselectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert eligible unselected candidate evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "unselected-ready", false, "not selected", time.Date(2026, time.May, 15, 9, 51, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert eligible unselected candidate choice: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, unselectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "unselected-ready", false, "not selected", time.Date(2026, time.May, 15, 9, 51, 0, 0, time.UTC))
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -988,12 +964,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "multi-selected-a-hash", seedstore.EventReviewIdentityKeyKindSource, "multi-selected-a")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceIDs[0], selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert multi-evidence selected candidate identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "multi-selected-a", true, "selected multi-evidence candidate", time.Date(2026, time.May, 15, 9, 45, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert multi-evidence selected candidate choice: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "multi-selected-a", true, "selected multi-evidence candidate", time.Date(2026, time.May, 15, 9, 45, 0, 0, time.UTC))
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -1039,12 +1011,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-selected-hash", seedstore.EventReviewIdentityKeyKindSource, "malformed-selected")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert malformed selected candidate identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "malformed-selected", true, "selected malformed candidate", time.Date(2026, time.May, 15, 9, 55, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert malformed selected candidate choice: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "malformed-selected", true, "selected malformed candidate", time.Date(2026, time.May, 15, 9, 55, 0, 0, time.UTC))
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -1154,18 +1122,10 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		exactLinkedHash := "candidate-exact-linked-hash"
 		exactLinkedKeyID := insertEventReviewIdentityKeyOK(t, db, exactLinkedHash, seedstore.EventReviewIdentityKeyKindExact, exactLinkedKey)
 		sourceLinkedKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-source-linked-hash", seedstore.EventReviewIdentityKeyKindSource, "candidate-source-key")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, exactEvidenceID, exactLinkedKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert exact linked evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, exactEvidenceID, exactLinkedKeyID, &otherSourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert duplicate exact linked evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, exactEvidenceID, sourceLinkedKeyID, &sourceLinkedID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert source linked evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, exactEvidenceID, sourceLinkedKeyID, &sourceLinkedID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived); err != nil {
-			t.Fatalf("insert duplicate source linked evidence identity: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, exactEvidenceID, exactLinkedKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, exactEvidenceID, exactLinkedKeyID, &otherSourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, exactEvidenceID, sourceLinkedKeyID, &sourceLinkedID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, exactEvidenceID, sourceLinkedKeyID, &sourceLinkedID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived)
 		if _, err := db.Exec(`
 			INSERT INTO event_source_links (
 				source_id,
@@ -1183,18 +1143,10 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		unmatchedExactKey := buildExactIdentityKey(exactIdentityKeyVersion, identityVenueSlug, identityStartB, unmatchedExactTitle)
 		unmatchedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-unmatched-exact-hash", seedstore.EventReviewIdentityKeyKindExact, unmatchedExactKey)
 		unmatchedSourceKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-unmatched-source-hash", seedstore.EventReviewIdentityKeyKindSource, "candidate-unmatched-source-key")
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, unmatchedEvidenceID, unmatchedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert unmatched exact evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, unmatchedEvidenceID, unmatchedSourceKeyID, &otherSourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert unmatched source evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceLinkedID, "candidate-source-key", true, "preferred source identity", time.Date(2026, time.May, 15, 9, 30, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert chosen source identity: %v", err)
-		}
-		if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, otherSourceID, "candidate-unmatched-source-key", false, "not selected", time.Date(2026, time.May, 15, 9, 31, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert unselected source identity: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, unmatchedEvidenceID, unmatchedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, unmatchedEvidenceID, unmatchedSourceKeyID, &otherSourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceLinkedID, "candidate-source-key", true, "preferred source identity", time.Date(2026, time.May, 15, 9, 30, 0, 0, time.UTC))
+		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, otherSourceID, "candidate-unmatched-source-key", false, "not selected", time.Date(2026, time.May, 15, 9, 31, 0, 0, time.UTC))
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -1318,12 +1270,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		`, existingEventID, "malformed-exact-key", exactIdentityKeyVersion, "event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "Import Readiness Existing", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
 			t.Fatalf("insert malformed linked exact identity: %v", err)
 		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, malformedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-			t.Fatalf("insert malformed exact evidence identity: %v", err)
-		}
-		if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, malformedSourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-			t.Fatalf("insert malformed source evidence identity: %v", err)
-		}
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedSourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load malformed import cluster: %v", err)
@@ -1529,34 +1477,18 @@ func TestEventReviewReadModelsDetailIdentityKeys(t *testing.T) {
 
 	activeEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &eventID, "fingerprint-active", `{"payload":"active"}`)
 	inactiveEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &inactiveEventID, "fingerprint-inactive", `{"payload":"inactive"}`)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, activeEvidenceID, true, time.Date(2026, time.May, 15, 10, 20, 0, 0, time.UTC), nil, "active evidence"); err != nil {
-		t.Fatalf("insert active cluster evidence link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, activeEvidenceID, true, time.Date(2026, time.May, 15, 10, 20, 0, 0, time.UTC), nil, "active evidence")
 	inactiveEvidenceUnlinkedAt := time.Date(2026, time.May, 15, 10, 26, 0, 0, time.UTC)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 25, 0, 0, time.UTC), &inactiveEvidenceUnlinkedAt, "inactive evidence"); err != nil {
-		t.Fatalf("insert inactive cluster evidence link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 25, 0, 0, time.UTC), &inactiveEvidenceUnlinkedAt, "inactive evidence")
 
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, sourceKeyID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert active source cluster identity key: %v", err)
-	}
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, exactKeyID, true, time.Date(2026, time.May, 15, 10, 5, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert active exact cluster identity key: %v", err)
-	}
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, sourceKeyID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil)
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, exactKeyID, true, time.Date(2026, time.May, 15, 10, 5, 0, 0, time.UTC), nil)
 	inactiveUnlinkedAt := time.Date(2026, time.May, 15, 10, 11, 0, 0, time.UTC)
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, inactiveKeyID, false, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), &inactiveUnlinkedAt); err != nil {
-		t.Fatalf("insert inactive cluster identity key: %v", err)
-	}
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, inactiveKeyID, false, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), &inactiveUnlinkedAt)
 
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceID, exactKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert active exact evidence identity key: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert active source evidence identity key: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, inactiveEvidenceID, inactiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived); err != nil {
-		t.Fatalf("insert inactive evidence identity key: %v", err)
-	}
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceID, exactKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, inactiveEvidenceID, inactiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 	if err != nil {
@@ -1694,46 +1626,20 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	activeEvidenceTwoID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "exact-live-fingerprint-2", `{"payload":"exact-live-2"}`)
 	inactiveEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "exact-live-fingerprint-inactive", `{"payload":"exact-live-inactive"}`)
 	withheldEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "exact-withheld-fingerprint", `{"payload":"exact-withheld"}`)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, activeEvidenceOneID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "active evidence one"); err != nil {
-		t.Fatalf("insert active evidence one link: %v", err)
-	}
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, activeEvidenceTwoID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil, "active evidence two"); err != nil {
-		t.Fatalf("insert active evidence two link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, activeEvidenceOneID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "active evidence one")
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, activeEvidenceTwoID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil, "active evidence two")
 	inactiveUnlinkedAt := time.Date(2026, time.May, 15, 10, 3, 0, 0, time.UTC)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 2, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive evidence"); err != nil {
-		t.Fatalf("insert inactive evidence link: %v", err)
-	}
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, withheldEvidenceID, true, time.Date(2026, time.May, 15, 10, 4, 0, 0, time.UTC), nil, "withheld evidence"); err != nil {
-		t.Fatalf("insert withheld evidence link: %v", err)
-	}
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, clusterLiveKeyID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert cluster live exact identity key: %v", err)
-	}
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, clusterOnlyKeyID, true, time.Date(2026, time.May, 15, 10, 11, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert cluster-only exact identity key: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceOneID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert active evidence one exact identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceTwoID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert active evidence two exact identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, inactiveEvidenceID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert inactive evidence exact identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, withheldEvidenceID, withheldKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert withheld evidence exact identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceOneID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert source identity key on active evidence: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, withheldEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert source identity key on withheld evidence: %v", err)
-	}
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, nonLiveKeyID, true, time.Date(2026, time.May, 15, 10, 12, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert cluster non-live exact identity key: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 2, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive evidence")
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, withheldEvidenceID, true, time.Date(2026, time.May, 15, 10, 4, 0, 0, time.UTC), nil, "withheld evidence")
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, clusterLiveKeyID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil)
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, clusterOnlyKeyID, true, time.Date(2026, time.May, 15, 10, 11, 0, 0, time.UTC), nil)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceOneID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceTwoID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, inactiveEvidenceID, clusterLiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, withheldEvidenceID, withheldKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceOneID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, withheldEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, nonLiveKeyID, true, time.Date(2026, time.May, 15, 10, 12, 0, 0, time.UTC), nil)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 	if err != nil {
@@ -1999,38 +1905,18 @@ func TestEventReviewReadModelsSourceIdentityLinks(t *testing.T) {
 	betaEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "source-unlinked-evidence", `{"payload":"beta"}`)
 	inactiveEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "source-inactive-evidence", `{"payload":"inactive"}`)
 
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, alphaEvidenceOneID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "alpha one"); err != nil {
-		t.Fatalf("insert alpha evidence one link: %v", err)
-	}
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, alphaEvidenceTwoID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil, "alpha two"); err != nil {
-		t.Fatalf("insert alpha evidence two link: %v", err)
-	}
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, betaEvidenceID, true, time.Date(2026, time.May, 15, 10, 2, 0, 0, time.UTC), nil, "beta"); err != nil {
-		t.Fatalf("insert beta evidence link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, alphaEvidenceOneID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "alpha one")
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, alphaEvidenceTwoID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil, "alpha two")
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, betaEvidenceID, true, time.Date(2026, time.May, 15, 10, 2, 0, 0, time.UTC), nil, "beta")
 	inactiveUnlinkedAt := time.Date(2026, time.May, 15, 10, 4, 30, 0, time.UTC)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 3, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive"); err != nil {
-		t.Fatalf("insert inactive evidence link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 3, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive")
 
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, alphaEvidenceOneID, alphaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert alpha evidence one source identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, alphaEvidenceTwoID, alphaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert alpha evidence two source identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, betaEvidenceID, betaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert beta evidence source identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, inactiveEvidenceID, inactiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
-		t.Fatalf("insert inactive evidence source identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, betaEvidenceID, exactKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert exact evidence identity: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, betaEvidenceID, manualKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived); err != nil {
-		t.Fatalf("insert manual evidence identity: %v", err)
-	}
+	insertEventReviewEvidenceIdentityKeyOK(t, db, alphaEvidenceOneID, alphaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, alphaEvidenceTwoID, alphaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, betaEvidenceID, betaKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, inactiveEvidenceID, inactiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, betaEvidenceID, exactKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, betaEvidenceID, manualKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived)
 
 	linkedAt := time.Date(2026, time.May, 15, 10, 4, 0, 0, time.UTC)
 	if _, err := db.Exec(`
@@ -2120,22 +2006,12 @@ func TestEventReviewReadModelsSeparations(t *testing.T) {
 	evidenceIdentityKeyID := insertEventReviewIdentityKeyOK(t, db, evidenceIdentityHash, seedstore.EventReviewIdentityKeyKindSource, "evidence-separation-normalized")
 	unrelatedIdentityKeyID := insertEventReviewIdentityKeyOK(t, db, "unrelated-separation-hash", seedstore.EventReviewIdentityKeyKindManual, "unrelated-normalized")
 
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, activeEvidenceID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "active evidence"); err != nil {
-		t.Fatalf("insert active cluster evidence link: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, activeEvidenceID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil, "active evidence")
 	inactiveUnlinkedAt := time.Date(2026, time.May, 15, 10, 6, 0, 0, time.UTC)
-	if _, err := insertEventReviewClusterEvidence(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 5, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive evidence"); err != nil {
-		t.Fatalf("insert inactive cluster evidence link: %v", err)
-	}
-	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, clusterIdentityKeyID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil); err != nil {
-		t.Fatalf("insert cluster identity key: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, activeEvidenceID, evidenceIdentityKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
-		t.Fatalf("insert evidence identity key: %v", err)
-	}
-	if _, err := insertEventReviewEvidenceIdentityKey(t, db, inactiveEvidenceID, unrelatedIdentityKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleDerived); err != nil {
-		t.Fatalf("insert inactive evidence identity key: %v", err)
-	}
+	insertEventReviewClusterEvidenceOK(t, db, clusterID, inactiveEvidenceID, false, time.Date(2026, time.May, 15, 10, 5, 0, 0, time.UTC), &inactiveUnlinkedAt, "inactive evidence")
+	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, clusterIdentityKeyID, true, time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC), nil)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceID, evidenceIdentityKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
+	insertEventReviewEvidenceIdentityKeyOK(t, db, inactiveEvidenceID, unrelatedIdentityKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleDerived)
 
 	separatorEventAKey := seedstore.EventReviewSeparationEventEndpointKey(activeEventID)
 	separatorEvidenceKey := eventReviewSeparationEndpointKeyEvidence("separation-fingerprint-active")
