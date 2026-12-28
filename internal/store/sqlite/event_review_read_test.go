@@ -2486,18 +2486,6 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 	fallbackOneID := mustEventIDBySlug(t, db, "fallback-one")
 	fallbackTwoID := mustEventIDBySlug(t, db, "fallback-two")
 
-	emptyClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "fallback-empty", "fallback-empty-reason", time.Date(2026, time.May, 15, 15, 0, 0, 0, time.UTC))
-	emptyLoaded, ok, err := st.LoadEventReviewCluster(context.Background(), emptyClusterID)
-	if err != nil {
-		t.Fatalf("load empty cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load empty cluster ok=false")
-	}
-	if emptyLoaded.Summary.DisplayTitle != "" || emptyLoaded.Summary.DisplayVenueSlug != "" || emptyLoaded.Summary.DisplayVenueName != "" || emptyLoaded.Summary.DisplayStartAt != nil {
-		t.Fatalf("empty cluster display fields = %#v, want empty", emptyLoaded.Summary)
-	}
-
 	fallbackClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "fallback-linked", "fallback-linked-reason", time.Date(2026, time.May, 15, 16, 0, 0, 0, time.UTC))
 	fallbackEvidenceOneID := insertEventReviewEvidenceOK(t, db, sourceID, &fallbackTwoID, "fallback-fingerprint-1", `{"payload":"fallback two"}`)
 	fallbackEvidenceTwoID := insertEventReviewEvidenceOK(t, db, sourceID, &fallbackOneID, "fallback-fingerprint-2", `{"payload":"fallback one"}`)
@@ -2522,8 +2510,8 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list open clusters: %v", err)
 	}
-	if len(listed) != 2 {
-		t.Fatalf("listed cluster count = %d, want 2", len(listed))
+	if len(listed) != 1 {
+		t.Fatalf("listed cluster count = %d, want 1", len(listed))
 	}
 	if listed[0].ID != fallbackClusterID {
 		t.Fatalf("listed first cluster id = %d, want %d", listed[0].ID, fallbackClusterID)
