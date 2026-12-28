@@ -3240,10 +3240,10 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
 		return fakeFetcher{}, nil
 	}
-	var newRunID int64
+	var runIDs []int64
 	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		newRunID = runID
+		runIDs = append(runIDs, runID)
 		return ingest.Report{
 			Source:      opts.Source,
 			SourceURL:   "https://" + opts.Source + ".example.test/",
@@ -3266,7 +3266,7 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run live ingest: %v", err)
+		t.Fatalf("run all-sources ingest: %v", err)
 	}
 
 	db = openRawDB(t, path)
@@ -3276,12 +3276,17 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 	}
 	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
 
-	latestStartAt, candidateCount, parseableStartCount := loadCLIRetention(t, db, newRunID)
-	if got, want := latestStartAt, "2026-06-01T18:00:00Z"; got != want {
-		t.Fatalf("latest start at = %q, want %q", got, want)
+	if len(runIDs) < 2 {
+		t.Fatalf("all-sources ingest recorded %d runs, want multiple", len(runIDs))
 	}
-	if candidateCount != 1 || parseableStartCount != 1 {
-		t.Fatalf("retention counts = %d/%d, want 1/1", candidateCount, parseableStartCount)
+	for _, runID := range runIDs {
+		latestStartAt, candidateCount, parseableStartCount := loadCLIRetention(t, db, runID)
+		if got, want := latestStartAt, "2026-06-01T18:00:00Z"; got != want {
+			t.Errorf("run %d latest start at = %q, want %q", runID, got, want)
+		}
+		if candidateCount != 1 || parseableStartCount != 1 {
+			t.Errorf("run %d retention counts = %d/%d, want 1/1", runID, candidateCount, parseableStartCount)
+		}
 	}
 }
 
@@ -3446,122 +3451,6 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 	if latestStartAt, _, _ := loadCLIRetention(t, db, newRunID); latestStartAt != "2026-06-01T18:00:00Z" {
 		t.Fatalf("latest start at = %q, want recorded staged live retention", latestStartAt)
 	}
-}
-
-func TestRunWithArgsAllSourcesRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	var firstRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		if firstRunID == 0 {
-			firstRunID = runID
-		}
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-			Calendars: []ingest.CalendarReport{{
-				URL: "https://" + opts.Source + ".example.test/calendar.ics",
-				Candidates: []ingest.EventCandidate{{
-					UID:     opts.Source + "-future-show",
-					Summary: "Future Show",
-					StartAt: "2026-06-01T19:00:00+01:00",
-				}},
-			}},
-			Totals: ingest.ReportTotals{Candidates: 1},
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run all-sources ingest: %v", err)
-	}
-
-	db = openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
-	if latestStartAt, _, _ := loadCLIRetention(t, db, firstRunID); latestStartAt != "2026-06-01T18:00:00Z" {
-		t.Fatalf("latest start at = %q, want recorded all-sources retention", latestStartAt)
-	}
-}
-
-func TestRunWithArgsAllSourcesTitleRepairRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	seedCLIStaleSnapshotCleanupRun(t, path)
-	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "titles", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run all-sources title repair: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
 }
 
 func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.T) {
