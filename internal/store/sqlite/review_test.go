@@ -764,16 +764,10 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 	sourceID := mustEnsureSourceID(t, st, source, feedURL)
 	dirtySlug := mustLiveEventSlug(t, dirty, "leadmill", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "leadmill", dirty, startAt, "Existing description.")
-	var dirtyID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, dirtySlug).Scan(&dirtyID); err != nil {
-		t.Fatalf("lookup dirty event id: %v", err)
-	}
+	dirtyID := mustEventIDBySlug(t, db, dirtySlug)
 	otherSlug := mustLiveEventSlug(t, "Linked Other Event", "leadmill", "2026-05-10T19:30:00Z")
 	mustInsertRepairLegacyEvent(t, db, sourceID, otherSlug, "leadmill", "Linked Other Event", "2026-05-10T19:30:00Z", "Other description.")
-	var otherID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, otherSlug).Scan(&otherID); err != nil {
-		t.Fatalf("lookup other event id: %v", err)
-	}
+	otherID := mustEventIDBySlug(t, db, otherSlug)
 
 	uidKey, ok := ingest.SourceIdentityKey(uid)
 	if !ok {
@@ -2248,14 +2242,7 @@ func mustLiveEventSlug(t *testing.T, name, venueSlug, startAt string) string {
 func mustInsertRepairLegacyEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt, description string) {
 	t.Helper()
 
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, db, venueSlug)
 	if _, err := db.Exec(`
 		INSERT INTO events (
 			slug,
@@ -2278,14 +2265,7 @@ func mustInsertRepairLegacyEvent(t *testing.T, db *sql.DB, sourceID int64, slug,
 func mustInsertAuthoritativeSourceLink(t *testing.T, db *sql.DB, eventSlug, sourceName, sourceURL, sourceEventKey string) {
 	t.Helper()
 
-	var eventID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM events
-		WHERE slug = ?
-	`, eventSlug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event %q: %v", eventSlug, err)
-	}
+	eventID := mustEventIDBySlug(t, db, eventSlug)
 	if _, err := db.Exec(`
 		INSERT OR IGNORE INTO sources (name, url)
 		VALUES (?, ?)
