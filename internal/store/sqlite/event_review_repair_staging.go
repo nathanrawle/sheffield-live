@@ -39,6 +39,14 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	now := time.Now().UTC()
 	result := seedstore.StageRepairEventReviewClusterResult{}
 
+	stageTerminal := func(terminal seedstore.EventReviewCluster, evidence seedstore.StageEventReviewEvidenceInput) (seedstore.StageEventReviewEvidenceResult, error) {
+		staged, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminal, evidence, now)
+		if err != nil {
+			return staged, err
+		}
+		return staged, linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, staged.ClusterID, now)
+	}
+
 	cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion)
 	if err != nil {
 		return result, err
@@ -64,7 +72,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 				return result, errors.New("event ID must be positive")
 			}
 			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, cluster, legacyInput, now)
+			evidenceResult, err := stageTerminal(cluster, legacyInput)
 			if err != nil {
 				return result, err
 			}
@@ -78,8 +86,10 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 				evidenceIDs = append(evidenceIDs, evidenceResult.EvidenceID)
 			}
 		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, effectiveClusterID, now); err != nil {
-			return result, err
+		if len(normalizedInput.Evidence) == 0 {
+			if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, cluster.ID, now); err != nil {
+				return result, err
+			}
 		}
 		result.ClusterID = effectiveClusterID
 		result.Version = effectiveClusterVersion
@@ -121,7 +131,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminal(terminalEvidenceCluster, legacyInput)
 			if err != nil {
 				return result, err
 			}
@@ -142,9 +152,6 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if allTerminalEvidence {
 		if terminalClusterID == 0 {
 			return result, errors.New("terminal repair evidence did not resolve to a cluster")
-		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, terminalClusterID, now); err != nil {
-			return result, err
 		}
 		result.ClusterID = terminalClusterID
 		result.Version = terminalClusterVersion
@@ -206,7 +213,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminal(terminalEvidenceCluster, legacyInput)
 			if err != nil {
 				return result, err
 			}

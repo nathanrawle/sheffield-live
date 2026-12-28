@@ -975,3 +975,106 @@ func insertEventReviewClusterWithStagingKeyOK(t *testing.T, db *sql.DB, status s
 func strPtr(value string) *string {
 	return &value
 }
+
+func TestStageRepairEventReviewClusterLinksEveryDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		status          seedstore.EventReviewClusterStatus
+		terminalOnly    bool
+		matchStagingKey bool
+	}{
+		{"mixed resolved", seedstore.EventReviewClusterStatusResolved, false, false},
+		{"mixed discarded", seedstore.EventReviewClusterStatusDiscarded, false, false},
+		{"mixed superseded", seedstore.EventReviewClusterStatusSuperseded, false, false},
+		{"terminal by evidence", seedstore.EventReviewClusterStatusResolved, true, false},
+		{"terminal by staging key", seedstore.EventReviewClusterStatusResolved, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st, db := openEventReviewSchemaStore(t)
+			defer db.Close()
+			defer st.Close()
+			sourceID := insertStoreTestSource(t, db)
+			run := seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: 72}
+			insertRepairRunFixture(t, db, run.ID)
+			key := "predecessor"
+			if tc.matchStagingKey {
+				key = "repair"
+			}
+			var target *int64
+			if tc.status == seedstore.EventReviewClusterStatusSuperseded {
+				target = int64Ptr(insertEventReviewClusterWithStagingKeyOK(t, db, "open", strPtr("target"), 1, nil, nil, nil, "seed", "target"))
+			}
+			previous := insertEventReviewClusterWithStagingKeyOK(t, db, string(tc.status), &key, 1, target, nil, nil, "seed", "previous")
+			reason := ""
+			if tc.status == seedstore.EventReviewClusterStatusDiscarded {
+				reason = "discarded"
+			}
+			insertEventReviewResolutionOK(t, db, previous, seedstore.EventReviewResolutionStatus(tc.status), `{"cluster":"terminal"}`, reason)
+			input := seedstore.StageRepairEventReviewClusterInput{
+				RunRef: run, StagingKey: "repair", StagingKeyVersion: 1,
+				ConflictType: "repair", ConflictReason: "mixed evidence",
+			}
+			for _, name := range []string{"first", "second"} {
+				item := seedstore.StageRepairEventReviewEvidenceInput{
+					RunRef: run, SourceID: sourceID, SourceName: "Fixture", SourceURL: "https://example.test/" + name,
+					SourceAuthority: seedstore.SourceAuthoritySupporting, EvidenceFingerprint: name,
+					Payload: `{"payload":"changed"}`, ExactIdentityKeys: []string{name},
+				}
+				input.Evidence = append(input.Evidence, item)
+				if name == "first" || tc.terminalOnly {
+					fp := repairEventReviewEvidenceFingerprint(input.StagingKey, 1, item)
+					id := insertEventReviewEvidenceOK(t, db, sourceID, nil, fp, `{"payload":"seed"}`)
+					if _, err := insertEventReviewClusterEvidence(t, db, previous, id, true, time.Now().UTC(), nil, "seed"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for attempt := 1; attempt <= 2; attempt++ {
+				result, err := st.StageRepairEventReviewCluster(ctx, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.TerminalReused != tc.terminalOnly || result.ClusterID == previous {
+					t.Fatalf("attempt %d: unexpected result %#v", attempt, result)
+				}
+				if got := mustCount(t, db, "repair_run_event_review_evidence"); got != 2 {
+					t.Fatalf("attempt %d: got %d evidence links, want 2", attempt, got)
+				}
+				var destinations, successors int
+				if err := db.QueryRow(`
+					SELECT COUNT(DISTINCT p.cluster_id), COUNT(DISTINCT CASE WHEN c.previous_cluster_id = ? THEN c.id END)
+					FROM repair_run_event_review_evidence p
+					JOIN repair_run_event_review_clusters USING (repair_run_id, cluster_id)
+					JOIN event_review_clusters c ON c.id = p.cluster_id
+					JOIN event_review_cluster_evidence e ON e.cluster_id = p.cluster_id AND e.evidence_id = p.evidence_id
+					WHERE p.repair_run_id = ? AND p.cluster_id != ? AND e.active = 1
+				`, previous, run.ID, previous).Scan(&destinations, &successors); err != nil {
+					t.Fatal(err)
+				}
+				wantSuccessors := 1
+				if tc.terminalOnly {
+					wantSuccessors = 2
+				}
+				if destinations != 2 || successors != wantSuccessors {
+					t.Fatalf("attempt %d: got %d linked destinations (%d successors), want 2 (%d successors)", attempt, destinations, successors, wantSuccessors)
+				}
+				if got := mustCount(t, db, "repair_run_event_review_clusters"); got != 2 {
+					t.Fatalf("attempt %d: got %d cluster links, want 2", attempt, got)
+				}
+				open, err := st.ListOpenEventReviewClusters(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range open {
+					if target != nil && c.ID == *target {
+						continue
+					}
+					if c.LatestRepairRunID == nil || *c.LatestRepairRunID != run.ID {
+						t.Fatalf("cluster %d missing latest repair run %d", c.ID, run.ID)
+					}
+				}
+			}
+		})
+	}
+}
