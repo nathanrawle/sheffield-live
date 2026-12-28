@@ -1104,7 +1104,7 @@ func updateEventAuthoritativelyTx(ctx context.Context, tx interface {
 
 func shouldReplaceDescription(existing, incoming string) bool {
 	incoming = strings.TrimSpace(incoming)
-	if incoming == "" || !descriptionIsClean(incoming) {
+	if incoming == "" || !ingest.DescriptionLooksClean(incoming) {
 		return false
 	}
 	existing = strings.TrimSpace(existing)
@@ -1142,32 +1142,6 @@ func authoritativeDescriptionUsable(value string) bool {
 		return false
 	}
 	return true
-}
-
-func descriptionIsClean(value string) bool {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return false
-	}
-	lower := strings.ToLower(value)
-	switch {
-	case strings.Contains(lower, "#block-"):
-		return false
-	case strings.Contains(lower, "--tweak-"):
-		return false
-	case strings.Contains(lower, "@media screen"):
-		return false
-	case strings.Contains(lower, "<script") || strings.Contains(lower, "<style"):
-		return false
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
-		return false
-	case len([]rune(value)) < 40 && !strings.ContainsAny(value, ".!?"):
-		return false
-	default:
-		return true
-	}
 }
 
 func descriptionIsGeneratedMarkup(value string) bool {
