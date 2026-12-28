@@ -97,24 +97,6 @@ func TestEstimateImageFocusUsesCoarseBlobForEdgeNoisyBackground(t *testing.T) {
 	}
 }
 
-func TestEstimateImageFocusUsesVerticalRectangleWithImageSide(t *testing.T) {
-	var body bytes.Buffer
-	img := image.NewRGBA(image.Rect(0, 0, 180, 120))
-	fillRect(img, img.Bounds(), color.RGBA{R: 54, G: 68, B: 82, A: 255})
-	fillRect(img, image.Rect(0, 0, 80, 120), color.RGBA{R: 238, G: 232, B: 218, A: 255})
-	if err := png.Encode(&body, img); err != nil {
-		t.Fatalf("encode png: %v", err)
-	}
-
-	focus, err := EstimateImageFocus("image/png", body.Bytes())
-	if err != nil {
-		t.Fatalf("estimate image focus: %v", err)
-	}
-	if focus.X < 20 || focus.X > 24 || focus.Y != 50 {
-		t.Fatalf("focus = %d,%d, want center of left-side embedded rectangle", focus.X, focus.Y)
-	}
-}
-
 func TestEstimateImageFocusUsesVerticalRectangleBetweenEdges(t *testing.T) {
 	var body bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 220, 120))
@@ -186,13 +168,9 @@ func TestPigoFacePriorEmbeddedCascadeLoads(t *testing.T) {
 }
 
 func TestEstimateImageFocusSkipsFaceDetectorAfterVerticalRectangle(t *testing.T) {
-	var body bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 180, 120))
 	fillRect(img, img.Bounds(), color.RGBA{R: 54, G: 68, B: 82, A: 255})
 	fillRect(img, image.Rect(0, 0, 80, 120), color.RGBA{R: 238, G: 232, B: 218, A: 255})
-	if err := png.Encode(&body, img); err != nil {
-		t.Fatalf("encode png: %v", err)
-	}
 
 	stub := &stubFacePriorDetector{
 		detections: []pigo.Detection{{Row: 60, Col: 116, Scale: 44, Q: 2.5}},
