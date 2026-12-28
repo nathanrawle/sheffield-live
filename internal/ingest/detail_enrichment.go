@@ -344,7 +344,7 @@ func ParseCafeNo9DetailPage(pageURL string, raw []byte) eventDetailDescription {
 	if len(match) < 2 {
 		return detail
 	}
-	detail.Description = htmlParagraphText(match[1])
+	detail.Description = semanticDescriptionText(string(match[1]))
 	return detail
 }
 
@@ -354,7 +354,7 @@ func ParseHallamshireHotelDetailPage(pageURL string, raw []byte) eventDetailDesc
 	visibleStartAt := hallamshireHotelVisibleDetailStartAt(lines)
 	visibleDescription := ""
 	if match := cafe9EventInfoPattern.FindSubmatch(raw); len(match) >= 2 {
-		visibleDescription = htmlParagraphText(match[1])
+		visibleDescription = semanticDescriptionText(string(match[1]))
 	}
 	if structured := parseHallamshireHotelStructuredDetail(pageURL, raw); detailHasUsefulEnrichment(structured) {
 		structured.URL = firstNonEmpty(structured.URL, detail.URL)
@@ -426,7 +426,7 @@ func parseHallamshireHotelStructuredDetail(pageURL string, raw []byte) eventDeta
 
 func hallamshireHotelStructuredDetailFromNode(pageURL string, node map[string]any) eventDetailDescription {
 	name := yellowArchJSONString(node["name"])
-	description := cleanStructuredDescription(yellowArchJSONString(node["description"]))
+	description := semanticDescriptionText(yellowArchJSONString(node["description"]))
 	if !descriptionLooksClean(description) {
 		description = ""
 	}
@@ -528,7 +528,7 @@ func ParseYellowArchDetailPage(pageURL string, raw []byte) eventDetailDescriptio
 	if len(matches) != 1 || len(matches[0]) < 2 {
 		return detail
 	}
-	detail.Description = htmlParagraphText(matches[0][1])
+	detail.Description = semanticDescriptionText(string(matches[0][1]))
 	return detail
 }
 
@@ -825,7 +825,7 @@ func parseSidneyAndMatildaStructuredDetail(pageURL string, raw []byte) eventDeta
 		}
 		for _, node := range nodes {
 			name := yellowArchJSONString(node["name"])
-			description := cleanStructuredDescription(yellowArchJSONString(node["description"]))
+			description := semanticDescriptionText(yellowArchJSONString(node["description"]))
 			if !descriptionLooksClean(description) {
 				continue
 			}
@@ -850,10 +850,6 @@ func parseSidneyAndMatildaStructuredDetail(pageURL string, raw []byte) eventDeta
 	return eventDetailDescription{}
 }
 
-func cleanStructuredDescription(value string) string {
-	return semanticDescriptionText(value)
-}
-
 func htmlLines(raw []byte) []string {
 	body := raw
 	if match := sidneyDetailTextPattern.FindSubmatch(raw); len(match) >= 2 {
@@ -873,10 +869,6 @@ func htmlLines(raw []byte) []string {
 		lines = append(lines, line)
 	}
 	return lines
-}
-
-func htmlParagraphText(raw []byte) string {
-	return semanticDescriptionText(string(raw))
 }
 
 func htmlParagraphs(raw []byte) []string {

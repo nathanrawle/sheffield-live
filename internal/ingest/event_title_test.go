@@ -2,7 +2,7 @@ package ingest
 
 import "testing"
 
-func TestStripVenueNameFromEventTitle(t *testing.T) {
+func TestCleanEventTitleForVenue(t *testing.T) {
 	tests := []struct {
 		name      string
 		title     string
@@ -175,8 +175,8 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := stripVenueNameFromEventTitle(tc.title, tc.venueSlug); got != tc.want {
-				t.Fatalf("stripVenueNameFromEventTitle(%q, %q) = %q, want %q", tc.title, tc.venueSlug, got, tc.want)
+			if got := CleanEventTitleForVenue(tc.title, tc.venueSlug); got != tc.want {
+				t.Fatalf("CleanEventTitleForVenue(%q, %q) = %q, want %q", tc.title, tc.venueSlug, got, tc.want)
 			}
 		})
 	}
