@@ -1881,25 +1881,7 @@ func TestAcceptEventReviewSupportingSourceAppliesExactIdentityTarget(t *testing.
 		t.Fatalf("mark target provisional: %v", err)
 	}
 	exactKey := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", fixture.start, normalizeExactIdentityCleanTitle(fixture.title))
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("begin exact identity tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(context.Background(), tx, targetID, domain.Event{
-		Slug:             fixture.expectedSlug,
-		Name:             fixture.title,
-		VenueSlug:        "leadmill",
-		Start:            fixture.start,
-		Origin:           domain.OriginLive,
-		LastChecked:      fixture.start.Add(-24 * time.Hour),
-		PublicationState: domain.PublicationStateProvisional,
-	}, 0, fixture.start.Add(-24*time.Hour)); err != nil {
-		_ = tx.Rollback()
-		t.Fatalf("ensure exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit exact identity tx: %v", err)
-	}
+	mustActivateExactIdentity(t, db, targetID, fixture.expectedSlug, fixture.title, "leadmill", fixture.start)
 	exactKeyID := insertEventReviewIdentityKeyOK(t, db, "supporting-exact-target-hash", seedstore.EventReviewIdentityKeyKindExact, exactKey)
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
 		t.Fatalf("insert exact evidence identity: %v", err)
@@ -2348,25 +2330,7 @@ func TestImportReviewReadinessBlocksDisagreeingHardTargets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build exact key: %v", err)
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatalf("begin exact identity tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(context.Background(), tx, exactTargetID, domain.Event{
-		Slug:             "disagreeing-exact-target",
-		Name:             fixture.title,
-		VenueSlug:        "leadmill",
-		Start:            fixture.start,
-		Origin:           domain.OriginLive,
-		LastChecked:      fixture.start.Add(-24 * time.Hour),
-		PublicationState: domain.PublicationStateReviewed,
-	}, 0, fixture.start.Add(-24*time.Hour)); err != nil {
-		_ = tx.Rollback()
-		t.Fatalf("ensure exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit exact identity tx: %v", err)
-	}
+	mustActivateExactIdentity(t, db, exactTargetID, "disagreeing-exact-target", fixture.title, "leadmill", fixture.start)
 	exactKeyID := insertEventReviewIdentityKeyOK(t, db, "disagreeing-exact-key-hash", seedstore.EventReviewIdentityKeyKindExact, exactKey)
 	sourceKeyID := insertEventReviewIdentityKeyOK(t, db, "disagreeing-source-key-hash", seedstore.EventReviewIdentityKeyKindSource, fixture.externalID)
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
@@ -2409,25 +2373,7 @@ func TestAcceptEventReviewSupportingSourceRejectsStagedHardTargetDisagreement(t 
 	if err != nil {
 		t.Fatalf("build exact key: %v", err)
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatalf("begin exact identity tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(context.Background(), tx, exactTargetID, domain.Event{
-		Slug:             "resolver-disagreeing-exact-target",
-		Name:             fixture.title,
-		VenueSlug:        "leadmill",
-		Start:            fixture.start,
-		Origin:           domain.OriginLive,
-		LastChecked:      fixture.start.Add(-24 * time.Hour),
-		PublicationState: domain.PublicationStateReviewed,
-	}, 0, fixture.start.Add(-24*time.Hour)); err != nil {
-		_ = tx.Rollback()
-		t.Fatalf("ensure exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit exact identity tx: %v", err)
-	}
+	mustActivateExactIdentity(t, db, exactTargetID, "resolver-disagreeing-exact-target", fixture.title, "leadmill", fixture.start)
 	exactKeyID := insertEventReviewIdentityKeyOK(t, db, "resolver-disagreeing-exact-key-hash", seedstore.EventReviewIdentityKeyKindExact, exactKey)
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
 		t.Fatalf("insert exact identity key: %v", err)
@@ -3361,25 +3307,7 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 				}
 
 				linkedEventID := mustInsertExactIdentityEvent(t, db, "selected-linked-conflict", fixture.title, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, time.Date(2026, time.May, 15, 9, 25, 0, 0, time.UTC), domain.OriginLive)
-				tx, err := db.BeginTx(context.Background(), nil)
-				if err != nil {
-					t.Fatalf("begin exact identity tx: %v", err)
-				}
-				if err := ensureActiveExactIdentityTx(context.Background(), tx, linkedEventID, domain.Event{
-					Slug:             "selected-linked-conflict",
-					Name:             fixture.title,
-					VenueSlug:        "leadmill",
-					Start:            fixture.start,
-					Origin:           domain.OriginLive,
-					LastChecked:      time.Date(2026, time.May, 15, 9, 25, 0, 0, time.UTC),
-					PublicationState: domain.PublicationStateReviewed,
-				}, 0, time.Date(2026, time.May, 15, 9, 25, 0, 0, time.UTC)); err != nil {
-					_ = tx.Rollback()
-					t.Fatalf("ensure exact identity: %v", err)
-				}
-				if err := tx.Commit(); err != nil {
-					t.Fatalf("commit exact identity tx: %v", err)
-				}
+				mustActivateExactIdentity(t, db, linkedEventID, "selected-linked-conflict", fixture.title, "leadmill", fixture.start)
 				historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, linkedEventID, "selected-linked-source", false)
 
 				if _, err := insertEventReviewSourceIdentityChoice(t, db, fixture.clusterID, fixture.sourceID, "selected-linked-source", true, "selected linked source", time.Date(2026, time.May, 15, 9, 42, 0, 0, time.UTC)); err != nil {
@@ -3601,24 +3529,7 @@ func seedTitleRepairResolutionFixture(t *testing.T, db *sql.DB) titleRepairResol
 	oldTitle := "Legacy Event"
 	eventID := mustInsertExactIdentityEvent(t, db, oldSlug, oldTitle, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("begin exact identity seed tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(context.Background(), tx, eventID, domain.Event{
-		Slug:             oldSlug,
-		Name:             oldTitle,
-		VenueSlug:        "leadmill",
-		Start:            start,
-		Origin:           domain.OriginLive,
-		LastChecked:      lastChecked,
-		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit exact identity seed tx: %v", err)
-	}
+	mustActivateExactIdentity(t, db, eventID, oldSlug, oldTitle, "leadmill", start)
 
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &eventID)
 	if _, err := db.Exec(`
