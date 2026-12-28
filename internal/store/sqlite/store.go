@@ -162,7 +162,11 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 		_ = tx.Rollback()
 	}()
 
-	if err := migrate(ctx, tx); err != nil {
+	previousVersion, err := schemaVersion(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite store %q: read schema version: %w", path, err)
+	}
+	if err := migrate(ctx, tx, previousVersion); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: migrate: %w", path, err)
 	}
 	if err := bootstrapIfEmpty(ctx, tx); err != nil {
@@ -189,8 +193,11 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 	if err := backfillEventGenresTx(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: backfill event genres: %w", path, err)
 	}
-	if err := backfillEventSourceImagesTx(ctx, tx); err != nil {
-		return nil, fmt.Errorf("open sqlite store %q: backfill event source images: %w", path, err)
+	// Resolved review payloads can predate edits and removals made after migration 0029.
+	if previousVersion < schemaVersionV29 {
+		if err := backfillEventSourceImagesTx(ctx, tx); err != nil {
+			return nil, fmt.Errorf("open sqlite store %q: backfill event source images: %w", path, err)
+		}
 	}
 	if err := validate(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: validate store: %w", path, err)
@@ -466,11 +473,7 @@ func (s *Store) Ready(ctx context.Context) error {
 	return nil
 }
 
-func migrate(ctx context.Context, tx *sql.Tx) error {
-	version, err := schemaVersion(ctx, tx)
-	if err != nil {
-		return err
-	}
+func migrate(ctx context.Context, tx *sql.Tx, version int) error {
 	if version > schemaVersionCurrent {
 		return fmt.Errorf("database schema version %d is newer than supported version %d; reset or recreate the local DB", version, schemaVersionCurrent)
 	}
@@ -480,7 +483,7 @@ func migrate(ctx context.Context, tx *sql.Tx) error {
 	if err := reconcileRebasedEventImageMigrations(ctx, tx, version); err != nil {
 		return err
 	}
-	version, err = schemaVersion(ctx, tx)
+	version, err := schemaVersion(ctx, tx)
 	if err != nil {
 		return err
 	}
