@@ -873,7 +873,6 @@ func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T)
 	assertContains(t, historyBody, "event #88")
 	assertContains(t, historyBody, "superseded by cluster #99")
 	assertContains(t, historyBody, "discarded in admin")
-	assertContains(t, historyBody, "discarded")
 	assertNotContains(t, historyBody, "Discard cluster")
 
 	detailBody := renderPath(t, server, "/admin/event-review/41")
@@ -1604,14 +1603,11 @@ func TestAdminEventReviewDetailShowsCandidateIdentityStatuses(t *testing.T) {
 	assertContains(t, body, "Candidate identity status")
 	assertContains(t, body, "Alpha Candidate")
 	assertContains(t, body, "Alpha Linked Event")
-	assertContains(t, body, "event #501")
 	assertContains(t, body, `href="/admin/events/alpha-linked-event"`)
 	assertNotContains(t, body, `href="/events/alpha-linked-event"`)
 	assertContains(t, body, "Source Linked Event")
-	assertContains(t, body, "event #601")
 	assertContains(t, body, `href="/admin/events/source-linked-event"`)
 	assertContains(t, body, "Source Supporting Event")
-	assertContains(t, body, "event #602")
 	assertContains(t, body, `href="/admin/events/source-supporting-event"`)
 	assertContains(t, body, "Linked to event #501")
 	assertContains(t, body, "Linked to event #601")
@@ -1956,7 +1952,6 @@ func TestAdminEventReviewDetailShowsSourceIdentityChoiceSaveForm(t *testing.T) {
 	assertContains(t, body, `name="action" value="save_source_identity_choices"`)
 	assertContains(t, body, `name="source_identity_choice" value="11|source-alpha" checked`)
 	assertContains(t, body, `name="source_identity_choice" value="12|source-bravo"`)
-	assertContains(t, body, "admin source identity choice")
 	assertContains(t, body, "admin source identity choice cleared")
 	assertContains(t, body, "15 May 2026 10:55")
 	assertContains(t, body, "Alpha Source Event")
@@ -2761,7 +2756,6 @@ func TestAdminEventReviewDetailShowsMalformedResolutionSnapshotWarning(t *testin
 	assertContains(t, body, "Resolution snapshot warning")
 	assertContains(t, body, "Raw snapshot")
 	assertContains(t, body, "{bad snapshot")
-	assertContains(t, body, "Resolution")
 }
 
 func TestAdminEventReviewDetailShowsSupersededByClusterLink(t *testing.T) {
