@@ -357,20 +357,20 @@ func validateSourceFamilies(cfg sourceConfig) error {
 		if cfg.ICSParserFamily == "" {
 			return errors.New("ics parser family is required")
 		}
-		if !hasICSLinkExtractorFamily(cfg.ICSLinkExtractorFamily) {
+		if !hasFamily(icsLinkExtractorFamilies, cfg.ICSLinkExtractorFamily) {
 			return fmt.Errorf("unknown ics link extractor family %q", cfg.ICSLinkExtractorFamily)
 		}
-		if !hasICSParserFamily(cfg.ICSParserFamily) {
+		if !hasFamily(icsParserFamilies, cfg.ICSParserFamily) {
 			return fmt.Errorf("unknown ics parser family %q", cfg.ICSParserFamily)
 		}
 	case pageProcessSourcePage:
 		if cfg.SourcePageParserFamily == "" {
 			return errors.New("source page parser family is required")
 		}
-		if !hasSourcePageParserFamily(cfg.SourcePageParserFamily) {
+		if !hasFamily(sourcePageParserFamilies, cfg.SourcePageParserFamily) {
 			return fmt.Errorf("unknown source page parser family %q", cfg.SourcePageParserFamily)
 		}
-		if cfg.SourcePageLinkExtractorFamily != "" && !hasSourcePageLinkExtractorFamily(cfg.SourcePageLinkExtractorFamily) {
+		if cfg.SourcePageLinkExtractorFamily != "" && !hasFamily(sourcePageLinkExtractorFamilies, cfg.SourcePageLinkExtractorFamily) {
 			return fmt.Errorf("unknown source page link extractor family %q", cfg.SourcePageLinkExtractorFamily)
 		}
 	case pageProcessLinkedDetailPages:
@@ -380,17 +380,17 @@ func validateSourceFamilies(cfg sourceConfig) error {
 		if cfg.LinkedPageParserFamily == "" {
 			return errors.New("linked page parser family is required")
 		}
-		if !hasLinkedPageLinkExtractorFamily(cfg.LinkedPageLinkExtractorFamily) {
+		if !hasFamily(linkedPageLinkExtractorFamilies, cfg.LinkedPageLinkExtractorFamily) {
 			return fmt.Errorf("unknown linked page link extractor family %q", cfg.LinkedPageLinkExtractorFamily)
 		}
-		if !hasLinkedPageParserFamily(cfg.LinkedPageParserFamily) {
+		if !hasFamily(linkedPageParserFamilies, cfg.LinkedPageParserFamily) {
 			return fmt.Errorf("unknown linked page parser family %q", cfg.LinkedPageParserFamily)
 		}
 	default:
 		return fmt.Errorf("unsupported page mode %q", cfg.PageMode)
 	}
 
-	if cfg.VenueNormalizerFamily != "" && !hasVenueNormalizerFamily(cfg.VenueNormalizerFamily) {
+	if cfg.VenueNormalizerFamily != "" && !hasFamily(venueNormalizerFamilies, cfg.VenueNormalizerFamily) {
 		return fmt.Errorf("unknown venue normalizer family %q", cfg.VenueNormalizerFamily)
 	}
 	return nil
