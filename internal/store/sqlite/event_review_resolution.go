@@ -894,30 +894,30 @@ const (
 func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
-	return buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, mode, now, requireExistingVenue)
+}, s *Store, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
+	return buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, clusterID, evidence, selectedSourceKeys, entrypoint, mode, now, requireExistingVenue)
 }
 
 func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time, policy importReviewVenuePolicy) (importReviewCandidateMaterial, error) {
+}, s *Store, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time, policy importReviewVenuePolicy) (importReviewCandidateMaterial, error) {
 	parsed, err := parseImportReviewCandidatePayload(evidence.Payload)
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", clusterID, err))
 	}
 	if strings.TrimSpace(parsed.Title) == "" {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a candidate title", cluster.ID))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a candidate title", clusterID))
 	}
 	start, err := parseRFC3339UTC(strings.TrimSpace(parsed.StartAt))
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a valid start time: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a valid start time: %w", clusterID, err))
 	}
 	var end time.Time
 	if endText := strings.TrimSpace(parsed.EndAt); endText != "" {
 		end, err = parseRFC3339UTC(endText)
 		if err != nil {
-			return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d has invalid end time: %w", cluster.ID, err))
+			return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d has invalid end time: %w", clusterID, err))
 		}
 	}
 
@@ -952,7 +952,7 @@ func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx
 		Provenance:                        strings.TrimSpace(parsed.Provenance),
 	}
 	if candidateInput.VenueSlug == "" && candidateInput.VenueText == "" {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", cluster.ID))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", clusterID))
 	}
 
 	venue, err := resolveImportReviewVenueTx(ctx, tx, candidateInput, policy)
@@ -965,7 +965,7 @@ func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx
 		return importReviewCandidateMaterial{}, err
 	}
 	if !ok {
-		return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d venue %q could not be loaded", cluster.ID, candidateInput.VenueSlug)
+		return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d venue %q could not be loaded", clusterID, candidateInput.VenueSlug)
 	}
 
 	event := domain.Event{
@@ -996,18 +996,18 @@ func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx
 	}
 	event.Slug, err = buildLiveEventSlug(event.Name, event.VenueSlug, event.Start)
 	if err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d cannot build event slug: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d cannot build event slug: %w", clusterID, err))
 	}
 	event = s.decorateEventForPublish(event)
 	if err := event.ValidateCanonical(); err != nil {
-		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d is not a valid event: %w", cluster.ID, err))
+		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d is not a valid event: %w", clusterID, err))
 	}
 
 	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, candidateInput.SourceName, candidateInput.SourceURL, "", "", "", candidateInput, entrypoint)
 	if selectedSourceKeys != nil {
 		selectedIdentities := ingest.SourceIdentitiesFromKeys(selectedSourceKeys)
 		if len(selectedIdentities.Keys()) == 0 {
-			return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d selected candidate has no selected source identity keys", cluster.ID)
+			return importReviewCandidateMaterial{}, fmt.Errorf("import review event review cluster %d selected candidate has no selected source identity keys", clusterID)
 		}
 		sourceCtx = reviewSourceIdentityContext{
 			SourceName:            candidateInput.SourceName,
@@ -1041,7 +1041,7 @@ func buildImportReviewSecondaryCandidatesTx(ctx context.Context, tx interface {
 		if row.EvidenceID == excludeEvidenceID {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_secondary_source_matching", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, row, nil, "import_review_secondary_source_matching", reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -1083,7 +1083,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if selectedSourceKeys != nil {
 		entrypoint = "import_review_accept_selected_candidate"
 	}
-	material, err := buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now, createMissingVenue)
+	material, err := buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster.ID, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now, createMissingVenue)
 	if err != nil {
 		return err
 	}
@@ -1118,7 +1118,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	} else if ok {
 		return fmt.Errorf("import review event review cluster %d source identities already belong to live event %d", cluster.ID, record.ID)
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
 		return err
 	} else if len(near) > 0 {
 		return fmt.Errorf("import review event review cluster %d matches an existing live event too closely", cluster.ID)
@@ -1237,7 +1237,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err != nil {
 		return err
 	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, selectedSourceKeys, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1639,14 +1639,14 @@ func validateImportReviewSupportingTargetTx(ctx context.Context, tx interface {
 	if err != nil {
 		return nil, err
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
 		return nil, err
 	} else if len(near) > 0 {
 		if len(near) > 1 {
 			return nil, fmt.Errorf("import review event review cluster %d near-title target is ambiguous", cluster.ID)
 		}
-		if near[0].record.ID != targetEventID {
-			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].record.ID, targetEventID)
+		if near[0].ID != targetEventID {
+			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].ID, targetEventID)
 		}
 		bases[seedstore.EventReviewImportTargetBasisNearTitle] = true
 	}
@@ -1738,7 +1738,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	}
 
 	now := time.Now().UTC()
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, stagedSourceKeys, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, stagedSourceKeys, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1756,11 +1756,11 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if len(hardBases) > 0 {
 		return fmt.Errorf("import review event review cluster %d has hard target signals; use supporting-source attachment instead", cluster.ID)
 	}
-	nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
+	nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
 	if err != nil {
 		return err
 	}
-	if len(nearMatches) != 1 || nearMatches[0].record.ID != input.NearTitleEventID {
+	if len(nearMatches) != 1 || nearMatches[0].ID != input.NearTitleEventID {
 		return fmt.Errorf("import review event review cluster %d near-title target does not match event %d", cluster.ID, input.NearTitleEventID)
 	}
 
@@ -1977,7 +1977,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	}
 
 	now := time.Now().UTC()
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, nil, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, nil, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
 	if err != nil {
 		return err
 	}
@@ -1993,7 +1993,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		return err
 	}
 	if len(selectedSourceKeys) > 0 {
-		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
+		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster.ID, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
 			return err
 		}

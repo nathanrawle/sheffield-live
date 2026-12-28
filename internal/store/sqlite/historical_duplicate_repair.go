@@ -489,7 +489,7 @@ func writeHistoricalDuplicateWithheldStateTx(ctx context.Context, tx interface {
 	if rowsAffected != 1 {
 		return fmt.Errorf("event %d not found", eventID)
 	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, eventID, repairRunID, now); err != nil {
+	if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, eventID, "historical duplicate listing", repairRunID, now); err != nil {
 		return err
 	}
 	return historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now)
@@ -888,13 +888,7 @@ func historicalDuplicateRepairCandidates(cluster historicalDuplicateCluster, tar
 			Title:           event.record.Event.Name,
 			VenueSlug:       event.record.Event.VenueSlug,
 			StartAt:         formatRFC3339UTC(event.record.Event.Start),
-		}
-		if i == targetIndex {
-			candidate.EvidenceTier = "canonical"
-		} else if targetIndex >= 0 && targetIndex < len(cluster.events) {
-			candidate.EvidenceTier, _ = historicalDuplicateEvidenceTier(cluster.events[targetIndex], event, window)
-		} else {
-			candidate.EvidenceTier = historicalDuplicateRepairBestClusterEvidenceTier(event, cluster.events, window)
+			EvidenceTier:    historicalDuplicateRepairEvidenceTierForEvent(cluster, i, targetIndex, window),
 		}
 		candidates = append(candidates, candidate)
 	}
@@ -1295,20 +1289,6 @@ func historicalDuplicateRepairCanonicalEventIDFromDB(ctx context.Context, q quer
 	return 0
 }
 
-func historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx context.Context, tx interface {
-	execer
-	queryer
-}, loserID int64, repairRunID int64, now time.Time) error {
-	rows, err := loadActiveExactIdentityRowsByEventTx(ctx, tx, loserID)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now)
-}
-
 func historicalDuplicateRepairEnsureSlugAliasTx(ctx context.Context, tx interface {
 	execer
 	queryer
@@ -1604,17 +1584,14 @@ func historicalDuplicateRepairEvidenceSnapshotFromEvent(eventID int64, event dom
 }
 
 func historicalDuplicateRepairEvidenceTierForEvent(cluster historicalDuplicateCluster, index, canonicalIndex int, window time.Duration) string {
-	if canonicalIndex >= 0 && index == canonicalIndex {
+	if index == canonicalIndex {
 		return "canonical"
 	}
-	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) && index >= 0 && index < len(cluster.events) {
+	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) {
 		tier, _ := historicalDuplicateEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
 		return tier
 	}
-	if index >= 0 && index < len(cluster.events) {
-		return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
-	}
-	return ""
+	return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
 }
 
 func historicalDuplicateRepairCleanTitle(value string) string {

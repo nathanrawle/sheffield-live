@@ -2027,14 +2027,6 @@ func applyEventReviewImportExistingTargetBlockersTx(ctx context.Context, tx inte
 	if len(targets) == 0 {
 		return targets, nil
 	}
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	evidenceByID := make(map[int64]seedstore.EventReviewClusterEvidenceSummary, len(evidence))
 	for _, row := range evidence {
 		evidenceByID[row.EvidenceID] = row
@@ -2082,7 +2074,7 @@ func applyEventReviewImportExistingTargetBlockersTx(ctx context.Context, tx inte
 		result := materialByEvidenceID[target.EvidenceID]
 		if !result.loaded {
 			result.loaded = true
-			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_existing_target_readiness", reviewSourceIdentitySupporting, now)
+			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_existing_target_readiness", reviewSourceIdentitySupporting, now)
 			materialByEvidenceID[target.EvidenceID] = result
 		}
 		if result.err != nil {
@@ -2116,15 +2108,15 @@ func normalizeEventReviewImportExistingEventTargets(targets []seedstore.EventRev
 		key := targetKey{evidenceID: target.EvidenceID, eventID: target.EventID, basis: target.TargetBasis}
 		existing := merged[key]
 		if existing == nil {
-			target.SourceIdentityKeys = normalizedImportReadinessStrings(target.SourceIdentityKeys)
-			target.ExactIdentityKeys = normalizedImportReadinessStrings(target.ExactIdentityKeys)
-			target.BlockingReasons = normalizedImportReadinessStrings(target.BlockingReasons)
+			target.SourceIdentityKeys = uniqueNonEmptyStrings(target.SourceIdentityKeys)
+			target.ExactIdentityKeys = uniqueNonEmptyStrings(target.ExactIdentityKeys)
+			target.BlockingReasons = uniqueNonEmptyStrings(target.BlockingReasons)
 			merged[key] = &target
 			continue
 		}
-		existing.SourceIdentityKeys = normalizedImportReadinessStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
-		existing.ExactIdentityKeys = normalizedImportReadinessStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
-		existing.BlockingReasons = normalizedImportReadinessStrings(append(existing.BlockingReasons, target.BlockingReasons...))
+		existing.SourceIdentityKeys = uniqueNonEmptyStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
+		existing.ExactIdentityKeys = uniqueNonEmptyStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
+		existing.BlockingReasons = uniqueNonEmptyStrings(append(existing.BlockingReasons, target.BlockingReasons...))
 		if existing.EventSlug == "" {
 			existing.EventSlug = target.EventSlug
 		}
@@ -2290,14 +2282,6 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 	for _, row := range evidence {
 		evidenceByID[row.EvidenceID] = row
 	}
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	out := make([]seedstore.EventReviewImportExistingEventTarget, len(targets))
 	copy(out, targets)
 	now := time.Now().UTC()
@@ -2306,14 +2290,14 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		if !ok {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
 			}
 			return nil, err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
@@ -2324,7 +2308,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		var nearTargetID int64
 		if len(nearMatches) == 1 {
 			reason = "near-title target disagrees with hard target"
-			nearTargetID = nearMatches[0].record.ID
+			nearTargetID = nearMatches[0].ID
 		}
 		for i := range out {
 			if out[i].EvidenceID != evidenceID || out[i].TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle {
@@ -2371,19 +2355,14 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 		return nil, nil
 	}
 	now := time.Now().UTC()
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	targets := make([]seedstore.EventReviewImportExistingEventTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if record, ok, err := loadLiveEventRecordBySlugTx(ctx, tx, material.Event.Slug); err != nil {
 			return nil, err
@@ -2424,23 +2403,18 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 		return nil, nil
 	}
 	now := time.Now().UTC()
-	cluster := seedstore.EventReviewCluster{
-		ID:               summary.ID,
-		Status:           summary.Status,
-		Version:          summary.Version,
-		CanonicalEventID: summary.CanonicalEventID,
-		ConflictType:     summary.ConflictType,
-		ConflictReason:   summary.ConflictReason,
-	}
 	statusByEvidenceID := make(map[int64]seedstore.EventReviewImportCandidateIdentityStatus, len(statuses))
 	for _, status := range statuses {
 		statusByEvidenceID[status.EvidenceID] = status
 	}
 	targets := make([]seedstore.EventReviewImportAuthoritativeTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
 		if material.SourceAuthority != seedstore.SourceAuthorityAuthoritative {
 			continue
@@ -2458,7 +2432,7 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 			continue
 		}
 		if len(effectiveSourceKeys) > 0 {
-			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, row, effectiveSourceKeys, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, effectiveSourceKeys, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
 			if err != nil {
 				appendUniqueImportReadinessReason(&target.BlockingReasons, "authoritative source identity keys could not be materialized")
 				targets = append(targets, target)
@@ -2561,25 +2535,21 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 		if row.EventID != nil {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, seedstore.EventReviewCluster{
-			ID:               summary.ID,
-			Status:           summary.Status,
-			Version:          summary.Version,
-			CanonicalEventID: summary.CanonicalEventID,
-			ConflictType:     summary.ConflictType,
-			ConflictReason:   summary.ConflictReason,
-		}, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
 		if err != nil {
-			continue
+			if isImportReviewCandidateMaterializationError(err) {
+				continue
+			}
+			return nil, err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
 		if len(nearMatches) != 1 {
 			continue
 		}
-		target := nearMatches[0].record
+		target := nearMatches[0]
 		targets = append(targets, seedstore.EventReviewImportExistingEventTarget{
 			EvidenceID:          row.EvidenceID,
 			EvidenceFingerprint: row.EvidenceFingerprint,
@@ -2603,24 +2573,6 @@ func eventReviewImportTargetSuppressesNearTitle(target seedstore.EventReviewImpo
 		return false
 	}
 	return true
-}
-
-func normalizedImportReadinessStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func buildEventReviewCandidateIdentityStatuses(
