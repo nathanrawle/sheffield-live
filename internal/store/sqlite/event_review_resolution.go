@@ -1060,6 +1060,27 @@ func buildImportReviewSecondaryCandidatesTx(ctx context.Context, tx interface {
 	return candidates, nil
 }
 
+func linkEventReviewEvidenceTx(ctx context.Context, tx execer, clusterID, evidenceID, eventID int64, now time.Time) error {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE event_review_evidence
+		SET event_id = ?,
+			updated_at = ?
+		WHERE id = ?
+			AND event_id IS NULL
+	`, eventID, formatRFC3339UTC(now), evidenceID)
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected != 1 {
+		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", clusterID)
+	}
+	return nil
+}
+
 func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	execer
 	queryer
@@ -1119,22 +1140,8 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, eventID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, eventID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 	activeEvidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
 	if err != nil {
@@ -1307,22 +1314,8 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	}
 
 	if evidence.EventID == nil {
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_evidence
-			SET event_id = ?,
-				updated_at = ?
-			WHERE id = ?
-				AND event_id IS NULL
-		`, targetRecord.ID, formatRFC3339UTC(now), evidence.EvidenceID)
-		if err != nil {
+		if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, targetRecord.ID, now); err != nil {
 			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 		}
 	}
 
@@ -1802,22 +1795,8 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
 	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, eventID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, eventID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 
 	eventEventSeparation, err := insertEventReviewSeparationTx(ctx, tx,
@@ -2079,22 +2058,8 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		result = "inserted"
 	}
 
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_evidence
-		SET event_id = ?,
-			updated_at = ?
-		WHERE id = ?
-			AND event_id IS NULL
-	`, record.ID, formatRFC3339UTC(now), evidence.EvidenceID)
-	if err != nil {
+	if err := linkEventReviewEvidenceTx(ctx, tx, cluster.ID, evidence.EvidenceID, record.ID, now); err != nil {
 		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("import review event review cluster %d selected evidence update was rejected", cluster.ID)
 	}
 
 	primary := reviewGroupAuthoritativeLink{
