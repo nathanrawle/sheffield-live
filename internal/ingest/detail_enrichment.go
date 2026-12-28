@@ -229,10 +229,6 @@ func detailHasUsefulEnrichment(detail eventDetailDescription) bool {
 }
 
 func mergeDetailDescriptions(candidates []EventCandidate, details []eventDetailDescription) []EventCandidate {
-	return mergeDetailDescriptionsWithPreference(candidates, details, true)
-}
-
-func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details []eventDetailDescription, preferDetails bool) []EventCandidate {
 	if len(candidates) == 0 || len(details) == 0 {
 		return candidates
 	}
@@ -240,17 +236,10 @@ func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details 
 	byURL := make(map[string]eventDetailDescription, len(details))
 	bySummaryStart := make(map[string]eventDetailDescription, len(details))
 	for _, detail := range details {
-		description := strings.TrimSpace(detail.Description)
-		imageURL := strings.TrimSpace(detail.ImageSourceURL)
-		startAt := strings.TrimSpace(detail.StartAt)
-		endAt := strings.TrimSpace(detail.EndAt)
-		if description == "" && imageURL == "" && startAt == "" && endAt == "" && !detail.DisableSourceURLIdentity {
-			continue
-		}
-		detail.Description = description
-		detail.ImageSourceURL = imageURL
-		detail.StartAt = startAt
-		detail.EndAt = endAt
+		detail.Description = strings.TrimSpace(detail.Description)
+		detail.ImageSourceURL = strings.TrimSpace(detail.ImageSourceURL)
+		detail.StartAt = strings.TrimSpace(detail.StartAt)
+		detail.EndAt = strings.TrimSpace(detail.EndAt)
 		for _, alias := range appendDetailURLAliases(detail.URLAliases, detail.URL) {
 			key := detailURLKey(alias)
 			if key == "" {
@@ -268,28 +257,22 @@ func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details 
 
 	merged := append([]EventCandidate(nil), candidates...)
 	for i := range merged {
-		if !preferDetails && strings.TrimSpace(merged[i].Description) != "" {
-			continue
-		}
 		if detail, ok := byURL[detailURLKey(firstNonEmpty(merged[i].URL, merged[i].UID))]; ok {
-			mergeDetailIntoCandidate(&merged[i], detail, preferDetails)
+			mergeDetailIntoCandidate(&merged[i], detail)
 			continue
 		}
 		if detail, ok := bySummaryStart[detailSummaryStartKey(merged[i].Summary, merged[i].StartAt)]; ok {
-			mergeDetailIntoCandidate(&merged[i], detail, preferDetails)
+			mergeDetailIntoCandidate(&merged[i], detail)
 		}
 	}
 	return merged
 }
 
-func mergeDetailIntoCandidate(candidate *EventCandidate, detail eventDetailDescription, preferDetails bool) {
-	if candidate == nil {
-		return
-	}
-	if strings.TrimSpace(detail.Description) != "" && (preferDetails || strings.TrimSpace(candidate.Description) == "") {
+func mergeDetailIntoCandidate(candidate *EventCandidate, detail eventDetailDescription) {
+	if strings.TrimSpace(detail.Description) != "" {
 		candidate.Description = detail.Description
 	}
-	if strings.TrimSpace(detail.ImageSourceURL) != "" && (preferDetails || strings.TrimSpace(candidate.ImageSourceURL) == "") {
+	if strings.TrimSpace(detail.ImageSourceURL) != "" {
 		candidate.ImageSourceURL = detail.ImageSourceURL
 		candidate.ImageAlt = detail.ImageAlt
 		candidate.ImageWidth = detail.ImageWidth
