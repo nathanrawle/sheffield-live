@@ -190,7 +190,7 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 	if err := syncGenreDefaultsTx(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: sync genre defaults: %w", path, err)
 	}
-	if err := backfillEventGenresTx(ctx, tx); err != nil {
+	if err := recomputeAllEventGenresTx(ctx, tx, time.Now().UTC()); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: backfill event genres: %w", path, err)
 	}
 	// Resolved review payloads can predate edits and removals made after migration 0029.

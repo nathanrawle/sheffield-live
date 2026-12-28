@@ -194,7 +194,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 			if decision.mode == "auto" {
 				decision.change.Result = "would_withhold"
 			} else {
-				existing, ok, loadErr := loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx, s.db, decision.change.StagingKey)
+				existing, ok, loadErr := loadEventReviewClusterByStagingKeyVersionTx(ctx, s.db, decision.change.StagingKey, historicalDuplicateRepairStagingKeyVersion)
 				if loadErr != nil {
 					report.addHistoricalDuplicateRepairChange(HistoricalDuplicateRepairChange{
 						Result:  "failed",
@@ -706,7 +706,7 @@ func loadHistoricalDuplicateRepairEventsTx(ctx context.Context, q queryer) ([]hi
 		if ok {
 			event.exactKey = buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 		}
-		event.cleanTitle = normalizeHistoricalDuplicateCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, record.Event.VenueSlug))
+		event.cleanTitle = historicalDuplicateRepairCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, record.Event.VenueSlug))
 		event.titleVariantKey = historicalDuplicateRepairTitleVariantKey(event.cleanTitle)
 		event.headlinerKey = historicalDuplicateRepairHeadlinerKey(event.cleanTitle)
 		switch normalizedPublicationState(record.Event.PublicationState) {
@@ -918,20 +918,13 @@ func historicalDuplicateRepairCandidates(cluster historicalDuplicateCluster, tar
 		if i == targetIndex {
 			candidate.EvidenceTier = "canonical"
 		} else if targetIndex >= 0 && targetIndex < len(cluster.events) {
-			candidate.EvidenceTier = historicalDuplicateRepairPairEvidenceTier(cluster.events[targetIndex], event, window)
+			candidate.EvidenceTier, _ = historicalDuplicateEvidenceTier(cluster.events[targetIndex], event, window)
 		} else {
 			candidate.EvidenceTier = historicalDuplicateRepairBestClusterEvidenceTier(event, cluster.events, window)
 		}
 		candidates = append(candidates, candidate)
 	}
 	return candidates
-}
-
-func historicalDuplicateRepairPairEvidenceTier(left, right historicalDuplicateRepairEvent, window time.Duration) string {
-	if tier, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
-		return tier
-	}
-	return ""
 }
 
 func historicalDuplicateRepairBestClusterEvidenceTier(event historicalDuplicateRepairEvent, cluster []historicalDuplicateRepairEvent, window time.Duration) string {
@@ -1100,7 +1093,7 @@ func historicalDuplicateRepairAutoEligibleCluster(ctx context.Context, q queryer
 		default:
 			return false, "historical duplicate cluster has no canonical target", nil
 		}
-		tier := historicalDuplicateRepairPairEvidenceTier(canonical, loser, window)
+		tier, _ := historicalDuplicateEvidenceTier(canonical, loser, window)
 		if tier != "exact_identity" && tier != "clean_title_near" && tier != "title_variant_near" {
 			return false, "loser has review-only evidence", nil
 		}
@@ -1456,10 +1449,6 @@ func historicalDuplicateRepairStagingKey(cluster historicalDuplicateCluster) str
 	return historicalDuplicateRepairKeyPrefix + hex.EncodeToString(sum[:])
 }
 
-func loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx context.Context, q queryer, stagingKey string) (seedstore.EventReviewCluster, bool, error) {
-	return loadEventReviewClusterByStagingKeyVersionTx(ctx, q, stagingKey, historicalDuplicateRepairStagingKeyVersion)
-}
-
 func (s *Store) stageHistoricalDuplicateEventReviewCluster(ctx context.Context, cluster historicalDuplicateCluster, decision historicalDuplicateClusterDecision, window time.Duration, repairRunID int64) (seedstore.StageRepairEventReviewClusterResult, error) {
 	if repairRunID <= 0 {
 		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
@@ -1645,7 +1634,8 @@ func historicalDuplicateRepairEvidenceTierForEvent(cluster historicalDuplicateCl
 		return "canonical"
 	}
 	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) && index >= 0 && index < len(cluster.events) {
-		return historicalDuplicateRepairPairEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
+		tier, _ := historicalDuplicateEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
+		return tier
 	}
 	if index >= 0 && index < len(cluster.events) {
 		return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
@@ -1657,12 +1647,7 @@ func historicalDuplicateRepairCleanTitle(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(historicalDuplicateRepairNormalizeTitleForMatching(value))), " "))
 }
 
-func normalizeHistoricalDuplicateCleanTitle(title string) string {
-	return historicalDuplicateRepairCleanTitle(title)
-}
-
 func historicalDuplicateRepairTitleVariantKey(title string) string {
-	title = normalizeHistoricalDuplicateCleanTitle(title)
 	if title == "" {
 		return ""
 	}
@@ -1676,7 +1661,6 @@ func historicalDuplicateRepairTitleVariantKey(title string) string {
 }
 
 func historicalDuplicateRepairHeadlinerKey(title string) string {
-	title = normalizeHistoricalDuplicateCleanTitle(title)
 	if title == "" {
 		return ""
 	}
