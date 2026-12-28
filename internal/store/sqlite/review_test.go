@@ -1985,6 +1985,66 @@ func TestPromoteSingletonReviewClusterIfMissingSkipsInferredAuthoritativeStart(t
 	}
 }
 
+func TestSupportingSingletonRefreshesMatchedEventGenre(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := Open(path, testSupportingSourceMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const name = "Fixture Quartet"
+	const start = "2026-06-06T18:30:00Z"
+	slug := mustLiveEventSlug(t, name, "leadmill", start)
+	sourceID := insertStoreTestSource(t, st.db)
+	mustInsertRepairLegacyEvent(t, st.db, sourceID, slug, "leadmill", name, start, "")
+
+	got, promoted, err := st.PromoteSingletonReviewClusterIfMissing(ctx, ingest.ReviewStageClusterInput{
+		Title:      name,
+		SourceName: testSupportingSourceName,
+		SourceURL:  testSupportingSourceURL,
+		Candidates: []review.CandidateInput{{
+			ExternalID:  "fixture-quartet",
+			Name:        name,
+			VenueSlug:   "leadmill",
+			StartAt:     start,
+			Status:      "Listed",
+			Description: "An evening of jazz.",
+			SourceName:  testSupportingSourceName,
+			SourceURL:   testSupportingSourceURL,
+		}},
+	})
+	if err != nil || !promoted || got != slug {
+		t.Fatalf("supporting promotion = (%q, %v, %v), want existing event %q", got, promoted, err, slug)
+	}
+
+	checkGenre := func(store *Store) {
+		t.Helper()
+		matches, err := store.EventGenresByEventSlug(ctx, slug)
+		if err != nil || len(matches) != 1 || matches[0].Name != "Jazz" {
+			t.Fatalf("derived genres = %v, %v, want Jazz", matches, err)
+		}
+		var cached string
+		if err := store.db.QueryRow("SELECT genre FROM events WHERE slug = ?", slug).Scan(&cached); err != nil {
+			t.Fatal(err)
+		}
+		if cached != matches[0].Name {
+			t.Errorf("cached genre = %q, want %q", cached, matches[0].Name)
+		}
+	}
+	checkGenre(st)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, testSupportingSourceMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	checkGenre(reopened)
+}
+
 func TestPromoteSingletonReviewClusterIfMissingSkipsInferredSupportingStart(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
