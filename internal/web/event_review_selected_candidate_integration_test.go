@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -263,6 +264,77 @@ func TestAdminEventReviewSelectedCandidateFlowPersistsOnlySelectedSourceLinks(t 
 		assertEventSourceLinkCount(t, db, canonicalEventID.Int64, fixture.sourceID, payloadKey, 0)
 	}
 	assertEventSourceLinkCountForEventSource(t, db, canonicalEventID.Int64, fixture.sourceID, 1)
+}
+
+func TestAdminEventReviewAcceptsSelectedKeysForSharedSourceTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := sqlitestore.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	f := mustSeedSelectedCandidateEventReviewFixture(t, path)
+	db := mustRawDB(t, path)
+	defer db.Close()
+	const skipped = "another-source-key"
+	mustInsertEvidenceSourceIdentityKey(t, db, f.selectedEvidenceID, f.sourceID, skipped)
+	start := time.Date(2026, time.May, 15, 19, 0, 0, 0, time.UTC)
+	mustInsertAdminEvent(t, db, f.sourceID, "shared-target", "selected-candidate-hall", "Shared target", start, start.Add(2*time.Hour), "")
+	for _, key := range []string{skipped, f.selectedSourceKey, f.unselectedSourceKey} {
+		if _, err := db.Exec(`
+			INSERT INTO event_source_links (event_id, source_id, source_event_key, is_authoritative, created_at, updated_at)
+			SELECT id, source_id, ?, 0, last_checked_at, last_checked_at FROM events WHERE slug = 'shared-target'
+		`, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetEventReviewSourceIdentityChoices(t.Context(), seedstore.SetEventReviewSourceIdentityChoicesInput{
+		ClusterID:       f.clusterID,
+		ExpectedVersion: 1,
+		Choices: []seedstore.EventReviewSourceIdentityChoiceInput{
+			{SourceID: f.sourceID, SourceIdentityKey: f.selectedSourceKey, Selected: true, SelectionReason: "selected"},
+			{SourceID: f.sourceID, SourceIdentityKey: skipped, Selected: false, SelectionReason: "skipped"},
+			{SourceID: f.sourceID, SourceIdentityKey: f.unselectedSourceKey, Selected: false, SelectionReason: "skipped"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	server, err := NewServer(testAdminAuthDeps(st))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, _ := loginAdmin(t, server, "/admin/review")
+	detailPath := "/admin/event-review/" + strconvFormatInt(f.clusterID)
+	rr := requestPath(t, server, http.MethodGet, detailPath, nil, cookie)
+	body := rr.Body.String()
+	assertContains(t, body, "source identity is not selected")
+	assertContains(t, body, skipped)
+	form := url.Values{}
+	for _, part := range strings.Split(body, "</form>") {
+		if !strings.Contains(part, `name="action" value="resolve_import_supporting_source"`) {
+			continue
+		}
+		if len(form) > 0 {
+			t.Fatal("unexpected additional supporting source form")
+		}
+		fields := regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)"`)
+		for _, field := range fields.FindAllStringSubmatch(part, -1) {
+			form.Add(field[1], field[2])
+		}
+	}
+	if form.Get("target_basis") != "source_identity" || form.Get("evidence_id") != strconvFormatInt(f.selectedEvidenceID) ||
+		len(form["source_identity_key"]) != 1 || form.Get("source_identity_key") != f.selectedSourceKey {
+		t.Fatalf("supporting source form evidence %q, basis %q, keys %v", form.Get("evidence_id"), form.Get("target_basis"), form["source_identity_key"])
+	}
+	req := httptest.NewRequest(http.MethodPost, detailPath, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rr = httptest.NewRecorder()
+	server.ServeHTTP(rr, req)
+	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/admin/review?event_review_resolved=1" {
+		t.Fatalf("supporting source submission returned %d, location %q", rr.Code, rr.Header().Get("Location"))
+	}
 }
 
 func mustSeedSelectedCandidateEventReviewFixture(t *testing.T, path string) selectedCandidateEventReviewFixture {

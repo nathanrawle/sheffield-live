@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -11,6 +12,53 @@ import (
 	"sheffield-live/internal/domain"
 	seedstore "sheffield-live/internal/store"
 )
+
+func TestImportSourceTargetChoicesAreScopedToLinkedEvent(t *testing.T) {
+	now := time.Now()
+	event, other := int64(10), int64(20)
+	for _, tc := range []struct {
+		name          string
+		choices       *time.Time
+		first, second bool
+		wantKeys      []string
+		blocked       bool
+	}{
+		{"no choices", nil, false, false, []string{"a", "b"}, false},
+		{"both selected", &now, true, true, []string{"a", "b"}, false},
+		{"neither selected", &now, false, false, []string{"a", "b"}, true},
+		{"first selected", &now, true, false, []string{"a"}, false},
+		{"second selected", &now, false, true, []string{"b"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			statuses := []seedstore.EventReviewImportCandidateIdentityStatus{{
+				EvidenceID: 1,
+				SourceKeys: []seedstore.EventReviewImportCandidateSourceIdentityStatus{
+					{SourceIdentityKey: "a", LinkedEventID: &event, ChoiceUpdatedAt: tc.choices, ChoiceSelected: tc.first},
+					{SourceIdentityKey: "b", LinkedEventID: &event, ChoiceUpdatedAt: tc.choices, ChoiceSelected: tc.second},
+					{SourceIdentityKey: "c", LinkedEventID: &other, ChoiceUpdatedAt: tc.choices},
+				},
+			}}
+			targets := normalizeEventReviewImportExistingEventTargets(buildEventReviewImportExistingEventTargets(seedstore.EventReviewClusterSummary{}, nil, statuses))
+			if len(targets) != 2 {
+				t.Fatalf("targets = %v", targets)
+			}
+			shared := mustImportExistingTarget(t, targets, 1, event, seedstore.EventReviewImportTargetBasisSourceIdentity)
+			separate := mustImportExistingTarget(t, targets, 1, other, seedstore.EventReviewImportTargetBasisSourceIdentity)
+			const unselected = "source identity is not selected"
+			if !slices.Equal(shared.SourceIdentityKeys, tc.wantKeys) || hasString(shared.BlockingReasons, unselected) != tc.blocked {
+				t.Fatalf("shared target = %+v", shared)
+			}
+			if !slices.Equal(separate.SourceIdentityKeys, []string{"c"}) || hasString(separate.BlockingReasons, unselected) != (tc.choices != nil) {
+				t.Fatalf("separate target = %+v", separate)
+			}
+			for _, target := range targets {
+				if !hasString(target.BlockingReasons, "hard target signals disagree") {
+					t.Fatalf("missing disagreement blocker on %+v", target)
+				}
+			}
+		})
+	}
+}
 
 func TestEventReviewReadModelsListAndDetail(t *testing.T) {
 	st, db := openEventReviewSchemaStore(t)
