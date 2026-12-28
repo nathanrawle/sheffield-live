@@ -1942,45 +1942,6 @@ func leadmillTitleRepairReport(startAt, uid, summary, detailURL string) ingest.R
 	}
 }
 
-func assertEventSourceLinkKeySet(t *testing.T, db *sql.DB, eventSlug string, want []string) {
-	t.Helper()
-
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, eventSlug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id for %q: %v", eventSlug, err)
-	}
-
-	rows, err := db.Query(`
-		SELECT source_event_key
-		FROM event_source_links
-		WHERE event_id = ?
-	`, eventID)
-	if err != nil {
-		t.Fatalf("load event source links for %q: %v", eventSlug, err)
-	}
-	defer rows.Close()
-
-	got := make(map[string]struct{})
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			t.Fatalf("scan event source link for %q: %v", eventSlug, err)
-		}
-		got[key] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate event source links for %q: %v", eventSlug, err)
-	}
-	if gotCount, wantCount := len(got), len(want); gotCount != wantCount {
-		t.Fatalf("event source link keys = %d, want %d (%#v)", gotCount, wantCount, got)
-	}
-	for _, wantKey := range want {
-		if _, ok := got[wantKey]; !ok {
-			t.Fatalf("missing event source link key %q in %#v", wantKey, got)
-		}
-	}
-}
-
 func assertTitleRepairPreview(t *testing.T, st *Store, catalog *ingest.Catalog, report ingest.Report, clusterID int64) {
 	t.Helper()
 	// SQLite counts changes per connection, including updates to existing observations.
@@ -2230,42 +2191,6 @@ func loadSecondarySourceInfoRows(t *testing.T, db *sql.DB) []secondarySourceInfo
 		t.Fatalf("iterate secondary source info rows: %v", err)
 	}
 	return result
-}
-
-func mustInsertReviewTestEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name string) int64 {
-	t.Helper()
-
-	var venueID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM venues
-		WHERE slug = ?
-	`, venueSlug).Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id %q: %v", venueSlug, err)
-	}
-	res, err := db.Exec(`
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			last_checked_at,
-			origin
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, name, "2026-05-01T19:00:00Z", "2026-05-01T22:00:00Z", "Indie", "Listed", "Review test event", "2026-04-30T10:00:00Z", string(domain.OriginLive))
-	if err != nil {
-		t.Fatalf("insert review test event %q: %v", slug, err)
-	}
-	eventID, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("review test event id: %v", err)
-	}
-	return eventID
 }
 
 func TestBuildLiveEventSlug(t *testing.T) {
