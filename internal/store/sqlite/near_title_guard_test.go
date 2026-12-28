@@ -190,7 +190,7 @@ func TestSupportingSingletonNearTitleGuardSkipsSeparatedStagingEvidence(t *testi
 	existingSlug := mustLiveEventSlug(t, existingTitle, "yellow-arch", startAt)
 	incomingSlug := mustLiveEventSlug(t, incomingTitle, "yellow-arch", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, existingSlug, "yellow-arch", existingTitle, startAt, "Existing description.")
-	existingEventID := lookupEventIDBySlug(t, db, existingSlug)
+	existingEventID := mustEventIDBySlug(t, db, existingSlug)
 
 	input := ingest.ReviewStageClusterInput{
 		ImportRunID: 6060619,
