@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1460,7 +1461,7 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 		t.Fatal("selected multi-evidence readiness missing before resolve")
 	}
 	unselectedTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, unselectedLinkedEventID, seedstore.EventReviewImportTargetBasisSourceIdentity)
-	if !hasString(unselectedTarget.BlockingReasons, "source identity is not selected") {
+	if !slices.Contains(unselectedTarget.BlockingReasons, "source identity is not selected") {
 		t.Fatalf("unselected source target blockers = %#v, want source identity not selected", unselectedTarget.BlockingReasons)
 	}
 	if err := st.AcceptEventReviewSupportingSource(context.Background(), seedstore.EventReviewAcceptSupportingSourceInput{
@@ -1512,7 +1513,7 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 		t.Fatal("selected multi-evidence readiness with unselected target missing")
 	}
 	extraTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, extraEvidenceID, extraTargetID, seedstore.EventReviewImportTargetBasisExactIdentity)
-	if !hasString(extraTarget.BlockingReasons, "evidence is not selected by source identity choices") {
+	if !slices.Contains(extraTarget.BlockingReasons, "evidence is not selected by source identity choices") {
 		t.Fatalf("unselected evidence target blockers = %#v, want selected-evidence blocker", extraTarget.BlockingReasons)
 	}
 	if err := st.AcceptEventReviewSupportingSource(context.Background(), seedstore.EventReviewAcceptSupportingSourceInput{
@@ -1762,7 +1763,7 @@ func TestAcceptEventReviewSupportingSourceAppliesExactIdentityTarget(t *testing.
 	if detail.ImportReadiness.NewListingScope {
 		t.Fatalf("new listing scope = true, want blocked when exact existing target is available")
 	}
-	if !hasString(detail.ImportReadiness.BlockingReasons, "candidate resolves to existing live event") {
+	if !slices.Contains(detail.ImportReadiness.BlockingReasons, "candidate resolves to existing live event") {
 		t.Fatalf("new-listing blockers = %#v, want existing-event blocker", detail.ImportReadiness.BlockingReasons)
 	}
 
@@ -2025,11 +2026,11 @@ func TestImportReviewReadinessBlocksUnresolvedRawSourceLinkTargets(t *testing.T)
 		t.Fatal("unresolved source link cluster missing readiness")
 	}
 	slugTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, targetID, seedstore.EventReviewImportTargetBasisSlug)
-	if !hasString(slugTarget.BlockingReasons, eventReviewImportUnresolvedSourceLinkBlocker) {
+	if !slices.Contains(slugTarget.BlockingReasons, eventReviewImportUnresolvedSourceLinkBlocker) {
 		t.Fatalf("slug target blockers = %#v, want unresolved source-link blocker", slugTarget.BlockingReasons)
 	}
 	for _, target := range detail.ImportReadiness.ExistingEventTargets {
-		if target.EvidenceID == fixture.evidenceID && !hasString(target.BlockingReasons, eventReviewImportUnresolvedSourceLinkBlocker) {
+		if target.EvidenceID == fixture.evidenceID && !slices.Contains(target.BlockingReasons, eventReviewImportUnresolvedSourceLinkBlocker) {
 			t.Fatalf("target %#v missing unresolved source-link blocker", target)
 		}
 	}
@@ -2146,7 +2147,7 @@ func TestImportReviewNearTitleReadinessIgnoresUnselectedSourceTargets(t *testing
 		t.Fatal("near-title selected/unselected readiness missing")
 	}
 	sourceTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, unselectedTargetID, seedstore.EventReviewImportTargetBasisSourceIdentity)
-	if !hasString(sourceTarget.BlockingReasons, "source identity is not selected") {
+	if !slices.Contains(sourceTarget.BlockingReasons, "source identity is not selected") {
 		t.Fatalf("unselected source target blockers = %#v, want not-selected blocker", sourceTarget.BlockingReasons)
 	}
 	nearTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, nearTargetID, seedstore.EventReviewImportTargetBasisNearTitle)
@@ -2225,7 +2226,7 @@ func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 			t.Fatal("near-title hard-target readiness missing")
 		}
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, hardTargetID, seedstore.EventReviewImportTargetBasisSlug)
-		if !hasString(target.BlockingReasons, "near-title target disagrees with hard target") {
+		if !slices.Contains(target.BlockingReasons, "near-title target disagrees with hard target") {
 			t.Fatalf("hard target blockers = %#v, want near-title disagreement", target.BlockingReasons)
 		}
 		for _, target := range detail.ImportReadiness.ExistingEventTargets {
@@ -2304,7 +2305,7 @@ func TestImportReviewReadinessBlocksDisagreeingHardTargets(t *testing.T) {
 	}
 	exactTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, exactTargetID, seedstore.EventReviewImportTargetBasisExactIdentity)
 	sourceTarget := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, fixture.evidenceID, sourceTargetID, seedstore.EventReviewImportTargetBasisSourceIdentity)
-	if !hasString(exactTarget.BlockingReasons, "hard target signals disagree") || !hasString(sourceTarget.BlockingReasons, "hard target signals disagree") {
+	if !slices.Contains(exactTarget.BlockingReasons, "hard target signals disagree") || !slices.Contains(sourceTarget.BlockingReasons, "hard target signals disagree") {
 		t.Fatalf("target blockers exact=%#v source=%#v", exactTarget.BlockingReasons, sourceTarget.BlockingReasons)
 	}
 }
@@ -3214,7 +3215,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsSubmittedSubsetOfAmbiguousS
 		t.Fatal("subset authoritative readiness missing")
 	}
 	readinessTarget := mustImportAuthoritativeTarget(t, detail.ImportReadiness.AuthoritativeTargets, fixture.evidenceID)
-	if !hasString(readinessTarget.BlockingReasons, "authoritative source identities resolve ambiguously") {
+	if !slices.Contains(readinessTarget.BlockingReasons, "authoritative source identities resolve ambiguously") {
 		t.Fatalf("subset authoritative blockers = %#v, want source ambiguity", readinessTarget.BlockingReasons)
 	}
 	submittedKeys := make([]string, 0, len(readinessTarget.SourceIdentityKeys))

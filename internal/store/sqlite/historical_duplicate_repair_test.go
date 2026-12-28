@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -437,7 +438,7 @@ func TestRepairHistoricalDuplicateEventsMatchesUnicodeDashAndTokenBoundaries(t *
 		if got, want := report.AutoWithheld, 1; got != want {
 			t.Fatalf("auto_withheld = %d, want %d", got, want)
 		}
-		if !containsString(report.Changes[0].EvidenceTiers, "title_variant_near") {
+		if !slices.Contains(report.Changes[0].EvidenceTiers, "title_variant_near") {
 			t.Fatalf("evidence tiers = %#v, want title_variant_near", report.Changes[0].EvidenceTiers)
 		}
 		state, _, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, db, fixture.loserSlug)
@@ -515,7 +516,7 @@ func TestRepairHistoricalDuplicateEventsMatchesUnicodeDashAndTokenBoundaries(t *
 		if got, want := report.Changes[0].Reason, "loser has review-only evidence"; got != want {
 			t.Fatalf("reason = %q, want %q", got, want)
 		}
-		if !containsString(report.Changes[0].EvidenceTiers, "headliner_near") {
+		if !slices.Contains(report.Changes[0].EvidenceTiers, "headliner_near") {
 			t.Fatalf("evidence tiers = %#v, want headliner_near", report.Changes[0].EvidenceTiers)
 		}
 		if got, want := mustCount(t, db, "event_review_clusters"), 1; got != want {
@@ -1114,7 +1115,7 @@ func TestRepairHistoricalDuplicateEventsClassifiesNearWindowEvidence(t *testing.
 		if got, want := report.AutoWithheld, 1; got != want {
 			t.Fatalf("auto_withheld = %d, want %d", got, want)
 		}
-		if !containsString(report.Changes[0].EvidenceTiers, "clean_title_near") {
+		if !slices.Contains(report.Changes[0].EvidenceTiers, "clean_title_near") {
 			t.Fatalf("evidence tiers = %#v, want clean_title_near", report.Changes[0].EvidenceTiers)
 		}
 		state, _, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, db, fixture.loserSlug)
@@ -1654,7 +1655,7 @@ func TestRepairHistoricalDuplicateEventsReviewsConflictAndVariantOnlyClusters(t 
 				if got, want := report.Changes[0].Result, "auto_withheld"; got != want {
 					t.Fatalf("result = %q, want %q", got, want)
 				}
-				if !containsString(report.Changes[0].EvidenceTiers, "title_variant_near") {
+				if !slices.Contains(report.Changes[0].EvidenceTiers, "title_variant_near") {
 					t.Fatalf("evidence tiers = %#v, want title_variant_near", report.Changes[0].EvidenceTiers)
 				}
 			case "headliner near":
@@ -1667,7 +1668,7 @@ func TestRepairHistoricalDuplicateEventsReviewsConflictAndVariantOnlyClusters(t 
 				if got, want := report.Changes[0].Result, "event_review_created"; got != want {
 					t.Fatalf("result = %q, want %q", got, want)
 				}
-				if !containsString(report.Changes[0].EvidenceTiers, "headliner_near") {
+				if !slices.Contains(report.Changes[0].EvidenceTiers, "headliner_near") {
 					t.Fatalf("evidence tiers = %#v, want headliner_near", report.Changes[0].EvidenceTiers)
 				}
 			default:
@@ -1974,15 +1975,6 @@ func equalInt64Slices(a, b []int64) bool {
 		}
 	}
 	return true
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 func historicalDuplicateRepairSetPublicationState(t *testing.T, db *sql.DB, slug string, state domain.PublicationState) {
