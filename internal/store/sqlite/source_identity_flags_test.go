@@ -150,7 +150,7 @@ func TestBuildImportReviewCandidateMaterialPreservesIdentityFlags(t *testing.T) 
 		SourceName: "Fallback source",
 		SourceURL:  "https://example.test/fallback",
 		Payload:    payload,
-	}, nil, "test_identity_flags", reviewSourceIdentitySupporting, now)
+	}, nil, reviewSourceIdentitySupporting, now)
 	if err != nil {
 		t.Fatalf("build import review material: %v", err)
 	}

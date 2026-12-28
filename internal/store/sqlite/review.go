@@ -292,7 +292,7 @@ func recordEventReviewClusterObservationsForStageInputTx(ctx context.Context, tx
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
 		Provenance:                        strings.TrimSpace(parsed.Provenance),
 	}
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, stageInput.SourceName, stageInput.SourceURL, "", "", "", candidate, "event_review_import_staging")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, stageInput.SourceName, stageInput.SourceURL, "", "", "", candidate)
 	if sourceCtx.PrimaryObservationKey == "" {
 		return nil
 	}
@@ -1059,19 +1059,6 @@ func sourceIdentityInputForKey(raw string) ingest.SourceIdentityInput {
 		}
 	}
 	return ingest.SourceIdentityInput{ExternalID: raw}
-}
-
-func authoritativeSourceCandidateForApply(selected map[review.Field]review.Candidate, canonical review.Candidate, staged []review.Candidate) review.Candidate {
-	if candidate, ok := selected[review.FieldSourceURL]; ok {
-		return candidate
-	}
-	if candidate, ok := selected[review.FieldSourceName]; ok {
-		return candidate
-	}
-	if len(staged) > 0 {
-		return staged[0]
-	}
-	return canonical
 }
 
 func reviewCandidateSourceIdentities(candidate review.CandidateInput) ingest.SourceIdentitySet {

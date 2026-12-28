@@ -425,7 +425,7 @@ func (s *Store) promoteAuthoritativeSingletonReviewClusterIfMissing(ctx context.
 		}
 	}()
 
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentityAuthoritative, input.SourceName, input.SourceURL, input.AuthoritativeSourceName, input.AuthoritativeSourceURL, input.AuthoritativeSourceEventKey, input.Candidates[0], "authoritative_singleton_autopromotion")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentityAuthoritative, input.SourceName, input.SourceURL, input.AuthoritativeSourceName, input.AuthoritativeSourceURL, input.AuthoritativeSourceEventKey, input.Candidates[0])
 	event.SourceName = sourceCtx.SourceName
 	event.SourceURL = sourceCtx.SourceURL
 
@@ -502,7 +502,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 		return "", false, nil
 	}
 
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, input.SourceName, input.SourceURL, "", "", "", input.Candidates[0], "supporting_singleton_autopromotion")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, input.SourceName, input.SourceURL, "", "", "", input.Candidates[0])
 	event.SourceName = sourceCtx.SourceName
 	event.SourceURL = sourceCtx.SourceURL
 	sourceID, err := ensureSourceTx(ctx, tx, sourceCtx.SourceName, sourceCtx.SourceURL)

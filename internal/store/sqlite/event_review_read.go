@@ -2074,7 +2074,7 @@ func applyEventReviewImportExistingTargetBlockersTx(ctx context.Context, tx inte
 		result := materialByEvidenceID[target.EvidenceID]
 		if !result.loaded {
 			result.loaded = true
-			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_existing_target_readiness", reviewSourceIdentitySupporting, now)
+			result.material, result.err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, reviewSourceIdentitySupporting, now)
 			materialByEvidenceID[target.EvidenceID] = result
 		}
 		if result.err != nil {
@@ -2290,7 +2290,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		if !ok {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_hard_target_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -2357,7 +2357,7 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 	now := time.Now().UTC()
 	targets := make([]seedstore.EventReviewImportExistingEventTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_structural_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -2409,7 +2409,7 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 	}
 	targets := make([]seedstore.EventReviewImportAuthoritativeTarget, 0)
 	for _, row := range evidence {
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, reviewSourceIdentityAuthoritative, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue
@@ -2432,7 +2432,7 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 			continue
 		}
 		if len(effectiveSourceKeys) > 0 {
-			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, effectiveSourceKeys, "import_review_authoritative_readiness", reviewSourceIdentityAuthoritative, now)
+			material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, effectiveSourceKeys, reviewSourceIdentityAuthoritative, now)
 			if err != nil {
 				appendUniqueImportReadinessReason(&target.BlockingReasons, "authoritative source identity keys could not be materialized")
 				targets = append(targets, target)
@@ -2535,7 +2535,7 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 		if row.EventID != nil {
 			continue
 		}
-		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, "import_review_near_title_readiness", reviewSourceIdentitySupporting, now)
+		material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, summary.ID, row, nil, reviewSourceIdentitySupporting, now)
 		if err != nil {
 			if isImportReviewCandidateMaterializationError(err) {
 				continue

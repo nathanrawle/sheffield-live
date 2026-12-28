@@ -3488,7 +3488,7 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 					SourceName:  fixture.sourceName,
 					SourceURL:   fixture.sourceURL,
 					CalendarURL: fixture.calendarURL,
-				}, "test_source_identity_conflict")
+				})
 				for _, key := range sourceCtx.Identities.LookupKeys() {
 					historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, conflictID, key, false)
 				}
