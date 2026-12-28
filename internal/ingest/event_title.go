@@ -43,7 +43,7 @@ func normalizeParseResultEventTitles(cfg sourceConfig, parse ParseResult) ParseR
 
 func cleanEventCandidateSummaryForConfig(cfg sourceConfig, candidate EventCandidate) string {
 	venueSlug := venueSlugForNormalizerFamily(cfg.VenueNormalizerFamily, candidate.Location)
-	return stripVenueNameFromEventTitle(candidate.Summary, venueSlug)
+	return CleanEventTitleForVenue(candidate.Summary, venueSlug)
 }
 
 func cleanEventCandidateSummaryForCatalog(catalog *Catalog, source string, candidate EventCandidate) string {
@@ -51,14 +51,10 @@ func cleanEventCandidateSummaryForCatalog(catalog *Catalog, source string, candi
 	if catalog != nil {
 		venueSlug = catalog.VenueSlugForSourceLocation(source, candidate.Location)
 	}
-	return stripVenueNameFromEventTitle(candidate.Summary, venueSlug)
+	return CleanEventTitleForVenue(candidate.Summary, venueSlug)
 }
 
 func CleanEventTitleForVenue(title, venueSlug string) string {
-	return stripVenueNameFromEventTitle(title, venueSlug)
-}
-
-func stripVenueNameFromEventTitle(title, venueSlug string) string {
 	venueSlug = strings.TrimSpace(venueSlug)
 	cleaned := normalizeEventTitleSpacing(decodeEventTitleHTMLEntities(strings.TrimSpace(title)))
 	if cleaned == "" {
