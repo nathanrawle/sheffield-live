@@ -319,7 +319,7 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 	}
 
 	if selected.SourceAuthority == seedstore.SourceAuthorityAuthoritative {
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, *cluster.CanonicalEventID, selected.SourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, *cluster.CanonicalEventID, selected.SourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return false, err
 		}
@@ -426,7 +426,7 @@ func applyCanonicalExactAutoResolutionProvenanceTx(ctx context.Context, tx inter
 	}
 
 	for _, item := range supportingProvenanceCandidates {
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, item.candidate.SourceID, item.sourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, item.candidate.SourceID, item.sourceCtx, sourceLinkAuthoritySupporting, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}

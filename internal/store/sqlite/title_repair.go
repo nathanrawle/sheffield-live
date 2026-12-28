@@ -251,7 +251,7 @@ func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster inges
 	}
 
 	sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentityAuthoritative, incoming.SourceName, incoming.SourceURL, authoritative.SourceName, authoritative.SourceURL, authoritative.SourceEventKey, cluster.Candidates[0], "title_repair_authoritative_apply")
-	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, record.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, record.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 	if err != nil {
 		return EventTitleRepairChange{}, err
 	}

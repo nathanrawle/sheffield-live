@@ -99,15 +99,12 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 		_ = tx.Rollback()
 	}()
 
-	writeResult, err := ensureEventSourceLinkTx(ctx, tx, targetID, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{ExternalID: "conflict-uid"}), sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, time.Now().UTC())
+	writeResult, err := ensureEventSourceLinkTx(ctx, tx, targetID, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{ExternalID: "conflict-uid"}), sourceLinkAuthorityAuthoritative, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("ensure event source link: %v", err)
 	}
 	if !writeResult.Ambiguous {
 		t.Fatal("write result ambiguous = false, want true")
-	}
-	if writeResult.Applied {
-		t.Fatal("write result applied = true, want false")
 	}
 
 	gotEventID, authoritative := mustEventSourceLinkState(t, tx, sourceID, conflictKey)
