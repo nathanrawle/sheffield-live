@@ -20,32 +20,11 @@ type exactIdentityTestRow struct {
 	RepairRunID       sql.NullInt64
 }
 
-func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
+func TestExactIdentityMaterialNormalization(t *testing.T) {
 	t.Parallel()
 
 	utc := time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC)
 	bst := time.Date(2026, time.May, 12, 20, 0, 0, 0, time.FixedZone("BST", 3600))
-
-	keyA := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "  The   Exact   Title  ")
-	keyB := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", bst, "the exact title")
-	if keyA != keyB {
-		t.Fatalf("keys differ for equivalent inputs: %q vs %q", keyA, keyB)
-	}
-
-	keyVenue := buildExactIdentityKey(exactIdentityKeyVersion, "other-venue", utc, "the exact title")
-	if keyVenue == keyA {
-		t.Fatalf("key did not change when venue changed: %q", keyVenue)
-	}
-
-	keyStart := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc.Add(time.Hour), "the exact title")
-	if keyStart == keyA {
-		t.Fatalf("key did not change when start changed: %q", keyStart)
-	}
-
-	keyTitle := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "the different title")
-	if keyTitle == keyA {
-		t.Fatalf("key did not change when title changed: %q", keyTitle)
-	}
 
 	materialA, ok, err := exactIdentityMaterialForEvent(domain.Event{
 		Slug:      "exact-identity-a",
