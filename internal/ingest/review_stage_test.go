@@ -360,7 +360,7 @@ func TestReviewClustersFromReportStagingKeyIsOrderInsensitiveForDuplicateCandida
 	reversed.Candidates = append([]review.CandidateInput(nil), base.Candidates...)
 	reversed.Candidates[0], reversed.Candidates[1] = reversed.Candidates[1], reversed.Candidates[0]
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(reversed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(reversed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
@@ -397,7 +397,7 @@ func TestReviewClustersFromReportStagingKeyIgnoresTitleNotesSourceMetadataAndPro
 	changed.Candidates[0].SourceURL = "https://candidate.example.test/changed"
 	changed.Candidates[0].Provenance = "fixture UID different"
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(changed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(changed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
@@ -438,7 +438,7 @@ func TestReviewClustersFromReportStagingKeyIgnoresCandidateImageFields(t *testin
 	changed.Candidates[0].ImageFocusX = 0
 	changed.Candidates[0].ImageFocusY = 0
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(changed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(changed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
