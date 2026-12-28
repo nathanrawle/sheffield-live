@@ -399,9 +399,7 @@ func runSnapshotCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer)
 			report.Vacuumed = true
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(report); err != nil {
+	if err := writeJSON(stdout, report); err != nil {
 		return err
 	}
 	return vacuumErr
@@ -1065,17 +1063,21 @@ func runSingleManualSource(ctx context.Context, st *sqlite.Store, fetcher ingest
 	return manualRunExecution{Report: report, EventReviewClusters: &stageReport, Err: runErr}
 }
 
+func writeJSON(w io.Writer, value any) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
 func encodeManualRunResult(stdout io.Writer, result manualRunExecution) error {
 	if result.Err != nil && result.Report.ImportRunID == 0 {
 		return result.Err
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
 	stage := disabledEventReviewClusterReport()
 	if result.EventReviewClusters != nil {
 		stage = *result.EventReviewClusters
 	}
-	if err := encoder.Encode(manualIngestReport{
+	if err := writeJSON(stdout, manualIngestReport{
 		Report:              result.Report,
 		EventReviewClusters: stage,
 	}); err != nil {
@@ -1102,9 +1104,7 @@ func runDescriptionRepair(ctx context.Context, st *sqlite.Store, stdout io.Write
 			return err
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(descriptionRepairRunReport{
+	if err := writeJSON(stdout, descriptionRepairRunReport{
 		Report:            report,
 		DescriptionRepair: repair,
 	}); err != nil {
@@ -1129,9 +1129,7 @@ func runEventTitleRepair(ctx context.Context, st *sqlite.Store, stdout io.Writer
 			return err
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(titleRepairRunReport{
+	if err := writeJSON(stdout, titleRepairRunReport{
 		Report:      report,
 		TitleRepair: repair,
 	}); err != nil {
@@ -1151,9 +1149,7 @@ func runHistoricalDuplicateRepair(ctx context.Context, st *sqlite.Store, stdout 
 	if err != nil {
 		return err
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(historicalDuplicateRepairRunReport{HistoricalDuplicateRepair: repair})
+	return writeJSON(stdout, historicalDuplicateRepairRunReport{HistoricalDuplicateRepair: repair})
 }
 
 func runImageFocusBackfill(ctx context.Context, st *sqlite.Store, stdout io.Writer, mediaRoot string, apply bool) error {
@@ -1195,9 +1191,7 @@ func runImageFocusBackfill(ctx context.Context, st *sqlite.Store, stdout io.Writ
 		}
 		report.Updated++
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(imageFocusRepairRunReport{ImageFocus: report}); err != nil {
+	if err := writeJSON(stdout, imageFocusRepairRunReport{ImageFocus: report}); err != nil {
 		return err
 	}
 	if len(report.Errors) > 0 {
@@ -1211,9 +1205,7 @@ func runMediaCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer, me
 	if cleanupErr != nil {
 		return cleanupErr
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(mediaCleanupRunReport{MediaCleanup: report}); err != nil {
+	if err := writeJSON(stdout, mediaCleanupRunReport{MediaCleanup: report}); err != nil {
 		return err
 	}
 	if len(report.Errors) > 0 {
@@ -1501,9 +1493,7 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 		}
 	}
 
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(batchManualIngestReport{Results: results}); err != nil {
+	if err := writeJSON(stdout, batchManualIngestReport{Results: results}); err != nil {
 		return err
 	}
 	if failed {
