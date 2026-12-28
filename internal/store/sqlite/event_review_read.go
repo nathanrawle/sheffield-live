@@ -2100,38 +2100,17 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 }
 
 func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClusterSummary, candidates []seedstore.EventReviewImportCandidateSummary, statuses []seedstore.EventReviewImportCandidateIdentityStatus) []seedstore.EventReviewImportExistingEventTarget {
-	type targetKey struct {
-		evidenceID int64
-		eventID    int64
-		basis      seedstore.EventReviewImportTargetBasis
-	}
 	candidateAuthorityByEvidenceID := make(map[int64]seedstore.SourceAuthority, len(candidates))
 	for _, candidate := range candidates {
 		candidateAuthorityByEvidenceID[candidate.EvidenceID] = candidate.SourceAuthority
 	}
-	targets := make(map[targetKey]*seedstore.EventReviewImportExistingEventTarget)
+	var targets []seedstore.EventReviewImportExistingEventTarget
 	addTarget := func(target seedstore.EventReviewImportExistingEventTarget) {
-		if target.EvidenceID <= 0 || target.EventID <= 0 || !target.TargetBasis.Valid() {
-			return
+		authority := candidateAuthorityByEvidenceID[target.EvidenceID]
+		if authority != "" && authority != seedstore.SourceAuthoritySupporting {
+			appendUniqueImportReadinessReason(&target.BlockingReasons, "candidate is not a supporting source")
 		}
-		key := targetKey{evidenceID: target.EvidenceID, eventID: target.EventID, basis: target.TargetBasis}
-		existing := targets[key]
-		if existing == nil {
-			target.SourceIdentityKeys = normalizedImportReadinessStrings(target.SourceIdentityKeys)
-			target.ExactIdentityKeys = normalizedImportReadinessStrings(target.ExactIdentityKeys)
-			target.BlockingReasons = normalizedImportReadinessStrings(target.BlockingReasons)
-			targets[key] = &target
-			return
-		}
-		existing.SourceIdentityKeys = normalizedImportReadinessStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
-		existing.ExactIdentityKeys = normalizedImportReadinessStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
-		existing.BlockingReasons = normalizedImportReadinessStrings(append(existing.BlockingReasons, target.BlockingReasons...))
-		if existing.EventSlug == "" {
-			existing.EventSlug = target.EventSlug
-		}
-		if existing.EventTitle == "" {
-			existing.EventTitle = target.EventTitle
-		}
+		targets = append(targets, target)
 	}
 
 	for _, candidate := range candidates {
@@ -2197,15 +2176,7 @@ func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClu
 		}
 	}
 
-	out := make([]seedstore.EventReviewImportExistingEventTarget, 0, len(targets))
-	for _, target := range targets {
-		if candidateAuthorityByEvidenceID[target.EvidenceID] != "" &&
-			candidateAuthorityByEvidenceID[target.EvidenceID] != seedstore.SourceAuthoritySupporting {
-			appendUniqueImportReadinessReason(&target.BlockingReasons, "candidate is not a supporting source")
-		}
-		out = append(out, *target)
-	}
-	return applyEventReviewImportUnresolvedSourceLinkBlockers(out, statuses)
+	return targets
 }
 
 func eventReviewImportSourceChoicesPresent(sourceKeys []seedstore.EventReviewImportCandidateSourceIdentityStatus) bool {
