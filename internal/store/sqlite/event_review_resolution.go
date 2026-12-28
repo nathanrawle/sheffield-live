@@ -130,9 +130,6 @@ type importReviewCandidateMaterializationError struct {
 }
 
 func (e importReviewCandidateMaterializationError) Error() string {
-	if e.err == nil {
-		return ""
-	}
 	return e.err.Error()
 }
 
@@ -141,9 +138,6 @@ func (e importReviewCandidateMaterializationError) Unwrap() error {
 }
 
 func importReviewCandidateMaterializationErr(err error) error {
-	if err == nil {
-		return nil
-	}
 	return importReviewCandidateMaterializationError{err: err}
 }
 
@@ -530,10 +524,6 @@ func resolveHistoricalDuplicateKeepSeparateTx(ctx context.Context, tx interface 
 	execer
 	queryer
 }, cluster seedstore.EventReviewCluster, readiness *seedstore.EventReviewHistoricalDuplicateReadiness, keptEventIDs []int64, now time.Time) error {
-	keptEventIDs = uniqueInt64s(keptEventIDs)
-	if len(keptEventIDs) < 2 {
-		return fmt.Errorf("historical duplicate event review cluster %d requires at least two kept event IDs", cluster.ID)
-	}
 	eventSlugs := make(map[int64]string, len(readiness.Events))
 	for _, event := range readiness.Events {
 		eventSlugs[event.EventID] = event.EventSlug
@@ -582,7 +572,6 @@ func insertHistoricalDuplicateKeptEventSeparationsTx(ctx context.Context, tx int
 	execer
 	queryer
 }, keptEventIDs []int64, reason string, now time.Time) ([]eventReviewResolutionAppliedSeparationSnapshot, error) {
-	keptEventIDs = uniqueInt64s(keptEventIDs)
 	appliedSeparations := make([]eventReviewResolutionAppliedSeparationSnapshot, 0, len(keptEventIDs)*(len(keptEventIDs)-1)/2)
 	for i := 0; i < len(keptEventIDs); i++ {
 		for j := i + 1; j < len(keptEventIDs); j++ {
@@ -663,9 +652,6 @@ func normalizeHistoricalDuplicateOverrideActions(clusterID int64, readiness *see
 }
 
 func historicalDuplicateReadinessEventCanRemain(readiness *seedstore.EventReviewHistoricalDuplicateReadiness, eventID int64) bool {
-	if readiness == nil {
-		return false
-	}
 	for _, event := range readiness.Events {
 		if event.EventID == eventID {
 			return event.KeepEligible
@@ -1011,12 +997,6 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
 		Provenance:                        strings.TrimSpace(parsed.Provenance),
 	}
-	if candidateInput.SourceName == "" {
-		candidateInput.SourceName = strings.TrimSpace(evidence.SourceName)
-	}
-	if candidateInput.SourceURL == "" {
-		candidateInput.SourceURL = strings.TrimSpace(evidence.SourceURL)
-	}
 	if candidateInput.VenueSlug == "" && candidateInput.VenueText == "" {
 		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", cluster.ID))
 	}
@@ -1339,11 +1319,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err != nil {
 		return err
 	}
-	var selectedSourceKeysArg []string
-	if len(selectedSourceKeys) > 0 {
-		selectedSourceKeysArg = selectedSourceKeys
-	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_accept_supporting_source", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -1664,7 +1640,6 @@ func importReviewAuthoritativeEffectiveSourceKeys(evidenceID int64, status seeds
 }
 
 func validateImportReviewAuthoritativeSourceKeys(clusterID, evidenceID int64, effectiveKeys, submittedKeys []string) ([]string, error) {
-	effectiveKeys = normalizedImportReviewSourceIdentityKeys(effectiveKeys)
 	submittedKeys = normalizedImportReviewSourceIdentityKeys(submittedKeys)
 	if len(submittedKeys) > 0 && !importReviewSourceKeySetsEqual(submittedKeys, effectiveKeys) {
 		return nil, fmt.Errorf("import review event review cluster %d authoritative source identity keys do not match evidence %d", clusterID, evidenceID)
@@ -1673,8 +1648,6 @@ func validateImportReviewAuthoritativeSourceKeys(clusterID, evidenceID int64, ef
 }
 
 func importReviewSourceKeySetsEqual(a, b []string) bool {
-	a = normalizedImportReviewSourceIdentityKeys(a)
-	b = normalizedImportReviewSourceIdentityKeys(b)
 	if len(a) != len(b) {
 		return false
 	}
@@ -1900,11 +1873,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	}
 
 	now := time.Now().UTC()
-	var selectedSourceKeysArg []string
-	if choicesPresent && len(selectedSourceKeys) > 0 {
-		selectedSourceKeysArg = selectedSourceKeys
-	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeysArg, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, stagedSourceKeys, "import_review_confirm_near_title_separate", reviewSourceIdentitySupporting, now)
 	if err != nil {
 		return err
 	}
@@ -2199,9 +2168,6 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		material, err = buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, *evidence, selectedSourceKeys, "import_review_authoritative_apply", reviewSourceIdentityAuthoritative, now)
 		if err != nil {
 			return err
-		}
-		if material.SourceAuthority != seedstore.SourceAuthorityAuthoritative {
-			return fmt.Errorf("import review event review cluster %d requires an authoritative candidate", cluster.ID)
 		}
 	}
 
@@ -2532,15 +2498,12 @@ func (s *Store) SupersedeEventReviewCluster(ctx context.Context, input seedstore
 		_ = tx.Rollback()
 	}()
 
-	supersedingCluster, ok, err := loadEventReviewClusterTx(ctx, tx, input.SupersededByClusterID)
+	_, ok, err := loadEventReviewClusterTx(ctx, tx, input.SupersededByClusterID)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return fmt.Errorf("event review cluster %d not found", input.SupersededByClusterID)
-	}
-	if supersedingCluster.ID == cluster.ID {
-		return fmt.Errorf("event review cluster %d cannot supersede itself", cluster.ID)
 	}
 
 	now := time.Now().UTC()
