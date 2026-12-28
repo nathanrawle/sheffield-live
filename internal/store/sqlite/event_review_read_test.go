@@ -1533,18 +1533,6 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	liveLastChecked := time.Date(2026, time.May, 15, 9, 0, 0, 0, time.UTC)
 	liveEventID := mustInsertExactIdentityEvent(t, db, "exact-live-match-event", "Alpha Live Match", venueID, sourceID, liveStart, liveEnd, liveLastChecked, domain.OriginLive)
 	liveKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", liveStart, "Alpha Live Match")
-	if _, ok, err := exactIdentityMaterialForEvent(domain.Event{
-		Slug:             "exact-live-match-event",
-		Name:             "Alpha Live Match",
-		VenueSlug:        "event-review-exact-hall",
-		Start:            liveStart,
-		Origin:           domain.OriginLive,
-		PublicationState: domain.PublicationStateReviewed,
-	}); err != nil {
-		t.Fatalf("live exact identity material: %v", err)
-	} else if !ok {
-		t.Fatal("live exact identity material not available")
-	}
 	tx, err := st.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin live exact identity tx: %v", err)
@@ -1569,18 +1557,6 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	withheldLastChecked := time.Date(2026, time.May, 15, 9, 30, 0, 0, time.UTC)
 	withheldEventID := mustInsertExactIdentityEvent(t, db, "exact-withheld-event", "Gamma Withheld", venueID, sourceID, withheldStart, withheldEnd, withheldLastChecked, domain.OriginLive)
 	withheldKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", withheldStart, "Gamma Withheld")
-	if _, ok, err := exactIdentityMaterialForEvent(domain.Event{
-		Slug:             "exact-withheld-event",
-		Name:             "Gamma Withheld",
-		VenueSlug:        "event-review-exact-hall",
-		Start:            withheldStart,
-		Origin:           domain.OriginLive,
-		PublicationState: domain.PublicationStateReviewed,
-	}); err != nil {
-		t.Fatalf("withheld exact identity material: %v", err)
-	} else if !ok {
-		t.Fatal("withheld exact identity material not available")
-	}
 	tx, err = st.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin withheld exact identity tx: %v", err)
@@ -1598,6 +1574,10 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit withheld exact identity tx: %v", err)
+	}
+	identities := mustExactIdentityRowsByEvent(t, db, withheldEventID)
+	if len(identities) != 1 || identities[0].Active != 1 || identities[0].IdentityKey != withheldKey {
+		t.Fatalf("exact identities before withholding event %d = %#v, want one active row with key %q", withheldEventID, identities, withheldKey)
 	}
 	if _, err := db.Exec(`UPDATE events SET publication_state = ?, withheld_reason = ? WHERE id = ?`, string(domain.PublicationStateWithheld), "duplicate listing", withheldEventID); err != nil {
 		t.Fatalf("withhold exact identity event: %v", err)
