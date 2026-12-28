@@ -1541,6 +1541,7 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
 		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
+		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
