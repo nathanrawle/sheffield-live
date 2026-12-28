@@ -242,20 +242,7 @@ func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster inges
 		if err != nil {
 			return EventTitleRepairChange{}, err
 		}
-		result, err := s.stageEventTitleRepairCluster(ctx, ensureRepairRun, stageInput)
-		if err != nil {
-			return EventTitleRepairChange{}, err
-		}
-		change.EventReviewClusterID = result.ClusterID
-		change.EventReviewClusterStatus = string(result.Status)
-		if result.TerminalReused {
-			change.Result = "event_review_terminal_reused"
-		} else if result.Created {
-			change.Result = "event_review_created"
-		} else {
-			change.Result = "event_review_reused"
-		}
-		return change, nil
+		return s.stageEventTitleRepairCluster(ctx, ensureRepairRun, stageInput, change)
 	}
 	if !apply {
 		change.Result = "would_repair"
@@ -365,20 +352,7 @@ func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ing
 	if err != nil {
 		return EventTitleRepairChange{}, err
 	}
-	result, err := s.stageEventTitleRepairCluster(ctx, ensureRepairRun, stageInput)
-	if err != nil {
-		return EventTitleRepairChange{}, err
-	}
-	change.EventReviewClusterID = result.ClusterID
-	change.EventReviewClusterStatus = string(result.Status)
-	if result.TerminalReused {
-		change.Result = "event_review_terminal_reused"
-	} else if result.Created {
-		change.Result = "event_review_created"
-	} else {
-		change.Result = "event_review_reused"
-	}
-	return change, nil
+	return s.stageEventTitleRepairCluster(ctx, ensureRepairRun, stageInput, change)
 }
 
 func previewTitleRepairClusterTx(ctx context.Context, tx *sql.Tx, change EventTitleRepairChange) (EventTitleRepairChange, error) {
@@ -588,19 +562,32 @@ func eventTitleRepairRunFinishNotes(status string) string {
 	return "event title repair " + strings.ReplaceAll(status, "_", " ")
 }
 
-func (s *Store) stageEventTitleRepairCluster(ctx context.Context, ensureRepairRun titleRepairRunEnsurer, input seedstore.StageRepairEventReviewClusterInput) (seedstore.StageRepairEventReviewClusterResult, error) {
+func (s *Store) stageEventTitleRepairCluster(ctx context.Context, ensureRepairRun titleRepairRunEnsurer, input seedstore.StageRepairEventReviewClusterInput, change EventTitleRepairChange) (EventTitleRepairChange, error) {
 	if ensureRepairRun == nil {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run creator is required")
+		return EventTitleRepairChange{}, errors.New("repair run creator is required")
 	}
 	repairRunID, err := ensureRepairRun()
 	if err != nil {
-		return seedstore.StageRepairEventReviewClusterResult{}, err
+		return EventTitleRepairChange{}, err
 	}
 	if repairRunID <= 0 {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
+		return EventTitleRepairChange{}, errors.New("repair run ID is required")
 	}
 	input.RepairRunID = repairRunID
-	return s.StageRepairEventReviewCluster(ctx, input)
+	result, err := s.StageRepairEventReviewCluster(ctx, input)
+	if err != nil {
+		return EventTitleRepairChange{}, err
+	}
+	change.EventReviewClusterID = result.ClusterID
+	change.EventReviewClusterStatus = string(result.Status)
+	if result.TerminalReused {
+		change.Result = "event_review_terminal_reused"
+	} else if result.Created {
+		change.Result = "event_review_created"
+	} else {
+		change.Result = "event_review_reused"
+	}
+	return change, nil
 }
 
 func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster ingest.ReviewStageClusterInput, record eventRecord, incoming domain.Event, sourceID int64, authoritative reviewGroupAuthoritativeLink, conflictReason string, conflict *eventRecord, now time.Time) (seedstore.StageRepairEventReviewClusterInput, error) {
