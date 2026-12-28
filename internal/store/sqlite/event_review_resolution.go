@@ -1177,6 +1177,42 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	}, now)
 }
 
+func loadSelectedImportReviewEvidenceTx(
+	ctx context.Context, q queryer, cluster seedstore.EventReviewCluster, evidenceID int64,
+) (*seedstore.EventReviewClusterEvidenceSummary, []seedstore.EventReviewClusterEvidenceSummary, error) {
+	if cluster.ConflictType != seedstore.EventReviewConflictTypeImportReview || cluster.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+		return nil, nil, fmt.Errorf("event review cluster %d is not an import-review ingest candidate cluster", cluster.ID)
+	}
+
+	active, err := loadEventReviewClusterEvidenceSummariesTx(ctx, q, cluster.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range active {
+		if active[i].EvidenceID == evidenceID {
+			return &active[i], active, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("event review cluster %d evidence %d is not active", cluster.ID, evidenceID)
+}
+
+func loadSelectedImportReviewIdentityStatusTx(
+	ctx context.Context, q queryer, clusterID, evidenceID int64, active []seedstore.EventReviewClusterEvidenceSummary,
+) (seedstore.EventReviewImportCandidateIdentityStatus, []seedstore.EventReviewImportCandidateIdentityStatus, error) {
+	statuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, q, clusterID, active)
+	if err != nil {
+		return seedstore.EventReviewImportCandidateIdentityStatus{}, nil, err
+	}
+	if err := validateImportReviewSupportingSelectedEvidence(clusterID, evidenceID, statuses); err != nil {
+		return seedstore.EventReviewImportCandidateIdentityStatus{}, nil, err
+	}
+	status, ok := importReviewCandidateIdentityStatusForEvidence(statuses, evidenceID)
+	if !ok {
+		return status, nil, fmt.Errorf("import review event review cluster %d evidence %d identity status is missing", clusterID, evidenceID)
+	}
+	return status, statuses, nil
+}
+
 func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input seedstore.EventReviewAcceptSupportingSourceInput) error {
 	if s == nil || s.db == nil {
 		return errors.New("sqlite store is not open")
@@ -1198,23 +1234,9 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	defer func() {
 		_ = tx.Rollback()
 	}()
-	if cluster.ConflictType != seedstore.EventReviewConflictTypeImportReview || cluster.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
-		return fmt.Errorf("event review cluster %d is not an import-review ingest candidate cluster", cluster.ID)
-	}
-
-	activeEvidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
+	evidence, activeEvidence, err := loadSelectedImportReviewEvidenceTx(ctx, tx, cluster, input.EvidenceID)
 	if err != nil {
 		return err
-	}
-	var evidence *seedstore.EventReviewClusterEvidenceSummary
-	for i := range activeEvidence {
-		if activeEvidence[i].EvidenceID == input.EvidenceID {
-			evidence = &activeEvidence[i]
-			break
-		}
-	}
-	if evidence == nil {
-		return fmt.Errorf("event review cluster %d evidence %d is not active", cluster.ID, input.EvidenceID)
 	}
 	if evidence.EventID != nil && *evidence.EventID != input.TargetEventID {
 		return fmt.Errorf("event review cluster %d evidence %d already references event %d", cluster.ID, input.EvidenceID, *evidence.EventID)
@@ -1222,16 +1244,9 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 
 	now := time.Now().UTC()
 	selectedSourceKeys := normalizedImportReviewSourceIdentityKeys(input.SourceIdentityKeys)
-	identityStatuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, tx, cluster.ID, activeEvidence)
+	identityStatus, _, err := loadSelectedImportReviewIdentityStatusTx(ctx, tx, cluster.ID, evidence.EvidenceID, activeEvidence)
 	if err != nil {
 		return err
-	}
-	if err := validateImportReviewSupportingSelectedEvidence(cluster.ID, evidence.EvidenceID, identityStatuses); err != nil {
-		return err
-	}
-	identityStatus, ok := importReviewCandidateIdentityStatusForEvidence(identityStatuses, evidence.EvidenceID)
-	if !ok {
-		return fmt.Errorf("import review event review cluster %d evidence %d identity status is missing", cluster.ID, evidence.EvidenceID)
 	}
 	selectedSourceKeys, err = validateImportReviewSupportingSourceKeys(cluster.ID, evidence.EvidenceID, identityStatus, selectedSourceKeys)
 	if err != nil {
@@ -1674,38 +1689,17 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	defer func() {
 		_ = tx.Rollback()
 	}()
-	if cluster.ConflictType != seedstore.EventReviewConflictTypeImportReview || cluster.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
-		return fmt.Errorf("event review cluster %d is not an import-review ingest candidate cluster", cluster.ID)
-	}
-
-	activeEvidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
+	evidence, activeEvidence, err := loadSelectedImportReviewEvidenceTx(ctx, tx, cluster, input.EvidenceID)
 	if err != nil {
 		return err
-	}
-	var evidence *seedstore.EventReviewClusterEvidenceSummary
-	for i := range activeEvidence {
-		if activeEvidence[i].EvidenceID == input.EvidenceID {
-			evidence = &activeEvidence[i]
-			break
-		}
-	}
-	if evidence == nil {
-		return fmt.Errorf("event review cluster %d evidence %d is not active", cluster.ID, input.EvidenceID)
 	}
 	if evidence.EventID != nil {
 		return fmt.Errorf("event review cluster %d evidence %d already references event %d", cluster.ID, input.EvidenceID, *evidence.EventID)
 	}
 
-	identityStatuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, tx, cluster.ID, activeEvidence)
+	identityStatus, _, err := loadSelectedImportReviewIdentityStatusTx(ctx, tx, cluster.ID, evidence.EvidenceID, activeEvidence)
 	if err != nil {
 		return err
-	}
-	if err := validateImportReviewSupportingSelectedEvidence(cluster.ID, evidence.EvidenceID, identityStatuses); err != nil {
-		return err
-	}
-	identityStatus, ok := importReviewCandidateIdentityStatusForEvidence(identityStatuses, evidence.EvidenceID)
-	if !ok {
-		return fmt.Errorf("import review event review cluster %d evidence %d identity status is missing", cluster.ID, evidence.EvidenceID)
 	}
 	selectedSourceKeys := normalizedImportReviewSourceIdentityKeys(input.SourceIdentityKeys)
 	selectedSourceKeys, err = validateImportReviewSupportingSourceKeys(cluster.ID, evidence.EvidenceID, identityStatus, selectedSourceKeys)
@@ -1942,38 +1936,17 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	defer func() {
 		_ = tx.Rollback()
 	}()
-	if cluster.ConflictType != seedstore.EventReviewConflictTypeImportReview || cluster.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
-		return fmt.Errorf("event review cluster %d is not an import-review ingest candidate cluster", cluster.ID)
-	}
-
-	activeEvidence, err := loadEventReviewClusterEvidenceSummariesTx(ctx, tx, cluster.ID)
+	evidence, activeEvidence, err := loadSelectedImportReviewEvidenceTx(ctx, tx, cluster, input.EvidenceID)
 	if err != nil {
 		return err
-	}
-	var evidence *seedstore.EventReviewClusterEvidenceSummary
-	for i := range activeEvidence {
-		if activeEvidence[i].EvidenceID == input.EvidenceID {
-			evidence = &activeEvidence[i]
-			break
-		}
-	}
-	if evidence == nil {
-		return fmt.Errorf("event review cluster %d evidence %d is not active", cluster.ID, input.EvidenceID)
 	}
 	if evidence.EventID != nil {
 		return fmt.Errorf("event review cluster %d evidence %d already references event %d", cluster.ID, input.EvidenceID, *evidence.EventID)
 	}
 
-	identityStatuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, tx, cluster.ID, activeEvidence)
+	identityStatus, identityStatuses, err := loadSelectedImportReviewIdentityStatusTx(ctx, tx, cluster.ID, evidence.EvidenceID, activeEvidence)
 	if err != nil {
 		return err
-	}
-	if err := validateImportReviewSupportingSelectedEvidence(cluster.ID, evidence.EvidenceID, identityStatuses); err != nil {
-		return err
-	}
-	identityStatus, ok := importReviewCandidateIdentityStatusForEvidence(identityStatuses, evidence.EvidenceID)
-	if !ok {
-		return fmt.Errorf("import review event review cluster %d evidence %d identity status is missing", cluster.ID, evidence.EvidenceID)
 	}
 
 	now := time.Now().UTC()
