@@ -22,7 +22,6 @@ import (
 )
 
 type selectedCandidateEventReviewFixture struct {
-	path                 string
 	clusterID            int64
 	sourceID             int64
 	selectedEvidenceID   int64
@@ -325,7 +324,6 @@ func mustSeedSelectedCandidateEventReviewFixture(t *testing.T, path string) sele
 	mustInsertEvidenceSourceIdentityKey(t, db, unselectedEvidenceID, sourceID, "unselected-source-key")
 
 	return selectedCandidateEventReviewFixture{
-		path:                 path,
 		clusterID:            clusterID,
 		sourceID:             sourceID,
 		selectedEvidenceID:   selectedEvidenceID,
@@ -355,10 +353,10 @@ func mustInsertSelectedCandidateSource(t *testing.T, db *sql.DB) int64 {
 	return id
 }
 
-func mustInsertSelectedCandidateVenue(t *testing.T, db *sql.DB) int64 {
+func mustInsertSelectedCandidateVenue(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	res, err := db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO venues (
 			slug,
 			name,
@@ -372,11 +370,6 @@ func mustInsertSelectedCandidateVenue(t *testing.T, db *sql.DB) int64 {
 	if err != nil {
 		t.Fatalf("insert venue: %v", err)
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("venue last insert id: %v", err)
-	}
-	return id
 }
 
 func mustInsertImportReviewClusterWithNullCanonical(t *testing.T, db *sql.DB) int64 {
@@ -431,10 +424,10 @@ func mustInsertImportReviewEvidenceWithNullEvent(t *testing.T, db *sql.DB, sourc
 	return id
 }
 
-func mustInsertActiveClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, linkedAt, reason string) int64 {
+func mustInsertActiveClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, linkedAt, reason string) {
 	t.Helper()
 
-	res, err := db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO event_review_cluster_evidence (
 			cluster_id,
 			evidence_id,
@@ -447,14 +440,9 @@ func mustInsertActiveClusterEvidence(t *testing.T, db *sql.DB, clusterID, eviden
 	if err != nil {
 		t.Fatalf("insert cluster evidence: %v", err)
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("cluster evidence last insert id: %v", err)
-	}
-	return id
 }
 
-func mustInsertEvidenceSourceIdentityKey(t *testing.T, db *sql.DB, evidenceID, sourceID int64, normalizedKey string) int64 {
+func mustInsertEvidenceSourceIdentityKey(t *testing.T, db *sql.DB, evidenceID, sourceID int64, normalizedKey string) {
 	t.Helper()
 
 	identityKeyHash := mustEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindSource, normalizedKey)
@@ -484,7 +472,6 @@ func mustInsertEvidenceSourceIdentityKey(t *testing.T, db *sql.DB, evidenceID, s
 	`, evidenceID, identityKeyID, sourceID, string(seedstore.EventReviewEvidenceIdentityKeyRoleObserved)); err != nil {
 		t.Fatalf("insert evidence identity key: %v", err)
 	}
-	return identityKeyID
 }
 
 func mustImportReviewPayload(t *testing.T, sourceName, sourceURL, calendarURL, sourceAuthority, title, venueSlug string, startAt, endAt time.Time, externalID string) string {
