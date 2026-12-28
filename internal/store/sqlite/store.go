@@ -617,7 +617,7 @@ func insertVenue(ctx context.Context, tx execer, venue domain.Venue) (int64, err
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO venues (slug, name, address, neighbourhood, description, website, validation_state, coverage_kind, coverage_note, origin)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, venue.Slug, venue.Name, venue.Address, venue.Neighbourhood, venue.Description, venue.Website, string(normalizedValidationState(venue.ValidationState)), normalizedCoverageKind(venue), strings.TrimSpace(venue.CoverageNote), string(venue.Origin))
+	`, venue.Slug, venue.Name, venue.Address, venue.Neighbourhood, venue.Description, venue.Website, string(normalizedValidationState(venue.ValidationState)), normalizedCoverageKindValue(string(venue.CoverageKind)), strings.TrimSpace(venue.CoverageNote), string(venue.Origin))
 	if err != nil {
 		return 0, err
 	}
@@ -1320,10 +1320,6 @@ func backfillEventPublicLinks(ctx context.Context, tx interface {
 		}
 	}
 	return nil
-}
-
-func normalizedCoverageKind(venue domain.Venue) string {
-	return normalizedCoverageKindValue(string(venue.CoverageKind))
 }
 
 func normalizedCoverageKindValue(value string) string {
