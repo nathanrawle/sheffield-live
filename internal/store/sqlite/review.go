@@ -1974,16 +1974,7 @@ func upsertEventSecondarySourceInfoTx(ctx context.Context, tx interface {
 	}
 	rows := make([]eventSecondarySourceInfoRow, 0, len(candidates)*2)
 	for _, candidate := range candidates {
-		sourceName := strings.TrimSpace(candidate.SourceName)
-		sourceURL := strings.TrimSpace(candidate.SourceURL)
-		calendarURL := strings.TrimSpace(candidate.CalendarURL)
-		authoritativeMatchURL := sourceURL
-		if calendarURL != "" {
-			authoritativeMatchURL = calendarURL
-		}
-		if sourceName == "" || sourceURL == "" {
-			sourceURL = calendarURL
-		}
+		sourceName, sourceURL, authoritativeMatchURL := eventSourceImageCandidateSource(candidate)
 		if sourceName == "" || sourceURL == "" {
 			continue
 		}
