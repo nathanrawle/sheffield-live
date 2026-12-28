@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"sheffield-live/internal/domain"
 	seedstore "sheffield-live/internal/store"
 )
 
@@ -242,12 +243,16 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 		t.Fatalf("repair run cluster links = %d, want 1", repairLinkCount)
 	}
 
+	input.LiveActions[0], input.LiveActions[1] = input.LiveActions[1], input.LiveActions[0]
 	second, err := st.StageRepairEventReviewCluster(ctx, input)
 	if err != nil {
 		t.Fatalf("stage repair cluster again: %v", err)
 	}
 	if second.ClusterID != first.ClusterID {
 		t.Fatalf("cluster id = %d, want %d", second.ClusterID, first.ClusterID)
+	}
+	if second.Version != first.Version {
+		t.Fatalf("unchanged repair version = %d, want %d", second.Version, first.Version)
 	}
 	if !second.Reused || second.Created || second.TerminalReused {
 		t.Fatalf("second result = %#v, want reused open cluster", second)
@@ -289,6 +294,79 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	}
 	if repairLinkCount != 1 {
 		t.Fatalf("repair run cluster links after reuse = %d, want 1", repairLinkCount)
+	}
+
+	input.DraftChoices[0].Value = "Updated draft"
+	edited, err := st.StageRepairEventReviewCluster(ctx, input)
+	if err != nil || edited.Version != second.Version+1 {
+		t.Fatalf("draft edit version = %d, want %d, err = %v", edited.Version, second.Version+1, err)
+	}
+	input.LiveActions = input.LiveActions[:1]
+	removed, err := st.StageRepairEventReviewCluster(ctx, input)
+	if err != nil || removed.Version != edited.Version+1 {
+		t.Fatalf("action removal version = %d, want %d, err = %v", removed.Version, edited.Version+1, err)
+	}
+}
+
+func TestStageRepairEventReviewClusterRejectsStaleResolutionAfterActionSwap(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+
+	insertRepairRunFixture(t, db, 71)
+	a := lookupOrInsertTestEvent(t, db, "duplicate-a")
+	b := lookupOrInsertTestEvent(t, db, "duplicate-b")
+	stage := func(keep, withhold int64) seedstore.StageRepairEventReviewClusterResult {
+		t.Helper()
+		result, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
+			RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: 71},
+			StagingKey:        "same-pair",
+			StagingKeyVersion: 1,
+			ConflictType:      "historical_duplicate",
+			ConflictReason:    "historical duplicate review",
+			CanonicalEventID:  &keep,
+			LiveActions: []seedstore.EventReviewLiveActionInput{
+				{EventID: keep, Action: seedstore.EventReviewLiveActionKindKeepSeparate},
+				{EventID: withhold, Action: seedstore.EventReviewLiveActionKindWithholdDuplicate},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	first := stage(a, b)
+	submission := seedstore.EventReviewResolutionInput{ClusterID: first.ClusterID, ExpectedVersion: first.Version}
+	swapped := stage(b, a)
+	if swapped.ClusterID != first.ClusterID {
+		t.Fatalf("restaged cluster = %d, want %d", swapped.ClusterID, first.ClusterID)
+	}
+	if err := st.ResolveEventReviewCluster(ctx, submission); err == nil || !strings.Contains(err.Error(), "has version") {
+		t.Fatalf("stale resolution error = %v, want version mismatch", err)
+	}
+	for _, slug := range []string{"duplicate-a", "duplicate-b"} {
+		state, _, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, db, slug)
+		if state != string(domain.PublicationStateReviewed) {
+			t.Fatalf("%s after stale resolution = %s, want reviewed", slug, state)
+		}
+	}
+
+	detail, ok, err := st.LoadEventReviewCluster(ctx, first.ClusterID)
+	if err != nil || !ok {
+		t.Fatalf("reload review: ok=%v err=%v", ok, err)
+	}
+	if detail.Summary.Version != first.Version+1 || swapped.Version != detail.Summary.Version {
+		t.Fatalf("versions before=%d restaged=%d reloaded=%d", first.Version, swapped.Version, detail.Summary.Version)
+	}
+	submission.ExpectedVersion = detail.Summary.Version
+	if err := st.ResolveEventReviewCluster(ctx, submission); err != nil {
+		t.Fatalf("fresh resolution: %v", err)
+	}
+	stateA, canonical, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, db, "duplicate-a")
+	stateB, _, _, _ := mustLoadHistoricalDuplicateEventWithholdState(t, db, "duplicate-b")
+	if stateA != string(domain.PublicationStateWithheld) || !canonical.Valid || canonical.Int64 != b || stateB != string(domain.PublicationStateReviewed) {
+		t.Fatalf("got A=%s canonical=%v B=%s, want A withheld in favour of B", stateA, canonical, stateB)
 	}
 }
 

@@ -157,6 +157,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		return result, nil
 	}
 
+	var before string
 	if !ok {
 		clusterID, err := createRepairEventReviewClusterTx(ctx, tx, normalizedInput, now)
 		if err != nil {
@@ -171,6 +172,10 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		}
 		result.Created = true
 	} else {
+		before, err = loadEventReviewDecisionTx(ctx, tx, cluster.ID)
+		if err != nil {
+			return result, err
+		}
 		if err := updateRepairEventReviewClusterMetadataTx(ctx, tx, cluster.ID, normalizedInput, now); err != nil {
 			return result, err
 		}
@@ -276,6 +281,11 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	}
 	if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, cluster.ID, now); err != nil {
 		return result, err
+	}
+	if result.Reused {
+		if err := finishOpenEventReviewRestageTx(ctx, tx, &cluster, before, now); err != nil {
+			return result, err
+		}
 	}
 
 	result.ClusterID = cluster.ID
