@@ -726,7 +726,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 	}
 
 	evidenceFingerprint := singletonReviewStageEvidenceFingerprint(input)
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx, tx, event, evidenceFingerprint, nil, s.sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceFingerprintTx(ctx, tx, event, evidenceFingerprint, nil, s.sourceMetadata); err != nil {
 		return "", false, err
 	} else if len(near) > 0 {
 		if err := tx.Rollback(); err != nil {
@@ -734,7 +734,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 		}
 		committed = true
 		if len(near) == 1 {
-			if err := s.recordStagedConflictEventObservationsAfterRollbackTx(ctx, scope, sourceCtx, near[0].record, event); err != nil {
+			if err := s.recordStagedConflictEventObservationsAfterRollbackTx(ctx, scope, sourceCtx, near[0], event); err != nil {
 				return "", false, err
 			}
 		}

@@ -1193,7 +1193,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	} else if ok {
 		return fmt.Errorf("import review event review cluster %d source identities already belong to live event %d", cluster.ID, record.ID)
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, event, evidence, s.sourceMetadata); err != nil {
 		return err
 	} else if len(near) > 0 {
 		return fmt.Errorf("import review event review cluster %d matches an existing live event too closely", cluster.ID)
@@ -1801,14 +1801,14 @@ func validateImportReviewSupportingTargetTx(ctx context.Context, tx interface {
 	if err != nil {
 		return nil, err
 	}
-	if near, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
+	if near, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, evidence, sourceMetadata); err != nil {
 		return nil, err
 	} else if len(near) > 0 {
 		if len(near) > 1 {
 			return nil, fmt.Errorf("import review event review cluster %d near-title target is ambiguous", cluster.ID)
 		}
-		if near[0].record.ID != targetEventID {
-			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].record.ID, targetEventID)
+		if near[0].ID != targetEventID {
+			return nil, fmt.Errorf("import review event review cluster %d near-title target is live event %d, not target event %d", cluster.ID, near[0].ID, targetEventID)
 		}
 		bases[seedstore.EventReviewImportTargetBasisNearTitle] = true
 	}
@@ -1922,11 +1922,11 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if len(hardBases) > 0 {
 		return fmt.Errorf("import review event review cluster %d has hard target signals; use supporting-source attachment instead", cluster.ID)
 	}
-	nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
+	nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, *evidence, s.sourceMetadata)
 	if err != nil {
 		return err
 	}
-	if len(nearMatches) != 1 || nearMatches[0].record.ID != input.NearTitleEventID {
+	if len(nearMatches) != 1 || nearMatches[0].ID != input.NearTitleEventID {
 		return fmt.Errorf("import review event review cluster %d near-title target does not match event %d", cluster.ID, input.NearTitleEventID)
 	}
 

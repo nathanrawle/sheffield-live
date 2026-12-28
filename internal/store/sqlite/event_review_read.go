@@ -2802,7 +2802,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 			}
 			return nil, result.err
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, result.material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, result.material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
@@ -2813,7 +2813,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 		var nearTargetID int64
 		if len(nearMatches) == 1 {
 			reason = "near-title target disagrees with hard target"
-			nearTargetID = nearMatches[0].record.ID
+			nearTargetID = nearMatches[0].ID
 		}
 		for i := range out {
 			if out[i].EvidenceID != evidenceID || out[i].TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle {
@@ -3087,14 +3087,14 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 		if err != nil {
 			continue
 		}
-		nearMatches, _, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
+		nearMatches, err := supportingNearTitleGuardMatchesForEvidenceTx(ctx, tx, material.Event, row, s.sourceMetadata)
 		if err != nil {
 			return nil, err
 		}
 		if len(nearMatches) != 1 {
 			continue
 		}
-		target := nearMatches[0].record
+		target := nearMatches[0]
 		targets = append(targets, seedstore.EventReviewImportExistingEventTarget{
 			EvidenceID:          row.EvidenceID,
 			EvidenceFingerprint: row.EvidenceFingerprint,
