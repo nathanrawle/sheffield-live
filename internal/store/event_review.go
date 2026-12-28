@@ -333,7 +333,6 @@ type EventReviewClusterEvidenceSummary struct {
 	EvidenceFingerprint string
 	Payload             string
 	LinkedAt            time.Time
-	LinkReason          string
 }
 
 type EventReviewImportCandidateSummary struct {
@@ -424,7 +423,6 @@ type EventReviewImportExistingEventTarget struct {
 	TargetBasis               EventReviewImportTargetBasis
 	SourceIdentityKeys        []string
 	ExactIdentityKeys         []string
-	ResolvedFromWithheld      bool
 	RawLinkedEventID          *int64
 	RawLinkedEventSlug        string
 	RawLinkedPublicationState string
@@ -460,7 +458,6 @@ type EventReviewImportCandidateSourceIdentityStatus struct {
 	RawLinkedEventID          *int64
 	RawLinkedEventSlug        string
 	RawLinkedPublicationState string
-	ResolvedFromWithheld      bool
 	Authoritative             bool
 	ChoiceSelected            bool
 	ChoiceReason              string
@@ -651,7 +648,6 @@ type EventReviewClusterSourceIdentityLinkSummary struct {
 	RawLinkedEventID          *int64
 	RawLinkedEventSlug        string
 	RawLinkedPublicationState string
-	ResolvedFromWithheld      bool
 	Authoritative             bool
 	LinkUpdatedAt             *time.Time
 }

@@ -309,7 +309,6 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 					EvidenceFingerprint: "fingerprint-1",
 					Payload:             `{"payload":"evidence"}`,
 					LinkedAt:            openTime,
-					LinkReason:          "active evidence",
 				},
 			},
 			ClusterIdentityKeys: []store.EventReviewClusterIdentityKeySummary{
