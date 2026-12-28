@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"net/url"
 	"testing"
 	"time"
 )
@@ -222,5 +223,23 @@ func TestParseYellowArchJSONLDScriptEscapedMarkup(t *testing.T) {
 	nodes, found, err := parseYellowArchJSONLDScript(raw)
 	if err != nil || !found || len(nodes) != 1 || nodes[0]["name"] != "Show" {
 		t.Fatalf("escaped script: nodes %v, found %v, error %v", nodes, found, err)
+	}
+}
+
+func TestYellowArchAndTicketJSONLDEventSelection(t *testing.T) {
+	const payload = `[{"@type":"Event","name":"parent","url":"/show","@graph":[
+		{"@type":"MusicEvent","name":"music","url":"/show"},
+		{"@type":["Thing"," event "],"name":"child","url":"/show"}
+	]}]`
+	events, ok, err := parseYellowArchJSONLDScript([]byte(payload))
+	if err != nil || !ok || len(events) != 2 || events[0]["name"] != "child" || events[1]["name"] != "parent" {
+		t.Fatalf("Yellow Arch events = %v, %v", events, err)
+	}
+
+	page := &url.URL{Scheme: "https", Host: "example.com", Path: "/show"}
+	raw := []byte(`<script type="application/ld+json">` + payload + `</script>`)
+	event, err := ticketJSONLDEventForPage(page, raw)
+	if err != nil || event["name"] != "music" {
+		t.Fatalf("first matching ticket event = %v, %v", event, err)
 	}
 }

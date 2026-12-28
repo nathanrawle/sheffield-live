@@ -159,3 +159,13 @@ func TestExtractCorporationDetailLinksDeduplicatesBeforeLimit(t *testing.T) {
 		t.Fatalf("links = %#v, want %#v", got, want)
 	}
 }
+
+func TestParseCorporationStructuredDateTimeFallback(t *testing.T) {
+	got, err := parseCorporationStructuredDateTime("2026-07-16 18:00")
+	if err != nil || formatTime(got) != "2026-07-16T17:00:00Z" {
+		t.Fatalf("space-separated London time = %v, %v", got, err)
+	}
+	if _, err := parseCorporationStructuredDateTime(" "); err == nil || err.Error() != "missing datetime" {
+		t.Fatalf("blank datetime error = %v", err)
+	}
+}

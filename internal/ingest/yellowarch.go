@@ -90,21 +90,23 @@ func parseYellowArchJSONLDScript(raw []byte) ([]map[string]any, bool, error) {
 	}
 
 	var events []map[string]any
-	collectYellowArchEventNodes(payload, &events)
+	collectJSONLDEventNodes(payload, &events, func(value any) bool {
+		return yellowArchNodeHasType(value, "Event")
+	})
 	return events, len(events) > 0, nil
 }
 
-func collectYellowArchEventNodes(value any, events *[]map[string]any) {
+func collectJSONLDEventNodes(value any, events *[]map[string]any, matchesType func(any) bool) {
 	switch typed := value.(type) {
 	case []any:
 		for _, item := range typed {
-			collectYellowArchEventNodes(item, events)
+			collectJSONLDEventNodes(item, events, matchesType)
 		}
 	case map[string]any:
 		if graph, ok := typed["@graph"]; ok {
-			collectYellowArchEventNodes(graph, events)
+			collectJSONLDEventNodes(graph, events, matchesType)
 		}
-		if yellowArchNodeHasType(typed["@type"], "Event") {
+		if matchesType(typed["@type"]) {
 			*events = append(*events, typed)
 		}
 	}
