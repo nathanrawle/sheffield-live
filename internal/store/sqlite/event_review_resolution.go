@@ -2055,8 +2055,6 @@ func insertEventReviewSeparationTx(ctx context.Context, tx interface {
 	if err != nil {
 		return eventReviewResolutionAppliedSeparationSnapshot{}, err
 	}
-	endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID := eventReviewSeparationEndpointValues(endpointA)
-	endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID := eventReviewSeparationEndpointValues(endpointB)
 	_, err = tx.ExecContext(ctx, `
 		INSERT OR IGNORE INTO event_review_separations (
 			endpoint_a_kind,
@@ -2076,7 +2074,11 @@ func insertEventReviewSeparationTx(ctx context.Context, tx interface {
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-	`, string(endpointA.Kind), endpointA.Key, endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID, string(endpointB.Kind), endpointB.Key, endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID, strings.TrimSpace(reason), formatRFC3339UTC(now), formatRFC3339UTC(now))
+	`,
+		string(endpointA.Kind), endpointA.Key, endpointA.EventID, endpointA.EvidenceID, endpointA.IdentityKeyID, endpointA.CanonicalEventID,
+		string(endpointB.Kind), endpointB.Key, endpointB.EventID, endpointB.EvidenceID, endpointB.IdentityKeyID, endpointB.CanonicalEventID,
+		strings.TrimSpace(reason), formatRFC3339UTC(now), formatRFC3339UTC(now),
+	)
 	if err != nil {
 		return eventReviewResolutionAppliedSeparationSnapshot{}, err
 	}
@@ -2112,22 +2114,6 @@ func normalizeEventReviewSeparationEndpointPair(a, b seedstore.EventReviewSepara
 		return b, a, nil
 	}
 	return a, b, nil
-}
-
-func eventReviewSeparationEndpointValues(endpoint seedstore.EventReviewSeparationEndpoint) (eventID, evidenceID, identityKeyID, canonicalEventID any) {
-	if endpoint.EventID != nil {
-		eventID = *endpoint.EventID
-	}
-	if endpoint.EvidenceID != nil {
-		evidenceID = *endpoint.EvidenceID
-	}
-	if endpoint.IdentityKeyID != nil {
-		identityKeyID = *endpoint.IdentityKeyID
-	}
-	if endpoint.CanonicalEventID != nil {
-		canonicalEventID = *endpoint.CanonicalEventID
-	}
-	return eventID, evidenceID, identityKeyID, canonicalEventID
 }
 
 func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input seedstore.EventReviewImportAuthoritativeInput) error {
