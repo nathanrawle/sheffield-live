@@ -162,13 +162,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if err != nil {
 			return result, err
 		}
-		cluster, ok, err = loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion)
-		if err != nil {
-			return result, err
-		}
-		if !ok {
-			return result, fmt.Errorf("event review cluster %d not found after create", clusterID)
-		}
+		cluster = seedstore.EventReviewCluster{ID: clusterID, Status: seedstore.EventReviewClusterStatusOpen, Version: 1}
 		result.Created = true
 	} else {
 		if err := updateRepairEventReviewClusterMetadataTx(ctx, tx, cluster.ID, normalizedInput, now); err != nil {
