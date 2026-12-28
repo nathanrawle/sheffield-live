@@ -33,7 +33,6 @@
     </div>
     <div class="venue-timeline" data-venue-timeline>
       {{range $sectionIndex, $section := .VenueTimelineSections}}
-      {{if .Events}}
         <div class="venue-timeline-day {{venueTimelineToneClass $sectionIndex}}" data-venue-day>
           {{range $index, $event := .Events}}
           <div class="venue-timeline-item">
@@ -47,7 +46,6 @@
           </div>
           {{end}}
         </div>
-      {{end}}
       {{else}}
       <p class="empty-state">No upcoming shows listed for this venue.</p>
       {{end}}
