@@ -232,13 +232,10 @@ type ImportRunSnapshotRow struct {
 	DecodeState       string
 	URL               string
 	FinalURL          string
-	Status            string
-	StatusCode        int
 	StatusDisplay     string
 	ContentType       string
 	ContentLength     int64
 	BodyBytes         int
-	CapturedAtText    string
 	SHA256            string
 	Truncated         bool
 }
@@ -3520,13 +3517,10 @@ func buildImportRunDetail(run ingest.ReplayRun) ImportRunDetail {
 			row.DecodeState = "Metadata available"
 			row.URL = envelope.Metadata.URL
 			row.FinalURL = envelope.Metadata.FinalURL
-			row.Status = envelope.Metadata.Status
-			row.StatusCode = envelope.Metadata.StatusCode
 			row.StatusDisplay = httpStatusDisplay(envelope.Metadata.Status, envelope.Metadata.StatusCode)
 			row.ContentType = envelope.Metadata.ContentType
 			row.ContentLength = envelope.Metadata.ContentLength
 			row.BodyBytes = envelope.Metadata.BodyBytes
-			row.CapturedAtText = envelope.Metadata.CapturedAt
 			row.SHA256 = envelope.SHA256
 			row.Truncated = envelope.Truncated
 		}
