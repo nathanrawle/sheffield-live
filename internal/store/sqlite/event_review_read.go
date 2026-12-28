@@ -1712,12 +1712,6 @@ type eventReviewImportCandidatePayload struct {
 
 type eventReviewImportComparisonCandidate struct {
 	EvidenceID          int64
-	EvidenceFingerprint string
-	SourceID            int64
-	SourceName          string
-	SourceURL           string
-	EventID             *int64
-	EventSlug           string
 	RawSourceName       string
 	RawSourceURL        string
 	RawExternalID       string
@@ -1740,21 +1734,15 @@ type eventReviewImportComparisonCandidate struct {
 
 func newEventReviewImportComparisonCandidate(row seedstore.EventReviewClusterEvidenceSummary, payload eventReviewImportCandidatePayload, candidate seedstore.EventReviewImportCandidateSummary) eventReviewImportComparisonCandidate {
 	analysis := eventReviewImportComparisonCandidate{
-		EvidenceID:          row.EvidenceID,
-		EvidenceFingerprint: row.EvidenceFingerprint,
-		SourceID:            row.SourceID,
-		SourceName:          row.SourceName,
-		SourceURL:           row.SourceURL,
-		EventID:             row.EventID,
-		EventSlug:           row.EventSlug,
-		RawSourceName:       row.SourceName,
-		RawSourceURL:        row.SourceURL,
-		RawExternalID:       strings.TrimSpace(payload.ExternalID),
-		RawCalendarURL:      strings.TrimSpace(payload.CalendarURL),
-		RawTitle:            strings.TrimSpace(payload.Title),
-		RawVenueSlug:        strings.TrimSpace(payload.VenueSlug),
-		RawVenueText:        strings.TrimSpace(payload.VenueText),
-		RawStartAt:          strings.TrimSpace(payload.StartAt),
+		EvidenceID:     row.EvidenceID,
+		RawSourceName:  row.SourceName,
+		RawSourceURL:   row.SourceURL,
+		RawExternalID:  strings.TrimSpace(payload.ExternalID),
+		RawCalendarURL: strings.TrimSpace(payload.CalendarURL),
+		RawTitle:       strings.TrimSpace(payload.Title),
+		RawVenueSlug:   strings.TrimSpace(payload.VenueSlug),
+		RawVenueText:   strings.TrimSpace(payload.VenueText),
+		RawStartAt:     strings.TrimSpace(payload.StartAt),
 	}
 
 	venueSlug := analysis.RawVenueSlug
@@ -2011,16 +1999,10 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 			candidateStatuses = append(candidateStatuses, status)
 			candidateStatusIndex[row.EvidenceID] = len(candidateStatuses) - 1
 			comparisonCandidates = append(comparisonCandidates, eventReviewImportComparisonCandidate{
-				EvidenceID:          row.EvidenceID,
-				EvidenceFingerprint: row.EvidenceFingerprint,
-				SourceID:            row.SourceID,
-				SourceName:          row.SourceName,
-				SourceURL:           row.SourceURL,
-				EventID:             row.EventID,
-				EventSlug:           row.EventSlug,
-				RawSourceName:       row.SourceName,
-				RawSourceURL:        row.SourceURL,
-				ParseWarning:        "payload could not be parsed",
+				EvidenceID:    row.EvidenceID,
+				RawSourceName: row.SourceName,
+				RawSourceURL:  row.SourceURL,
+				ParseWarning:  "payload could not be parsed",
 			})
 			continue
 		}
