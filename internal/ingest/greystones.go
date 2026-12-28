@@ -195,9 +195,6 @@ func greystonesSectionStartAt(section []byte, year int) (time.Time, bool, error)
 
 func greystonesStartAt(meta string, year int) (time.Time, error) {
 	parts := strings.Split(meta, "/")
-	if len(parts) < 2 {
-		return time.Time{}, fmt.Errorf("expected date / time / price")
-	}
 	datePart := strings.TrimSpace(parts[0])
 	timePart := strings.TrimSpace(parts[1])
 	if greystonesMultipleTimes.MatchString(timePart) {
@@ -230,10 +227,7 @@ func greystonesDescription(section []byte) string {
 	matches := greystonesParagraphPattern.FindAllSubmatch(section, -1)
 	parts := make([]string, 0, len(matches))
 	for _, match := range matches {
-		text := ""
-		if len(match) >= 2 {
-			text = semanticDescriptionText(string(match[1]))
-		}
+		text := semanticDescriptionText(string(match[1]))
 		if text == "" {
 			continue
 		}
