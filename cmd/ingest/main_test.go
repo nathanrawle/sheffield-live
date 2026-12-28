@@ -1469,18 +1469,8 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.YellowArchSource {
@@ -1494,7 +1484,7 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"fix", "titles", "-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -1554,18 +1544,8 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.CafeNo9Source {
@@ -1579,7 +1559,7 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"fix", "descriptions", "-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -2779,17 +2759,7 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 	t.Setenv("MEDIA_ROOT", filepath.Join(t.TempDir(), "media"))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(_ context.Context, _ *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(_ context.Context, _ *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		return ingest.Report{
 			Source:      opts.Source,
 			SourceURL:   "https://" + opts.Source + ".example.test/",
@@ -2811,7 +2781,7 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 			Links:  []string{"https://" + opts.Source + ".example.test/calendar.ics"},
 			Totals: ingest.ReportTotals{Links: 1, Candidates: 1, Errors: 1},
 		}, ingest.ErrRunFailed
-	}
+	})
 
 	err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, io.Discard)
 	if !errors.Is(err, ingest.ErrRunFailed) {
@@ -2878,18 +2848,8 @@ func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var wantRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		wantRunID = runID
 		return ingest.Report{
@@ -2907,7 +2867,7 @@ func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 				Skips:      1,
 			},
 		}, nil
-	}
+	})
 
 	if err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, &stderr); err != nil {
 		t.Fatalf("runWithArgs: %v", err)
@@ -3020,23 +2980,9 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	seedCLIStaleSnapshotCleanupRun(t, path)
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var runIDs []int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		runIDs = append(runIDs, runID)
 		return ingest.Report{
@@ -3057,7 +3003,7 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 			}},
 			Totals: ingest.ReportTotals{Candidates: 1},
 		}, nil
-	}
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
@@ -3090,20 +3036,10 @@ func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing
 	seedCLIStaleSnapshotCleanupRun(t, path)
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
-	}
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "fix", "titles", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
@@ -3122,23 +3058,9 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	seedCLIStaleSnapshotCleanupRun(t, path)
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var newRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		newRunID = runID
 		return ingest.Report{
@@ -3160,7 +3082,7 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 			}},
 			Totals: ingest.ReportTotals{Candidates: 1},
 		}, nil
-	}
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
@@ -3189,25 +3111,15 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		if opts.Source == ingest.YellowArchSource {
 			runID = 999999
 		}
 		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
-	}
+	})
 
 	err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -3238,18 +3150,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.YellowArchSource {
@@ -3263,7 +3165,7 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -3315,17 +3217,7 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		location := "External Room"
 		switch opts.Source {
@@ -3355,7 +3247,7 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 			Links:  []string{"https://" + opts.Source + ".example.test/calendar.ics"},
 			Totals: ingest.ReportTotals{Links: 1, Candidates: 1},
 		}, nil
-	}
+	})
 
 	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
 		t.Fatalf("all-sources staged run: %v", err)
@@ -4308,6 +4200,22 @@ func openCLIStore(t *testing.T, path string) *sqlite.Store {
 		}
 	})
 	return st
+}
+
+func stubLiveImport(t *testing.T, importRun func(context.Context, *sqlite.Store, ingest.Fetcher, *ingest.Catalog, ingest.Options) (ingest.Report, error)) {
+	t.Helper()
+
+	originalFetcher := newHTTPFetcher
+	originalRunManual := runManualImport
+	t.Cleanup(func() {
+		newHTTPFetcher = originalFetcher
+		runManualImport = originalRunManual
+	})
+
+	newHTTPFetcher = func(time.Duration, string) (ingest.Fetcher, error) {
+		return fakeFetcher{}, nil
+	}
+	runManualImport = importRun
 }
 
 func openRawDB(t *testing.T, path string) *sql.DB {
