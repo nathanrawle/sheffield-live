@@ -1126,10 +1126,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		Active:                "admin",
 		Now:                   s.now(),
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1170,7 +1168,6 @@ func (s *Server) handleAdminReview(w http.ResponseWriter, r *http.Request) {
 		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: true,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 		EventReviewClusters:   eventReviewClusters,
@@ -1211,10 +1208,8 @@ func (s *Server) handleAdminEventReviewHistory(w http.ResponseWriter, r *http.Re
 		Now:                    s.now(),
 		EventReviewHistoryRows: rows,
 		HasImportHistory:       s.importRunStore != nil,
-		HasImportRunDetail:     s.replayStore != nil,
 		HasEventReviewStorage:  s.eventReviewStore != nil,
 		HasVenueAdmin:          s.hasVenueAdmin(),
-		HasVenueAdminWrites:    s.canWriteVenueAdmin(),
 		HasGenreConfiguration:  s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1253,10 +1248,7 @@ func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
 		MetaDescription:       "Queue of provisional venue rows awaiting validation.",
 		Now:                   now,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
@@ -1310,11 +1302,8 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) {
 		MetaDescription:       "Queue of provisional venue rooms awaiting validation.",
 		Now:                   now,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
-		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 		ProvisionalRooms: buildProvisionalRoomRows(
@@ -1367,12 +1356,8 @@ func (s *Server) handleAdminConfiguration(w http.ResponseWriter, r *http.Request
 		Now:                   s.now(),
 		GenreRules:            rules,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
-		HasRoomAdmin:          s.hasRoomAdmin(),
-		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1513,7 +1498,6 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 		VenueEvents:           sortEventsForDisplay(upcomingEvents(events, s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
 		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
@@ -1591,9 +1575,7 @@ func (s *Server) handleAdminRoomDetail(w http.ResponseWriter, r *http.Request, r
 		RoomEvents:            sortEventsForDisplay(upcomingEvents(filterEventsByRoom(events, room.Slug), s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
 		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
-		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
@@ -1631,8 +1613,6 @@ func (s *Server) handleAdminImportRuns(w http.ResponseWriter, r *http.Request) {
 		HasImportRunDetail:              s.replayStore != nil,
 		HasImportRunEventReviewClusters: s.importRunEventReviewClusterStore != nil,
 		HasEventReviewStorage:           s.eventReviewStore != nil,
-		HasVenueAdmin:                   s.hasVenueAdmin(),
-		HasVenueAdminWrites:             s.canWriteVenueAdmin(),
 		HasGenreConfiguration:           s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1682,11 +1662,9 @@ func (s *Server) handleAdminImportRunDetail(w http.ResponseWriter, r *http.Reque
 		Now:                             s.now(),
 		ImportRunDetail:                 detail,
 		HasImportHistory:                s.importRunStore != nil,
-		HasImportRunDetail:              s.replayStore != nil,
 		HasImportRunEventReviewClusters: s.importRunEventReviewClusterStore != nil,
 		HasEventReviewStorage:           s.eventReviewStore != nil,
 		HasVenueAdmin:                   s.hasVenueAdmin(),
-		HasVenueAdminWrites:             s.canWriteVenueAdmin(),
 		HasGenreConfiguration:           s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -2374,7 +2352,6 @@ func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 	}
 	data.EventReviewDetail = cluster
