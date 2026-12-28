@@ -9,7 +9,6 @@ import (
 
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/ingest"
-	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 )
 
@@ -209,23 +208,6 @@ func replaceEventRoomsTx(ctx context.Context, tx interface {
 			VALUES (?, ?, ?)
 		`, eventID, roomID, i+1); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-func ensureProvisionalRoomsForCandidateInputsTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, inputs []review.CandidateInput) error {
-	for _, input := range inputs {
-		if input.CanonicalEventID != 0 {
-			continue
-		}
-		for _, room := range normalizeRoomsForVenue(input.VenueSlug, input.Rooms) {
-			if _, _, err := ensureVenueRoomTx(ctx, tx, room); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -492,97 +474,4 @@ func loadVenueRoomsForVenue(ctx context.Context, q queryer, venueSlug string) ([
 		return nil, err
 	}
 	return rooms, nil
-}
-
-func replaceReviewCandidateRoomsTx(ctx context.Context, tx execer, candidateID int64, rooms []domain.VenueRoom) error {
-	if candidateID <= 0 {
-		return errors.New("review candidate ID is required")
-	}
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM review_candidate_rooms
-		WHERE candidate_id = ?
-	`, candidateID); err != nil {
-		return err
-	}
-	for i, room := range normalizeReviewCandidateRooms(rooms) {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO review_candidate_rooms (candidate_id, position, room_slug, room_name)
-			VALUES (?, ?, ?, ?)
-		`, candidateID, i+1, room.Slug, room.Name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func normalizeReviewCandidateRooms(rooms []domain.VenueRoom) []domain.VenueRoom {
-	out := make([]domain.VenueRoom, 0, len(rooms))
-	seen := make(map[string]struct{}, len(rooms))
-	for _, room := range rooms {
-		room.Slug = strings.TrimSpace(room.Slug)
-		if room.Slug == "" {
-			room.Slug = ingest.VenueSlugFromText(room.Name)
-		}
-		room.Name = strings.TrimSpace(room.Name)
-		if room.Name == "" {
-			room.Name = room.Slug
-		}
-		if room.Slug == "" || room.Name == "" {
-			continue
-		}
-		if _, ok := seen[room.Slug]; ok {
-			continue
-		}
-		seen[room.Slug] = struct{}{}
-		out = append(out, room)
-	}
-	return out
-}
-
-func hydrateReviewCandidateRooms(ctx context.Context, q queryer, candidates []review.Candidate) error {
-	if len(candidates) == 0 {
-		return nil
-	}
-	positions := make(map[int64][]int, len(candidates))
-	args := make([]any, 0, len(candidates))
-	placeholders := make([]string, 0, len(candidates))
-	for i := range candidates {
-		if candidates[i].ID <= 0 {
-			continue
-		}
-		positions[candidates[i].ID] = append(positions[candidates[i].ID], i)
-		args = append(args, candidates[i].ID)
-		placeholders = append(placeholders, "?")
-	}
-	if len(args) == 0 {
-		return nil
-	}
-
-	rows, err := q.QueryContext(ctx, `
-		SELECT candidate_id, room_slug, room_name
-		FROM review_candidate_rooms
-		WHERE candidate_id IN (`+strings.Join(placeholders, ",")+`)
-		ORDER BY candidate_id, position
-	`, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var candidateID int64
-		var slug string
-		var name string
-		if err := rows.Scan(&candidateID, &slug, &name); err != nil {
-			return err
-		}
-		for _, index := range positions[candidateID] {
-			candidates[index].Rooms = append(candidates[index].Rooms, domain.VenueRoom{
-				VenueSlug: candidates[index].VenueSlug,
-				Slug:      slug,
-				Name:      name,
-			})
-		}
-	}
-	return rows.Err()
 }
