@@ -75,14 +75,7 @@
       <div class="review-summary-value">{{if .NewListingScope}}yes{{else}}no{{end}}</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     <div class="review-summary-row">
       <div class="review-summary-label">Payload warnings</div>
@@ -395,14 +388,7 @@
         <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
       </div>
       <div class="review-summary-row">
-        <div class="review-summary-label">Blocking reasons</div>
-        <div class="review-summary-value">
-          {{if .BlockingReasons}}
-          <ul>
-            {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-          </ul>
-          {{else}}No blocking reasons.{{end}}
-        </div>
+        {{template "reviewBlockingReasons" .}}
       </div>
       <div class="review-summary-row">
         <div class="review-summary-label">Selected evidence</div>
@@ -632,14 +618,7 @@
       <div class="review-summary-value">{{if .Eligible}}yes{{else}}no{{end}}</div>
     </div>
     <div class="review-summary-row">
-      <div class="review-summary-label">Blocking reasons</div>
-      <div class="review-summary-value">
-        {{if .BlockingReasons}}
-        <ul>
-          {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
-        </ul>
-        {{else}}No blocking reasons.{{end}}
-      </div>
+      {{template "reviewBlockingReasons" .}}
     </div>
     {{if .SlugConflictEventID}}
     <div class="review-summary-row">
@@ -1387,4 +1366,15 @@
 {{else}}
   No live match
 {{end}}
+{{end}}
+
+{{define "reviewBlockingReasons"}}
+<div class="review-summary-label">Blocking reasons</div>
+<div class="review-summary-value">
+  {{if .BlockingReasons}}
+  <ul>
+    {{range .BlockingReasons}}<li>{{.}}</li>{{end}}
+  </ul>
+  {{else}}No blocking reasons.{{end}}
+</div>
 {{end}}
