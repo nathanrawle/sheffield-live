@@ -35,7 +35,7 @@ func normalizeRoomsForVenue(venueSlug string, rooms []domain.VenueRoom) []domain
 		if room.Name == "" {
 			room.Name = room.Slug
 		}
-		if room.VenueSlug == "" || room.Slug == "" || room.Name == "" {
+		if room.VenueSlug == "" || room.Slug == "" {
 			continue
 		}
 		key := room.VenueSlug + "\x00" + room.Slug
@@ -49,11 +49,6 @@ func normalizeRoomsForVenue(venueSlug string, rooms []domain.VenueRoom) []domain
 }
 
 func roomSetsConflict(a, b []domain.VenueRoom) bool {
-	a = normalizeRoomsForVenue("", a)
-	b = normalizeRoomsForVenue("", b)
-	if len(a) == 0 || len(b) == 0 {
-		return false
-	}
 	if len(a) != len(b) {
 		return true
 	}
@@ -235,22 +230,6 @@ func ensureVenueRoomTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, room domain.VenueRoom) (int64, domain.VenueRoom, error) {
-	room.VenueSlug = strings.TrimSpace(room.VenueSlug)
-	room.Slug = strings.TrimSpace(room.Slug)
-	if room.Slug == "" {
-		room.Slug = ingest.VenueSlugFromText(room.Name)
-	}
-	room.Name = strings.TrimSpace(room.Name)
-	if room.Name == "" {
-		room.Name = room.Slug
-	}
-	if room.VenueSlug == "" {
-		return 0, domain.VenueRoom{}, errors.New("room venue slug is required")
-	}
-	if room.Slug == "" {
-		return 0, domain.VenueRoom{}, errors.New("room slug is required")
-	}
-
 	if id, existing, ok, err := loadVenueRoomBySlugTx(ctx, tx, room.VenueSlug, room.Slug); err != nil {
 		return 0, domain.VenueRoom{}, err
 	} else if ok {
