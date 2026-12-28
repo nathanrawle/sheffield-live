@@ -2324,37 +2324,6 @@ func countEventsTx(ctx context.Context, q queryer) (int, error) {
 	return count, err
 }
 
-type eventReviewImportReviewListingPayload struct {
-	SourceAuthority                   string                                      `json:"source_authority"`
-	SourceName                        string                                      `json:"source_name,omitempty"`
-	SourceURL                         string                                      `json:"source_url,omitempty"`
-	CalendarURL                       string                                      `json:"calendar_url,omitempty"`
-	Provenance                        string                                      `json:"provenance,omitempty"`
-	ExternalID                        string                                      `json:"candidate_external_id,omitempty"`
-	ExternalIDSourceIdentityDisabled  bool                                        `json:"candidate_external_id_source_identity_disabled,omitempty"`
-	Title                             string                                      `json:"candidate_title,omitempty"`
-	VenueSlug                         string                                      `json:"candidate_venue_slug,omitempty"`
-	VenueText                         string                                      `json:"candidate_venue_text,omitempty"`
-	RoomText                          string                                      `json:"candidate_room_text,omitempty"`
-	Rooms                             []eventReviewImportReviewListingRoomPayload `json:"candidate_rooms,omitempty"`
-	StartAt                           string                                      `json:"candidate_start_at,omitempty"`
-	EndAt                             string                                      `json:"candidate_end_at,omitempty"`
-	Genre                             string                                      `json:"candidate_genre,omitempty"`
-	Status                            string                                      `json:"candidate_status,omitempty"`
-	Description                       string                                      `json:"candidate_description,omitempty"`
-	StartAtInferred                   bool                                        `json:"candidate_start_at_inferred,omitempty"`
-	StartAtBasis                      string                                      `json:"candidate_start_at_basis,omitempty"`
-	ImageURL                          string                                      `json:"candidate_image_url,omitempty"`
-	ImageSourceURL                    string                                      `json:"candidate_image_source_url,omitempty"`
-	ImageAlt                          string                                      `json:"candidate_image_alt,omitempty"`
-	ImageWidth                        int                                         `json:"candidate_image_width,omitempty"`
-	ImageHeight                       int                                         `json:"candidate_image_height,omitempty"`
-	ImageFocusX                       int                                         `json:"candidate_image_focus_x,omitempty"`
-	ImageFocusY                       int                                         `json:"candidate_image_focus_y,omitempty"`
-	SourceURLSourceIdentityDisabled   bool                                        `json:"candidate_source_url_source_identity_disabled,omitempty"`
-	CalendarURLSourceIdentityDisabled bool                                        `json:"candidate_calendar_url_source_identity_disabled,omitempty"`
-}
-
 type eventReviewImportReviewListingRoomPayload struct {
 	VenueSlug string `json:"venue_slug"`
 	Slug      string `json:"slug"`
