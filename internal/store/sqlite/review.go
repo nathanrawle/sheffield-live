@@ -496,9 +496,6 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	if strings.TrimSpace(updated.Status) == "" && strings.TrimSpace(incoming.Status) != "" {
 		updated.Status = incoming.Status
 	}
-	if strings.TrimSpace(updated.Genre) == "" && strings.TrimSpace(incoming.Genre) != "" {
-		updated.Genre = incoming.Genre
-	}
 	if strings.TrimSpace(updated.Description) == "" && strings.TrimSpace(incoming.Description) != "" {
 		updated.Description = incoming.Description
 	}
@@ -528,7 +525,6 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET end_at = ?,
-			genre = ?,
 			status = ?,
 			description = ?,
 			image_url = ?,
@@ -542,7 +538,7 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 			calendar_url = ?,
 			last_checked_at = ?
 		WHERE id = ?
-	`, nullableRFC3339UTC(updated.End), updated.Genre, updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
+	`, nullableRFC3339UTC(updated.End), updated.Status, updated.Description, updated.ImageURL, updated.ImageSourceURL, updated.ImageAlt, updated.ImageWidth, updated.ImageHeight, normalizedImageFocusValue(updated.ImageFocusX), normalizedImageFocusValue(updated.ImageFocusY), updated.OfficialListingURL, updated.CalendarURL, formatRFC3339UTC(updated.LastChecked), existing.ID); err != nil {
 		return err
 	}
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
@@ -550,15 +546,6 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	}
 	if err := refreshEventGenresTx(ctx, tx, existing.ID, updated.Description, nil, incoming.LastChecked); err != nil {
 		return err
-	}
-	if strings.TrimSpace(updated.Genre) != "" {
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE events
-			SET genre = ?
-			WHERE id = ?
-		`, updated.Genre, existing.ID); err != nil {
-			return err
-		}
 	}
 	return nil
 }
