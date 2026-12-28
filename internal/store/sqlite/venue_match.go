@@ -257,26 +257,6 @@ func locationEvidenceHeadLooksAddressLike(value string) bool {
 	return false
 }
 
-func resolveReviewVenueTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, matcher *venueMatcher, candidate review.Candidate) (string, error) {
-	match, err := ensureProvisionalVenueForCandidateTx(ctx, tx, matcher, candidate)
-	if err != nil {
-		return "", err
-	}
-	switch match.status {
-	case venueMatchResolved:
-		return match.slug, nil
-	case venueMatchAmbiguous:
-		return "", fmt.Errorf("venue %q not found", candidate.VenueSlug)
-	case venueMatchNoMatch:
-		return "", fmt.Errorf("venue %q not found", candidate.VenueSlug)
-	default:
-		return "", fmt.Errorf("venue %q not found", candidate.VenueSlug)
-	}
-}
-
 func reviewCandidateFromInput(input review.CandidateInput) review.Candidate {
 	return review.Candidate{
 		CanonicalEventID:                  input.CanonicalEventID,
