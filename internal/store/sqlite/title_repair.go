@@ -722,7 +722,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 	canonicalProposedEvent := eventTitleRepairPayloadEventFromDomainEvent(record.ID, incoming)
 	canonicalPayload.CurrentEvent = &canonicalCurrentEvent
 	canonicalPayload.ProposedEvent = &canonicalProposedEvent
-	canonicalPayload.SourceIdentityKeys = reviewCandidateSourceIdentities(reviewCandidateInputFromEvent(record.Event, "", eventTitleRepairCanonicalProvenance)).Keys()
+	canonicalPayload.SourceIdentityKeys = repairEventSourceIdentityKeys(record.Event)
 	canonicalSourceID, err = loadTitleRepairEvidenceSourceID(ctx, q, canonicalSourceID, record.Event.SourceName, record.Event.SourceURL)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterInput{}, err
@@ -749,7 +749,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 			Role:               "existing_clean_duplicate",
 			Provenance:         eventTitleRepairExistingCleanProvenance,
 			Source:             eventTitleRepairPayloadSource{Name: strings.TrimSpace(conflict.Event.SourceName), URL: strings.TrimSpace(conflict.Event.SourceURL), Authority: string(seedstore.SourceAuthoritySupporting)},
-			SourceIdentityKeys: reviewCandidateSourceIdentities(reviewCandidateInputFromEvent(conflict.Event, "", eventTitleRepairExistingCleanProvenance)).Keys(),
+			SourceIdentityKeys: repairEventSourceIdentityKeys(conflict.Event),
 			ExactIdentityKey:   conflictExactKey,
 			OldTitle:           strings.TrimSpace(conflict.Event.Name),
 			NewTitle:           strings.TrimSpace(incoming.Name),
@@ -892,28 +892,11 @@ func eventTitleRepairPayloadEventFromDomainEvent(id int64, event domain.Event) e
 	}
 }
 
-func reviewCandidateInputFromEvent(event domain.Event, externalID, provenance string) review.CandidateInput {
-	return review.CandidateInput{
-		ExternalID:     strings.TrimSpace(externalID),
-		Name:           strings.TrimSpace(event.Name),
-		VenueSlug:      strings.TrimSpace(event.VenueSlug),
-		StartAt:        formatRFC3339UTC(event.Start),
-		EndAt:          observationTimeText(event.End),
-		Genre:          strings.TrimSpace(event.Genre),
-		Status:         strings.TrimSpace(event.Status),
-		Description:    strings.TrimSpace(event.Description),
-		ImageURL:       strings.TrimSpace(event.ImageURL),
-		ImageSourceURL: strings.TrimSpace(event.ImageSourceURL),
-		ImageAlt:       strings.TrimSpace(event.ImageAlt),
-		ImageWidth:     event.ImageWidth,
-		ImageHeight:    event.ImageHeight,
-		ImageFocusX:    event.ImageFocusX,
-		ImageFocusY:    event.ImageFocusY,
-		SourceName:     strings.TrimSpace(event.SourceName),
-		SourceURL:      firstNonEmptyReviewString(event.OfficialListingURL, event.SourceURL),
-		CalendarURL:    strings.TrimSpace(event.CalendarURL),
-		Provenance:     provenance,
-	}
+func repairEventSourceIdentityKeys(event domain.Event) []string {
+	return ingest.SourceIdentities(ingest.SourceIdentityInput{
+		SourceURL:   firstNonEmptyReviewString(event.OfficialListingURL, event.SourceURL),
+		CalendarURL: strings.TrimSpace(event.CalendarURL),
+	}).Keys()
 }
 
 func eventTitleRepairStagingKey(eventID int64, name, slug string) string {
