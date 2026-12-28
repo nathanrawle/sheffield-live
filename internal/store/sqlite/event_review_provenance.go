@@ -190,22 +190,7 @@ func loadTerminalEventReviewClusterByIdentityHashesTx(ctx context.Context, q que
 		}
 	}
 
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return seedstore.EventReviewCluster{}, false, err
-		}
-		return seedstore.EventReviewCluster{}, false, nil
-	}
-	cluster, err := scanEventReviewClusterRows(rows)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	return cluster, true, nil
+	return scanEventReviewClusterRow(q.QueryRowContext(ctx, query, args...))
 }
 
 func uniqueNonEmptyStrings(values []string) []string {
