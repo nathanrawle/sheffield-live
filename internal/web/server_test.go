@@ -236,7 +236,7 @@ func TestNewServerRequiresExplicitAdminAuthConfig(t *testing.T) {
 }
 
 func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -259,7 +259,7 @@ func TestAdminReviewOmitsLatestImportWithoutImportHistoryStore(t *testing.T) {
 }
 
 func TestAdminLandingPageShowsEventReviewPrimaryCopy(t *testing.T) {
-	server, err := NewServer(testServerDeps(&adminReviewEventReviewStoreStub{}))
+	server, err := NewServer(testServerDeps(&eventReviewOnlyStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 	repairRunID := int64(34)
 	stagingKey := "repair-queue-a"
 	clusterID := int64(41)
-	store := &adminReviewEventReviewStoreStub{
+	store := &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 clusterID,
@@ -444,7 +444,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 
 func TestAdminReviewRendersEventReviewTriageLabels(t *testing.T) {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
-	store := &adminReviewEventReviewStoreStub{
+	store := &eventReviewOnlyStoreStub{
 		clusters: []store.EventReviewClusterSummary{
 			{
 				ID:               41,
@@ -7322,118 +7322,6 @@ func (readOnlyStoreStub) ListEventsForVenue(context.Context, string) ([]domain.E
 func (readOnlyStoreStub) Validate(context.Context) error { return nil }
 
 func (readOnlyStoreStub) Ready(context.Context) error { return nil }
-
-type adminReviewEventReviewStoreStub struct {
-	readOnlyStoreStub
-	clusters                    []store.EventReviewClusterSummary
-	closedClusters              []store.EventReviewClusterHistorySummary
-	detail                      store.EventReviewClusterDetail
-	sourceIdentityChoicesCalled bool
-	sourceIdentityChoicesInput  store.SetEventReviewSourceIdentityChoicesInput
-	sourceIdentityChoicesErr    error
-	discardCalled               bool
-	discardInput                store.EventReviewDiscardInput
-	discardErr                  error
-	resolveCalled               bool
-	resolveInput                store.EventReviewResolutionInput
-	resolveErr                  error
-	keepSeparateCalled          bool
-	keepSeparateInput           store.EventReviewHistoricalDuplicateKeepSeparateInput
-	keepSeparateErr             error
-	overrideActionsCalled       bool
-	overrideActionsInput        store.EventReviewHistoricalDuplicateWithActionsInput
-	overrideActionsErr          error
-	titleSlugConflictCalled     bool
-	titleSlugConflictInput      store.EventReviewTitleRepairSlugConflictInput
-	titleSlugConflictErr        error
-	acceptSupportingCalled      bool
-	acceptSupportingInput       store.EventReviewAcceptSupportingSourceInput
-	acceptSupportingErr         error
-	nearSeparateCalled          bool
-	nearSeparateInput           store.EventReviewImportSeparateAndInsertInput
-	nearSeparateErr             error
-	authoritativeCalled         bool
-	authoritativeInput          store.EventReviewImportAuthoritativeInput
-	authoritativeErr            error
-	supersedeCalled             bool
-	supersedeInput              store.EventReviewSupersedeInput
-	supersedeErr                error
-}
-
-func (s adminReviewEventReviewStoreStub) ListOpenEventReviewClusters(context.Context) ([]store.EventReviewClusterSummary, error) {
-	return s.clusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) ListClosedEventReviewClusters(context.Context, int) ([]store.EventReviewClusterHistorySummary, error) {
-	return s.closedClusters, nil
-}
-
-func (s adminReviewEventReviewStoreStub) LoadEventReviewCluster(_ context.Context, id int64) (store.EventReviewClusterDetail, bool, error) {
-	if s.detail.Summary.ID != id {
-		return store.EventReviewClusterDetail{}, false, nil
-	}
-	return s.detail, true, nil
-}
-
-func (s *adminReviewEventReviewStoreStub) SetEventReviewSourceIdentityChoices(_ context.Context, input store.SetEventReviewSourceIdentityChoicesInput) error {
-	s.sourceIdentityChoicesCalled = true
-	s.sourceIdentityChoicesInput = input
-	return s.sourceIdentityChoicesErr
-}
-
-func (s *adminReviewEventReviewStoreStub) DiscardEventReviewCluster(_ context.Context, input store.EventReviewDiscardInput) error {
-	s.discardCalled = true
-	s.discardInput = input
-	return s.discardErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewCluster(_ context.Context, input store.EventReviewResolutionInput) error {
-	s.resolveCalled = true
-	s.resolveInput = input
-	return s.resolveErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateKeepSeparate(_ context.Context, input store.EventReviewHistoricalDuplicateKeepSeparateInput) error {
-	s.keepSeparateCalled = true
-	s.keepSeparateInput = input
-	return s.keepSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveHistoricalDuplicateWithActions(_ context.Context, input store.EventReviewHistoricalDuplicateWithActionsInput) error {
-	s.overrideActionsCalled = true
-	s.overrideActionsInput = input
-	return s.overrideActionsErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveTitleRepairSlugConflict(_ context.Context, input store.EventReviewTitleRepairSlugConflictInput) error {
-	s.titleSlugConflictCalled = true
-	s.titleSlugConflictInput = input
-	return s.titleSlugConflictErr
-}
-
-func (s *adminReviewEventReviewStoreStub) AcceptEventReviewSupportingSource(_ context.Context, input store.EventReviewAcceptSupportingSourceInput) error {
-	s.acceptSupportingCalled = true
-	s.acceptSupportingInput = input
-	return s.acceptSupportingErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportSeparateAndInsert(_ context.Context, input store.EventReviewImportSeparateAndInsertInput) error {
-	s.nearSeparateCalled = true
-	s.nearSeparateInput = input
-	return s.nearSeparateErr
-}
-
-func (s *adminReviewEventReviewStoreStub) ResolveEventReviewImportAuthoritative(_ context.Context, input store.EventReviewImportAuthoritativeInput) error {
-	s.authoritativeCalled = true
-	s.authoritativeInput = input
-	return s.authoritativeErr
-}
-
-func (s *adminReviewEventReviewStoreStub) SupersedeEventReviewCluster(_ context.Context, input store.EventReviewSupersedeInput) error {
-	s.supersedeCalled = true
-	s.supersedeInput = input
-	return s.supersedeErr
-}
 
 type eventReviewOnlyStoreStub struct {
 	readOnlyStoreStub
