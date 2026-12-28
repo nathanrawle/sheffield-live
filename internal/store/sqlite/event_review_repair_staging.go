@@ -159,7 +159,9 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 
 	var before string
 	if !ok {
-		clusterID, err := createRepairEventReviewClusterTx(ctx, tx, normalizedInput, now)
+		clusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen,
+			&normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, nil, normalizedInput.CanonicalEventID,
+			normalizedInput.ConflictType, normalizedInput.ConflictReason, now)
 		if err != nil {
 			return result, err
 		}
@@ -387,28 +389,6 @@ func eventReviewRepairOptionalInt64(value *int64) string {
 		return ""
 	}
 	return fmt.Sprintf("%d", *value)
-}
-
-func createRepairEventReviewClusterTx(ctx context.Context, tx execer, input seedstore.StageRepairEventReviewClusterInput, now time.Time) (int64, error) {
-	res, err := tx.ExecContext(ctx, `
-		INSERT INTO event_review_clusters (
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		) VALUES (?, 1, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
-	`, string(seedstore.EventReviewClusterStatusOpen), input.StagingKey, input.StagingKeyVersion, input.CanonicalEventID, input.ConflictType, input.ConflictReason, formatRFC3339UTC(now), formatRFC3339UTC(now))
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 func loadEventReviewClusterByStagingKeyVersionTx(ctx context.Context, q queryer, stagingKey string, stagingKeyVersion int) (seedstore.EventReviewCluster, bool, error) {
