@@ -884,10 +884,24 @@ type importReviewCandidateMaterial struct {
 	Now             time.Time
 }
 
+type importReviewVenuePolicy int
+
+const (
+	requireExistingVenue importReviewVenuePolicy = iota
+	createMissingVenue
+)
+
 func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time) (importReviewCandidateMaterial, error) {
+	return buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, mode, now, requireExistingVenue)
+}
+
+func buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, s *Store, cluster seedstore.EventReviewCluster, evidence seedstore.EventReviewClusterEvidenceSummary, selectedSourceKeys []string, entrypoint string, mode reviewSourceIdentityMode, now time.Time, policy importReviewVenuePolicy) (importReviewCandidateMaterial, error) {
 	parsed, err := parseImportReviewCandidatePayload(evidence.Payload)
 	if err != nil {
 		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d payload could not be parsed: %w", cluster.ID, err))
@@ -941,7 +955,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		return importReviewCandidateMaterial{}, importReviewCandidateMaterializationErr(fmt.Errorf("import review event review cluster %d requires a venue", cluster.ID))
 	}
 
-	venue, err := resolveImportReviewVenueTx(ctx, tx, candidateInput)
+	venue, err := resolveImportReviewVenueTx(ctx, tx, candidateInput, policy)
 	if err != nil {
 		return importReviewCandidateMaterial{}, err
 	}
@@ -1069,7 +1083,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if selectedSourceKeys != nil {
 		entrypoint = "import_review_accept_selected_candidate"
 	}
-	material, err := buildImportReviewCandidateMaterialTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now)
+	material, err := buildImportReviewCandidateMaterialWithVenuePolicyTx(ctx, tx, s, cluster, evidence, selectedSourceKeys, entrypoint, reviewSourceIdentitySupporting, now, createMissingVenue)
 	if err != nil {
 		return err
 	}
@@ -2094,7 +2108,10 @@ func parseImportReviewCandidatePayload(payload string) (eventReviewImportCandida
 	return parsed, nil
 }
 
-func resolveImportReviewVenueTx(ctx context.Context, q queryer, candidate review.CandidateInput) (domain.Venue, error) {
+func resolveImportReviewVenueTx(ctx context.Context, q interface {
+	execer
+	queryer
+}, candidate review.CandidateInput, policy importReviewVenuePolicy) (domain.Venue, error) {
 	if venueSlug := strings.TrimSpace(candidate.VenueSlug); venueSlug != "" {
 		venue, ok, err := loadVenueBySlug(ctx, q, venueSlug)
 		if err != nil {
@@ -2109,7 +2126,14 @@ func resolveImportReviewVenueTx(ctx context.Context, q queryer, candidate review
 	if err != nil {
 		return domain.Venue{}, err
 	}
-	match := matcher.matchCandidate(reviewCandidateFromInput(candidate))
+	venueCandidate := reviewCandidateFromInput(candidate)
+	match := matcher.matchCandidate(venueCandidate)
+	if match.status == venueMatchNoMatch && policy == createMissingVenue {
+		match, err = ensureProvisionalVenueForCandidateTx(ctx, q, &matcher, venueCandidate)
+		if err != nil {
+			return domain.Venue{}, err
+		}
+	}
 	switch match.status {
 	case venueMatchResolved:
 		venue, ok, err := loadVenueBySlug(ctx, q, match.slug)

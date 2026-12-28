@@ -3275,11 +3275,84 @@ func TestResolveEventReviewImportAuthoritativeRejectsExpectedTargetMismatchWitho
 	}
 }
 
+func setImportReviewVenueText(t *testing.T, db *sql.DB, fixture importReviewResolutionFixture, name string) {
+	t.Helper()
+	if _, err := db.Exec(`UPDATE event_review_evidence SET payload = json_set(payload, '$.candidate_venue_text', ?) WHERE id = ?`, name, fixture.evidenceID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolveEventReviewClusterCreatesOnlySelectedVenue(t *testing.T) {
+	ctx := context.Background()
+	_, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+	st := mustStoreFromDB(t, db)
+	f := seedImportReviewResolutionFixture(t, db)
+	setImportReviewVenueText(t, db, f, "Brand New Hall")
+	key := insertEventReviewIdentityKeyOK(t, db, "new-hall-hash", seedstore.EventReviewIdentityKeyKindSource, "new-hall-key")
+	if _, err := insertEventReviewEvidenceIdentityKey(t, db, f.evidenceID, key, &f.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := insertEventReviewSourceIdentityChoice(t, db, f.clusterID, f.sourceID, "new-hall-key", true, "selected hall", f.start); err != nil {
+		t.Fatal(err)
+	}
+	payload := importReviewResolutionPayload(t, f.sourceName, f.sourceURL, f.calendarURL, string(seedstore.SourceAuthoritySupporting), f.title, "Other New Hall", "", f.start, f.end, "other-hall")
+	other := insertEventReviewEvidenceOK(t, db, f.sourceID, nil, "other-hall", payload)
+	insertEventReviewClusterEvidenceOK(t, db, f.clusterID, other, true, f.start.Add(time.Minute), nil, "secondary")
+	before := mustCount(t, db, "venues")
+	detail, ok, err := st.LoadEventReviewCluster(ctx, f.clusterID)
+	if err != nil || !ok || detail.ImportReadiness == nil {
+		t.Fatalf("load readiness: ok=%v err=%v", ok, err)
+	}
+	if got := mustCount(t, db, "venues"); got != before {
+		t.Fatalf("venues after readiness = %d, want %d", got, before)
+	}
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{ClusterID: f.clusterID, ExpectedVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustCount(t, db, "venues"); got != before+1 {
+		t.Fatalf("venues after acceptance = %d, want %d", got, before+1)
+	}
+	venue, ok, err := loadVenueBySlug(ctx, db, "brand-new-hall")
+	if err != nil || !ok || venue.ValidationState != domain.ValidationStateProvisional || venue.Origin != domain.OriginLive {
+		t.Fatalf("created venue = %#v, ok=%v err=%v", venue, ok, err)
+	}
+	detail, ok, err = st.LoadEventReviewCluster(ctx, f.clusterID)
+	if err != nil || !ok || detail.Resolution == nil || detail.Resolution.AppliedImportListing == nil {
+		t.Fatalf("load resolution: ok=%v err=%v", ok, err)
+	}
+	if got := detail.Resolution.AppliedImportListing; got.VenueSlug != venue.Slug || got.VenueName != "Brand New Hall" || got.EvidenceID != f.evidenceID {
+		t.Fatalf("applied listing = %#v", got)
+	}
+}
+
+func TestResolveEventReviewClusterRejectsAmbiguousVenue(t *testing.T) {
+	ctx := context.Background()
+	_, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+	st := mustStoreFromDB(t, db)
+	f := seedImportReviewResolutionFixture(t, db)
+	if _, err := insertVenue(ctx, db, domain.Venue{Slug: "another-leadmill", Name: f.venueText, Origin: domain.OriginLive}); err != nil {
+		t.Fatal(err)
+	}
+	before := mustCount(t, db, "venues")
+	err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{ClusterID: f.clusterID, ExpectedVersion: 1})
+	if err == nil || !strings.Contains(err.Error(), "venue is ambiguous") {
+		t.Fatalf("expected ambiguous venue, got %v", err)
+	}
+	if got := mustCount(t, db, "venues"); got != before {
+		t.Fatalf("venues after ambiguity = %d, want %d", got, before)
+	}
+	assertEventReviewClusterState(t, db, f.clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+}
+
 func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateIsPreempted(t *testing.T) {
 	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
 	fixture := seedImportReviewResolutionFixture(t, db)
+	setImportReviewVenueText(t, db, fixture, "Brand New Hall")
+	beforeVenues := mustCount(t, db, "venues")
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 
@@ -3317,6 +3390,9 @@ func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateI
 	}
 
 	assertEventReviewClusterState(t, db, fixture.clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	if got := mustCount(t, db, "venues"); got != beforeVenues {
+		t.Fatalf("venues after rollback = %d, want %d", got, beforeVenues)
+	}
 	if got := mustCount(t, db, "events"); got != beforeEvents {
 		t.Fatalf("events rows = %d, want %d", got, beforeEvents)
 	}
