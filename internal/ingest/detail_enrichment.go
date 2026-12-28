@@ -166,7 +166,9 @@ func detailLinksForSource(cfg sourceConfig, pageURL string, body []byte, candida
 		}
 		return nil
 	case HallamshireHotelSource:
-		return hallamshireHotelDetailLinksFromCandidateURLs(candidates, limit)
+		return collectDetailLinks(candidates, limit, func(candidate EventCandidate) (string, bool) {
+			return hallamshireHotelTrustedDetailURL(candidate.URL)
+		})
 	case DefaultSource:
 		links, err := ExtractSidneyAndMatildaEventDetailLinks(pageURL, body, limit)
 		if err != nil {
@@ -179,31 +181,17 @@ func detailLinksForSource(cfg sourceConfig, pageURL string, body []byte, candida
 }
 
 func detailLinksFromCandidateURLs(candidates []EventCandidate, limit int) []string {
-	links := make([]string, 0, len(candidates))
-	seen := make(map[string]struct{}, len(candidates))
-	for _, candidate := range candidates {
+	return collectDetailLinks(candidates, limit, func(candidate EventCandidate) (string, bool) {
 		link := strings.TrimSpace(firstNonEmpty(candidate.URL, candidate.UID))
-		if link == "" {
-			continue
-		}
-		key := detailURLKey(link)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		links = append(links, link)
-		if limit > 0 && len(links) >= limit {
-			break
-		}
-	}
-	return links
+		return link, link != ""
+	})
 }
 
-func hallamshireHotelDetailLinksFromCandidateURLs(candidates []EventCandidate, limit int) []string {
+func collectDetailLinks(candidates []EventCandidate, limit int, linkFor func(EventCandidate) (string, bool)) []string {
 	links := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
-		link, ok := hallamshireHotelTrustedDetailURL(candidate.URL)
+		link, ok := linkFor(candidate)
 		if !ok {
 			continue
 		}
