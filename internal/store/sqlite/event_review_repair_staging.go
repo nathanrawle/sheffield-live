@@ -539,16 +539,6 @@ func validateEventReviewLiveActionInput(action seedstore.EventReviewLiveActionIn
 }
 
 func deactivateMissingEventReviewClusterEvidenceTx(ctx context.Context, tx execer, clusterID int64, keepEvidenceIDs []int64, now time.Time) error {
-	if len(keepEvidenceIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			UPDATE event_review_cluster_evidence
-			SET active = 0,
-				unlinked_at = ?
-			WHERE cluster_id = ?
-				AND active = 1
-		`, formatRFC3339UTC(now), clusterID)
-		return err
-	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE event_review_cluster_evidence
 		SET active = 0,
@@ -561,16 +551,6 @@ func deactivateMissingEventReviewClusterEvidenceTx(ctx context.Context, tx exece
 }
 
 func deactivateMissingEventReviewClusterIdentityKeysTx(ctx context.Context, tx execer, clusterID int64, keepIdentityKeyIDs map[int64]struct{}, now time.Time) error {
-	if len(keepIdentityKeyIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			UPDATE event_review_cluster_identity_keys
-			SET active = 0,
-				unlinked_at = ?
-			WHERE cluster_id = ?
-				AND active = 1
-		`, formatRFC3339UTC(now), clusterID)
-		return err
-	}
 	keep := sortedInt64Keys(keepIdentityKeyIDs)
 	_, err := tx.ExecContext(ctx, `
 		UPDATE event_review_cluster_identity_keys
@@ -584,13 +564,6 @@ func deactivateMissingEventReviewClusterIdentityKeysTx(ctx context.Context, tx e
 }
 
 func deleteMissingEventReviewChoicesTx(ctx context.Context, tx execer, clusterID int64, table string, keepFieldNames map[string]struct{}) error {
-	if len(keepFieldNames) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			DELETE FROM `+table+`
-			WHERE cluster_id = ?
-		`, clusterID)
-		return err
-	}
 	keep := sortedStringKeys(keepFieldNames)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM `+table+`
@@ -601,13 +574,6 @@ func deleteMissingEventReviewChoicesTx(ctx context.Context, tx execer, clusterID
 }
 
 func deleteMissingEventReviewLiveActionsTx(ctx context.Context, tx execer, clusterID int64, keepEventIDs map[int64]struct{}) error {
-	if len(keepEventIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			DELETE FROM event_review_live_actions
-			WHERE cluster_id = ?
-		`, clusterID)
-		return err
-	}
 	keep := sortedInt64Keys(keepEventIDs)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM event_review_live_actions
