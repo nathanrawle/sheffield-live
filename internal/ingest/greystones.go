@@ -111,7 +111,7 @@ func greystonesMonthURL(base *url.URL, raw string) (string, bool) {
 		return "", false
 	}
 	resolved := base.ResolveReference(parsed)
-	if normalizeCorporationHost(resolved.Host) != normalizeCorporationHost(base.Host) {
+	if sameHostKey(resolved.Host) != sameHostKey(base.Host) {
 		return "", false
 	}
 	if !greystonesMonthPathPattern.MatchString(strings.ToLower(resolved.EscapedPath())) {
