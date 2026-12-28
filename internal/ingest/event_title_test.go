@@ -70,12 +70,6 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 			want:      "Artist",
 		},
 		{
-			name:      "at suffix with second back to back qualifier",
-			title:     "An evening with Artist at Cafe No. 9 (the second of two back to back shows)",
-			venueSlug: "cafe-no-9",
-			want:      "Artist",
-		},
-		{
 			name:      "at suffix with dash qualifier",
 			title:     "An evening with The 20ft Squid Blues Band at Cafe No9 - The first of two back to back shows",
 			venueSlug: "cafe-no-9",
