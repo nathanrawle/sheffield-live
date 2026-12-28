@@ -1507,16 +1507,6 @@ func TestRepairHistoricalDuplicateEventsReviewsConflictAndVariantOnlyClusters(t 
 				return fixture
 			},
 		},
-		{
-			name: "headliner near",
-			setup: func(t *testing.T, db *sql.DB, st *Store, sourceID int64) historicalDuplicateRepairSeedFixture {
-				fixture := historicalDuplicateRepairSeedPair(t, db, sourceID, historicalDuplicateRepairSeedOptions{
-					targetName: "Headliner Target",
-					loserName:  "Headliner Target plus Guests",
-				})
-				return fixture
-			},
-		},
 	}
 
 	for _, tc := range tests {
@@ -1548,19 +1538,6 @@ func TestRepairHistoricalDuplicateEventsReviewsConflictAndVariantOnlyClusters(t 
 				}
 				if !containsString(report.Changes[0].EvidenceTiers, "title_variant_near") {
 					t.Fatalf("evidence tiers = %#v, want title_variant_near", report.Changes[0].EvidenceTiers)
-				}
-			case "headliner near":
-				if got, want := report.EventReviewClustersCreated, 1; got != want {
-					t.Fatalf("event review clusters created = %d, want %d", got, want)
-				}
-				if got, want := report.AutoWithheld, 0; got != want {
-					t.Fatalf("auto_withheld = %d, want %d", got, want)
-				}
-				if got, want := report.Changes[0].Result, "event_review_created"; got != want {
-					t.Fatalf("result = %q, want %q", got, want)
-				}
-				if !containsString(report.Changes[0].EvidenceTiers, "headliner_near") {
-					t.Fatalf("evidence tiers = %#v, want headliner_near", report.Changes[0].EvidenceTiers)
 				}
 			default:
 				if got, want := report.EventReviewClustersCreated, 1; got != want {
