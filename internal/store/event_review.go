@@ -273,12 +273,9 @@ type StageRepairEventReviewClusterInput struct {
 
 type StageRepairEventReviewClusterResult struct {
 	ClusterID      int64
-	Version        int
 	Status         EventReviewClusterStatus
 	Created        bool
-	Reused         bool
 	TerminalReused bool
-	EvidenceIDs    []int64
 }
 
 type EventReviewClusterSummary struct {
