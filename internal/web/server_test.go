@@ -4743,6 +4743,32 @@ func TestSQLiteAdminRoomsShowStagedProvisionalRoom(t *testing.T) {
 	assertContains(t, detailBody, "No upcoming linked events for this provisional room.")
 }
 
+func TestAdminRoomDetailShowsBothFormsWithoutVenueAdminWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := sqlitestore.Open(path)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer st.Close()
+	seedAdminVenueFixtures(t, path)
+	seedAdminRoomFixture(t, path, "quiet-room", "courtyard-stage", "Courtyard Stage", 1)
+
+	type roomOnlyStore struct {
+		store.CatalogStore
+		RoomAdminStore
+	}
+	server, err := NewServer(testServerDeps(roomOnlyStore{st, st}))
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	body := renderPath(t, server, "/admin/rooms/quiet-room/courtyard-stage")
+	assertContains(t, body, `name="action" value="validate"`)
+	assertContains(t, body, "Validate room")
+	assertContains(t, body, `name="action" value="save"`)
+	assertContains(t, body, "Save room fields")
+}
+
 func TestSQLiteAdminVenuesListOnlyProvisionalVenues(t *testing.T) {
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
