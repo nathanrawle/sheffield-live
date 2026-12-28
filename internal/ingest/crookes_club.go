@@ -201,12 +201,9 @@ func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
 			continue
 		}
 
-		candidate, skip, ok, err := crookesClubHomepageCandidate(pageURL, title, lines)
+		candidate, skip, err := crookesClubHomepageCandidate(pageURL, title, lines)
 		if err != nil {
 			result.Errors = append(result.Errors, err.Error())
-			continue
-		}
-		if !ok {
 			continue
 		}
 		if skip.Reason != "" {
@@ -242,18 +239,14 @@ func parseCrookesClubLoungePage(pageURL string, raw []byte) ParseResult {
 			continue
 		}
 
-		artistLine, nextIndex := crookesClubNextNonEmptyLine(lines, i+1)
-		if artistLine == "" || crookesClubDateOnly(artistLine) {
+		if i+1 >= len(lines) || crookesClubDateOnly(lines[i+1]) {
 			result.Skips = append(result.Skips, ParseSkip{Reason: "missing artist"})
 			continue
 		}
 
-		candidate, skip, ok, err := crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime, hasDefaultTime, lines[i:nextIndex])
+		candidate, skip, err := crookesClubLoungeCandidate(pageURL, dateLine, lines[i+1], defaultTime, hasDefaultTime, lines[i:i+2])
 		if err != nil {
 			result.Errors = append(result.Errors, err.Error())
-			continue
-		}
-		if !ok {
 			continue
 		}
 		if skip.Reason != "" {
@@ -265,12 +258,12 @@ func parseCrookesClubLoungePage(pageURL string, raw []byte) ParseResult {
 		}
 		seen[candidate.UID] = struct{}{}
 		result.Candidates = append(result.Candidates, candidate)
-		i = nextIndex - 1
+		i++
 	}
 	return result
 }
 
-func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventCandidate, ParseSkip, bool, error) {
+func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventCandidate, ParseSkip, error) {
 	skip := ParseSkip{Summary: title}
 	combined := strings.ToLower(title + "\n" + strings.Join(lines, "\n"))
 	for _, word := range crookesClubHomepageSkipWords {
@@ -281,14 +274,14 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 			} else {
 				skip.Reason = "non-music social event"
 			}
-			return EventCandidate{}, skip, true, nil
+			return EventCandidate{}, skip, nil
 		}
 	}
 
 	dateLine, dateIndex := crookesClubFindDateLine(lines)
 	if dateLine == "" {
 		skip.Reason = "missing event date"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	yearText := crookesClubFindYear(lines[dateIndex:])
@@ -298,7 +291,7 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 	if yearText == "" {
 		skip.Reason = "missing deterministic year"
 		skip.Filtered = crookesClubDateOnly(dateLine)
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	timeText := crookesClubFindTime(lines[dateIndex:])
@@ -308,31 +301,26 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 	if timeText == "" {
 		skip.Reason = "missing event start time"
 		skip.Filtered = crookesClubDateOnlyCard(lines, dateIndex)
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	startAt, err := crookesClubStartAt(dateLine, yearText, timeText)
 	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, fmt.Errorf("parse Crookes Club homepage date for %q: %w", title, err)
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Crookes Club homepage date for %q: %w", title, err)
 	}
 
 	candidate := crookesClubBaseCandidate(pageURL, title, crookesClubConcertRoomName, "concert-room", startAt)
-	return candidate, ParseSkip{}, true, nil
+	return candidate, ParseSkip{}, nil
 }
 
-func crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime string, hasDefaultTime bool, lines []string) (EventCandidate, ParseSkip, bool, error) {
-	title := crookesClubCleanText(artistLine)
+func crookesClubLoungeCandidate(pageURL, dateLine, title, defaultTime string, hasDefaultTime bool, lines []string) (EventCandidate, ParseSkip, error) {
 	skip := ParseSkip{Summary: title}
-	if title == "" {
-		skip.Reason = "missing artist"
-		return EventCandidate{}, skip, true, nil
-	}
 
 	yearText := crookesClubFindYear([]string{dateLine})
 	if yearText == "" {
 		skip.Reason = "missing deterministic year"
 		skip.Filtered = crookesClubDateOnly(dateLine)
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	timeText := crookesClubFindTime(lines)
@@ -341,16 +329,16 @@ func crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime strin
 	}
 	if timeText == "" {
 		skip.Reason = "missing event start time"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	startAt, err := crookesClubStartAt(dateLine, yearText, timeText)
 	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, fmt.Errorf("parse Crookes Club lounge date for %q: %w", title, err)
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Crookes Club lounge date for %q: %w", title, err)
 	}
 
 	candidate := crookesClubBaseCandidate(pageURL, title, crookesClubLoungeRoomName, "lounge", startAt)
-	return candidate, ParseSkip{}, true, nil
+	return candidate, ParseSkip{}, nil
 }
 
 func crookesClubBaseCandidate(pageURL, title, roomName, roomSlug string, startAt time.Time) EventCandidate {
@@ -500,9 +488,6 @@ func crookesClubStartAt(dateLine, yearText, timeText string) (time.Time, error) 
 	if year == "" {
 		year = strings.TrimSpace(yearText)
 	}
-	if year == "" {
-		return time.Time{}, fmt.Errorf("missing year in %q", dateLine)
-	}
 
 	tm, err := crookesClubParseClock(timeText)
 	if err != nil {
@@ -552,13 +537,4 @@ func crookesClubEventUID(roomSlug, title string, startAt time.Time) string {
 		normalizedTitle,
 		startAt.UTC().Format(time.RFC3339),
 	}, "|")
-}
-
-func crookesClubNextNonEmptyLine(lines []string, start int) (string, int) {
-	for i := start; i < len(lines); i++ {
-		if line := crookesClubCleanText(lines[i]); line != "" {
-			return line, i + 1
-		}
-	}
-	return "", len(lines)
 }
