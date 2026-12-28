@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -2759,17 +2760,7 @@ func marshalEventReviewHistoricalDuplicateKeepSeparateResolutionSnapshot(cluster
 }
 
 func sameInt64Set(a, b []int64) bool {
-	left := uniqueInt64s(a)
-	right := uniqueInt64s(b)
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(uniqueInt64s(a), uniqueInt64s(b))
 }
 
 func insertEventReviewResolutionTx(ctx context.Context, tx execer, clusterID int64, status seedstore.EventReviewResolutionStatus, snapshot, discardReason string, now time.Time) (int64, error) {
