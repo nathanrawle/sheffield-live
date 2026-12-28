@@ -880,9 +880,8 @@ type batchManualIngestResult struct {
 }
 
 type batchSourceResult struct {
-	Result    batchManualIngestResult
-	LogResult manualRunExecution
-	Err       error
+	Result batchManualIngestResult
+	Err    error
 }
 
 type eventReviewClusterReport struct {
@@ -1468,14 +1467,11 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 		}
 		results = append(results, batchResult)
 
-		logResult := sourceResult.LogResult
-		if logResult.Report.Source == "" && logResult.Report.ImportRunID == 0 {
-			logResult.Report = batchResult.Report
-		}
-		if logResult.Err == nil {
-			logResult.Err = sourceResult.Err
-		}
-		logIngestSourceFinished(logger, source, logResult)
+		logIngestSourceFinished(logger, source, manualRunExecution{
+			Report:              batchResult.Report,
+			EventReviewClusters: batchResult.EventReviewClusters,
+			Err:                 sourceResult.Err,
+		})
 	}
 	if summary != nil {
 		summary.Source = ""
@@ -1515,17 +1511,12 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 func runAllSources(ctx context.Context, st *sqlite.Store, fetcher ingest.Fetcher, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	err := runSourceBatch(catalog.Keys(), stdout, logger, summary, errors.New("one or more source ingests failed"), func(source string) batchSourceResult {
 		result := runSingleManualSource(ctx, st, fetcher, catalog, cfg, source)
-		batchResult := batchManualIngestResult{
-			Report: result.Report,
-		}
-		if result.EventReviewClusters != nil {
-			stageCopy := *result.EventReviewClusters
-			batchResult.EventReviewClusters = &stageCopy
-		}
 		return batchSourceResult{
-			Result:    batchResult,
-			LogResult: result,
-			Err:       result.Err,
+			Result: batchManualIngestResult{
+				Report:              result.Report,
+				EventReviewClusters: result.EventReviewClusters,
+			},
+			Err: result.Err,
 		}
 	})
 	if err == nil && !cfg.dryRun {
@@ -1581,9 +1572,8 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 			}
 		}
 		return batchSourceResult{
-			Result:    batchResult,
-			LogResult: manualRunExecution{Report: report, Err: runErr},
-			Err:       runErr,
+			Result: batchResult,
+			Err:    runErr,
 		}
 	})
 	runAutomaticSnapshotCleanup(ctx, st, logger)
