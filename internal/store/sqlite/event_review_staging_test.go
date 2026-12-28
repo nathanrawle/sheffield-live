@@ -2528,7 +2528,7 @@ func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t
 			var eventID *int64
 			if successor {
 				insertLegacyEvent(t, db, "different-event", lookupStoreVenueID(t, db, "leadmill"), sourceID, domain.OriginLive)
-				eventID = int64Ptr(lookupEventIDBySlug(t, db, "different-event"))
+				eventID = int64Ptr(mustEventIDBySlug(t, db, "different-event"))
 			}
 			runID := mustCreateImportRun(t, st, name)
 			result, err := st.StageEventReviewEvidence(context.Background(), seedstore.StageEventReviewEvidenceInput{

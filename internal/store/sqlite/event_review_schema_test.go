@@ -411,9 +411,9 @@ func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
 		for _, slug := range []string{"original", "replacement", "survivor"} {
 			insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
 		}
-		original := lookupEventIDBySlug(t, db, "original")
-		replacement := lookupEventIDBySlug(t, db, "replacement")
-		survivor := lookupEventIDBySlug(t, db, "survivor")
+		original := mustEventIDBySlug(t, db, "original")
+		replacement := mustEventIDBySlug(t, db, "replacement")
+		survivor := mustEventIDBySlug(t, db, "survivor")
 		withhold := func(id, target int64) {
 			t.Helper()
 			if _, err := db.Exec(`

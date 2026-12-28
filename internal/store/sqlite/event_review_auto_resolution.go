@@ -390,9 +390,9 @@ func applyCanonicalExactAutoResolutionProvenanceTx(ctx context.Context, tx inter
 		if !recordSupportingProvenance || candidate.SourceAuthority != seedstore.SourceAuthoritySupporting {
 			continue
 		}
-		incoming, ok, err := eventReviewClusterAutoResolutionEvent(candidate, now)
-		if err != nil || !ok {
-			return eventRecord{}, false, err
+		incoming, ok := eventReviewClusterAutoResolutionEvent(candidate, now)
+		if !ok {
+			return eventRecord{}, false, nil
 		}
 		matchingCandidates = append(matchingCandidates, candidate.Candidate)
 		sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, candidate.SourceName, candidate.SourceURL, "", "", "", candidate.CandidateInput, "event_review_canonical_exact_match")

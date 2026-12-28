@@ -111,8 +111,7 @@ func (s *Store) CleanupMedia(ctx context.Context, opts MediaCleanupOptions) (Med
 	if err != nil {
 		return MediaCleanupReport{}, fmt.Errorf("load %s location: %w", mediaCleanupLocationName, err)
 	}
-	opts.MediaURLPrefix = normalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
-	opts.ExistingFiles = normalizedStoragePathList(opts.ExistingFiles)
+	opts.MediaURLPrefix = NormalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

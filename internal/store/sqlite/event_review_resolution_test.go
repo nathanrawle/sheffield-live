@@ -38,7 +38,7 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "discard-event-review-cluster", venueID, sourceID, domain.OriginLive)
 
-	canonicalID := lookupEventIDBySlug(t, db, "discard-event-review-cluster")
+	canonicalID := mustEventIDBySlug(t, db, "discard-event-review-cluster")
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &canonicalID)
 	beforeEvents := mustCount(t, db, "events")
 	beforeSources := mustCount(t, db, "sources")
@@ -143,10 +143,9 @@ func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T)
 }
 
 func TestDiscardEventReviewClusterRollsBackRejectedClose(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	before := mustCount(t, db, "event_review_resolutions")
 	if _, err := db.Exec(`
@@ -1039,7 +1038,7 @@ func TestResolveTitleRepairSlugConflictRollsBackOnUnrelatedAlias(t *testing.T) {
 		t.Fatalf("expected alias conflict, got %v", err)
 	}
 	assertEventReviewClusterState(t, db, fixture.clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
-	if got := lookupEventIDBySlug(t, db, fixture.oldSlug); got != fixture.eventID {
+	if got := mustEventIDBySlug(t, db, fixture.oldSlug); got != fixture.eventID {
 		t.Errorf("original event = %d, want %d", got, fixture.eventID)
 	}
 	if target, _, _ := mustLoadSlugAlias(t, db, fixture.oldSlug); target != otherID {
@@ -1617,10 +1616,9 @@ func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
 
 func TestResolveEventReviewClusterMatchesImportVenueByRawLocation(t *testing.T) {
 	ctx := context.Background()
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	wantVenueID := lookupStoreVenueID(t, db, "sidney-and-matilda")
 	if _, err := db.Exec(`
@@ -3231,9 +3229,8 @@ func setImportReviewVenueText(t *testing.T, db *sql.DB, fixture importReviewReso
 
 func TestResolveEventReviewClusterCreatesOnlySelectedVenue(t *testing.T) {
 	ctx := context.Background()
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
-	st := mustStoreFromDB(t, db)
 	f := seedImportReviewResolutionFixture(t, db)
 	setImportReviewVenueText(t, db, f, "Brand New Hall")
 	key := insertEventReviewIdentityKeyOK(t, db, "new-hall-hash", seedstore.EventReviewIdentityKeyKindSource, "new-hall-key")
@@ -3275,9 +3272,8 @@ func TestResolveEventReviewClusterCreatesOnlySelectedVenue(t *testing.T) {
 
 func TestResolveEventReviewClusterRejectsAmbiguousVenue(t *testing.T) {
 	ctx := context.Background()
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
-	st := mustStoreFromDB(t, db)
 	f := seedImportReviewResolutionFixture(t, db)
 	if _, err := insertVenue(ctx, db, domain.Venue{Slug: "another-leadmill", Name: f.venueText, Origin: domain.OriginLive}); err != nil {
 		t.Fatal(err)
