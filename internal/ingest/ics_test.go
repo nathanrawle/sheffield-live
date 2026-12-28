@@ -1,6 +1,9 @@
 package ingest
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseICS(t *testing.T) {
 	result := ParseICS(readFixture(t, "sidney.ics"))
@@ -44,7 +47,7 @@ func TestParseICS(t *testing.T) {
 		if i >= len(result.Skips) {
 			t.Fatalf("missing skip %d", i)
 		}
-		if !hasPrefix(result.Skips[i].Reason, want) {
+		if !strings.HasPrefix(result.Skips[i].Reason, want) {
 			t.Fatalf("skip %d reason = %q, want prefix %q", i, result.Skips[i].Reason, want)
 		}
 	}
@@ -217,11 +220,4 @@ func TestParseICSPreservesFoldedRawLocationEvidence(t *testing.T) {
 	if got, want := candidate.LocationRaw, "Memorial Hall\\, Barkers Pool\\,Sheffield\\, S1 2JA"; got != want {
 		t.Fatalf("location raw = %q, want %q", got, want)
 	}
-}
-
-func hasPrefix(value, prefix string) bool {
-	if len(value) < len(prefix) {
-		return false
-	}
-	return value[:len(prefix)] == prefix
 }
