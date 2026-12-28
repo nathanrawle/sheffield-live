@@ -488,7 +488,7 @@ func writeHistoricalDuplicateWithheldStateTx(ctx context.Context, tx interface {
 	if rowsAffected != 1 {
 		return fmt.Errorf("event %d not found", eventID)
 	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, eventID, repairRunID, now); err != nil {
+	if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, eventID, "historical duplicate listing", repairRunID, now); err != nil {
 		return err
 	}
 	return historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now)
@@ -1292,20 +1292,6 @@ func historicalDuplicateRepairCanonicalEventIDFromDB(ctx context.Context, q quer
 		return canonicalID.Int64
 	}
 	return 0
-}
-
-func historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx context.Context, tx interface {
-	execer
-	queryer
-}, loserID int64, repairRunID int64, now time.Time) error {
-	rows, err := loadActiveExactIdentityRowsByEventTx(ctx, tx, loserID)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now)
 }
 
 func historicalDuplicateRepairEnsureSlugAliasTx(ctx context.Context, tx interface {
