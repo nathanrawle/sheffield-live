@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -683,8 +684,8 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 		CandidateImageFocusY:                       candidate.ImageFocusY,
 		CandidateSourceURLSourceIdentityDisabled:   candidate.SourceURLSourceIdentityDisabled,
 		CandidateCalendarURLSourceIdentityDisabled: candidate.CalendarURLSourceIdentityDisabled,
-		SourceIdentityKeys:                         reviewStageUniqueSortedKeys(sourceIdentityKeys),
-		ExactIdentityKeys:                          reviewStageUniqueSortedKeys(exactIdentityKeys),
+		SourceIdentityKeys:                         sourceIdentityKeys,
+		ExactIdentityKeys:                          exactIdentityKeys,
 	})
 
 	return seedstore.StageEventReviewEvidenceInput{
@@ -745,7 +746,8 @@ func reviewStageEventReviewSourceIdentityKeys(cluster ReviewStageClusterInput, c
 	if key := strings.TrimSpace(cluster.AuthoritativeSourceEventKey); key != "" {
 		keys = append(keys, key)
 	}
-	return reviewStageUniqueSortedKeys(keys)
+	slices.Sort(keys)
+	return slices.Compact(keys)
 }
 
 func reviewStageExactIdentityKeys(candidate review.CandidateInput) []string {
@@ -806,25 +808,4 @@ func reviewStageEventReviewEvidenceFingerprint(material []byte) string {
 	writeReviewStageHashPart(sum, "event-review-evidence:v1")
 	writeReviewStageHashPart(sum, string(material))
 	return "v1:" + hex.EncodeToString(sum.Sum(nil))
-}
-
-func reviewStageUniqueSortedKeys(keys []string) []string {
-	if len(keys) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(keys))
-	out := make([]string, 0, len(keys))
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
 }
