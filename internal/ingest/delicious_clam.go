@@ -364,7 +364,7 @@ func deliciousClamListingDateIsCurrentOrFuture(anchor, prefix []byte, attrs map[
 }
 
 func deliciousClamDateIsCurrentOrFuture(value time.Time, now time.Time) bool {
-	loc := deliciousClamLondonLocation()
+	loc := londonLocationOrUTC()
 	localValue := value.In(loc)
 	localNow := now.In(loc)
 	eventDate := time.Date(localValue.Year(), localValue.Month(), localValue.Day(), 0, 0, 0, 0, loc)
@@ -397,7 +397,7 @@ func deliciousClamPreferredTimeText(line string) string {
 }
 
 func deliciousClamParseDate(value string) (time.Time, error) {
-	loc := deliciousClamLondonLocation()
+	loc := londonLocationOrUTC()
 
 	if match := deliciousClamSlashDatePattern.FindStringSubmatch(value); len(match) == 4 {
 		day, err := strconv.Atoi(strings.TrimLeft(match[1], "0"))
@@ -425,12 +425,4 @@ func deliciousClamParseDate(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unsupported Delicious Clam date %q", value)
-}
-
-func deliciousClamLondonLocation() *time.Location {
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
 }
