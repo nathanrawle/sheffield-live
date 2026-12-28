@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -2321,17 +2322,7 @@ func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, 
 }
 
 func sameInt64Set(a, b []int64) bool {
-	left := uniqueInt64s(a)
-	right := uniqueInt64s(b)
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(uniqueInt64s(a), uniqueInt64s(b))
 }
 
 type eventReviewClose struct {
