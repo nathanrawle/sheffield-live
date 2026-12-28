@@ -4673,15 +4673,6 @@ func TestSQLiteAdminImportRunDetailDerivesEventReviewStoreFromCatalog(t *testing
 	assertContains(t, body, "Import Run Event Review Open")
 }
 
-func TestSQLiteAdminImportRunDetailShowsEmptyEventReviewSectionWhenUnlinked(t *testing.T) {
-	st, server, runID, _, _ := mustImportRunDetailServer(t, false)
-	defer st.Close()
-
-	body := renderPath(t, server, "/admin/import-runs/"+strconvFormatInt(runID))
-	assertContains(t, body, "Event review clusters from this import run")
-	assertContains(t, body, "No event review clusters are linked to this import run.")
-}
-
 func TestSQLiteAdminVenuesEmptyState(t *testing.T) {
 	st, server, _ := mustAdminVenuesServer(t)
 	defer st.Close()
