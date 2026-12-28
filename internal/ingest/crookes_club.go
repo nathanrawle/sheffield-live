@@ -17,7 +17,6 @@ var (
 	crookesClubTicketInfo        = regexp.MustCompile(`(?is)<h2\b[^>]*>\s*Event information\s*</h2>\s*<main\b[^>]*>(.*?)</main>`)
 	crookesClubTicketSubtitle    = regexp.MustCompile(`(?is)<p\b[^>]*\sclass=["']subtitle["'][^>]*>(.*?)</p>`)
 	crookesClubTicketBreak       = regexp.MustCompile(`(?i)<br\s*/?>[ \t]*\r?\n`)
-	crookesClubHeadingPattern    = regexp.MustCompile(`(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]>`)
 	crookesClubHiddenTextPattern = regexp.MustCompile(`(?is)<div\b[^>]*\saria-hidden\s*=\s*["']true["'][^>]*>[^<]*</div>`)
 	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s*)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
 	crookesClubTimePattern       = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*[ap]m|\d{2}:\d{2})\b`)
@@ -112,7 +111,7 @@ func crookesClubEventsSection(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !crookesClubHeadingPattern.Match(section) || !crookesClubDatePattern.Match(section) {
+	if !htmlHeadingPattern.Match(section) || !crookesClubDatePattern.Match(section) {
 		return nil, fmt.Errorf("no dated Crookes Club events found")
 	}
 	return section, nil
@@ -176,7 +175,7 @@ func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
 		return ParseResult{Errors: []string{err.Error()}}
 	}
 
-	matches := crookesClubHeadingPattern.FindAllSubmatchIndex(section, -1)
+	matches := htmlHeadingPattern.FindAllSubmatchIndex(section, -1)
 	if len(matches) == 0 {
 		return ParseResult{Errors: []string{"no Crookes Club homepage event headings found"}}
 	}
@@ -186,7 +185,7 @@ func parseCrookesClubHomepagePage(pageURL string, raw []byte) ParseResult {
 	for i, match := range matches {
 		// Historical UIDs include HTML entities. Display titles are decoded after parsing.
 		heading := string(section[match[2]:match[3]])
-		title := crookesClubCleanText(labeledFieldTagPattern.ReplaceAllString(heading, ""))
+		title := normalizeEventTitleSpacing(labeledFieldTagPattern.ReplaceAllString(heading, ""))
 		if title == "" {
 			continue
 		}
@@ -237,7 +236,7 @@ func parseCrookesClubLoungePage(pageURL string, raw []byte) ParseResult {
 	var result ParseResult
 	seen := make(map[string]struct{}, len(lines))
 	for i := 0; i < len(lines); i++ {
-		dateLine := crookesClubCleanText(lines[i])
+		dateLine := normalizeEventTitleSpacing(lines[i])
 		if !crookesClubIsLoungeDateLine(dateLine) {
 			continue
 		}
@@ -321,7 +320,7 @@ func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventC
 }
 
 func crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime string, hasDefaultTime bool, lines []string) (EventCandidate, ParseSkip, bool, error) {
-	title := crookesClubCleanText(artistLine)
+	title := normalizeEventTitleSpacing(artistLine)
 	skip := ParseSkip{Summary: title}
 	if title == "" {
 		skip.Reason = "missing artist"
@@ -356,7 +355,7 @@ func crookesClubLoungeCandidate(pageURL, dateLine, artistLine, defaultTime strin
 func crookesClubBaseCandidate(pageURL, title, roomName, roomSlug string, startAt time.Time) EventCandidate {
 	return EventCandidate{
 		UID:         crookesClubEventUID(roomSlug, title, startAt),
-		Summary:     crookesClubCleanText(title),
+		Summary:     normalizeEventTitleSpacing(title),
 		Location:    crookesClubVenueName,
 		LocationRaw: crookesClubVenueName,
 		RoomText:    roomName,
@@ -387,8 +386,8 @@ func crookesClubSection(raw []byte, startMarker, endMarker string) ([]byte, erro
 }
 
 func crookesClubHeadingBoundary(raw []byte, marker string, after bool) (int, error) {
-	for _, loc := range crookesClubHeadingPattern.FindAllSubmatchIndex(raw, -1) {
-		text := crookesClubCleanText(labeledFieldText(raw[loc[2]:loc[3]]))
+	for _, loc := range htmlHeadingPattern.FindAllSubmatchIndex(raw, -1) {
+		text := normalizeEventTitleSpacing(labeledFieldText(raw[loc[2]:loc[3]]))
 		if !strings.EqualFold(text, marker) {
 			continue
 		}
@@ -409,7 +408,6 @@ func crookesClubCleanLines(raw []byte) []string {
 	lines := strings.Split(labeledFieldText(raw), "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
-		line = crookesClubCleanText(line)
 		if line == "" {
 			continue
 		}
@@ -420,10 +418,6 @@ func crookesClubCleanLines(raw []byte) []string {
 		out = append(out, line)
 	}
 	return out
-}
-
-func crookesClubCleanText(value string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 }
 
 func crookesClubIsLoungeDateLine(line string) bool {
@@ -458,7 +452,7 @@ func crookesClubDateOnly(line string) bool {
 func crookesClubFindDateLine(lines []string) (string, int) {
 	for i, line := range lines {
 		if crookesClubIsLoungeDateLine(line) {
-			return crookesClubCleanText(line), i
+			return normalizeEventTitleSpacing(line), i
 		}
 	}
 	return "", -1
@@ -476,7 +470,7 @@ func crookesClubFindYear(lines []string) string {
 func crookesClubFindTime(lines []string) string {
 	for _, line := range lines {
 		if match := crookesClubTimePattern.FindStringSubmatch(line); len(match) == 2 {
-			return strings.ToLower(crookesClubCleanText(match[1]))
+			return strings.ToLower(normalizeEventTitleSpacing(match[1]))
 		}
 	}
 	return ""
@@ -520,7 +514,7 @@ func crookesClubStartAt(dateLine, yearText, timeText string) (time.Time, error) 
 }
 
 func crookesClubNormalizeClock(value string) string {
-	value = strings.ToLower(crookesClubCleanText(value))
+	value = strings.ToLower(normalizeEventTitleSpacing(value))
 	value = strings.ReplaceAll(value, " ", "")
 	return value
 }
@@ -545,7 +539,7 @@ func crookesClubLondonLocation() *time.Location {
 }
 
 func crookesClubEventUID(roomSlug, title string, startAt time.Time) string {
-	normalizedTitle := strings.ToLower(crookesClubCleanText(title))
+	normalizedTitle := strings.ToLower(normalizeEventTitleSpacing(title))
 	return strings.Join([]string{
 		CrookesClubSource,
 		roomSlug,
@@ -556,7 +550,7 @@ func crookesClubEventUID(roomSlug, title string, startAt time.Time) string {
 
 func crookesClubNextNonEmptyLine(lines []string, start int) (string, int) {
 	for i := start; i < len(lines); i++ {
-		if line := crookesClubCleanText(lines[i]); line != "" {
+		if line := normalizeEventTitleSpacing(lines[i]); line != "" {
 			return line, i + 1
 		}
 	}

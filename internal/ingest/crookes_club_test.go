@@ -160,6 +160,16 @@ func TestCrookesClubLoungeMissingArtistDoesNotConsumeNextDate(t *testing.T) {
 	}
 }
 
+func TestCrookesClubRejectsEmptyLoungeRows(t *testing.T) {
+	for _, body := range []string{"<p>&nbsp;</p>", "<p>Image</p>"} {
+		raw := []byte("<h4>Upcoming Artistes</h4>" + body + "<h4>Copyright</h4>")
+		result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", raw, 20)
+		if len(result.Errors) != 1 || result.Errors[0] != "no Crookes Club lounge rows found" {
+			t.Errorf("lounge body %q: errors = %v, want no lounge rows error", body, result.Errors)
+		}
+	}
+}
+
 func TestCrookesClubRequiresRecognizableSections(t *testing.T) {
 	for path, raw := range map[string]string{
 		"/events":            `<h1>Events</h1><p>Coming soon</p><p>Copyright</p>`,
