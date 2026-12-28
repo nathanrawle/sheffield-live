@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -1886,7 +1887,13 @@ func buildLiveEventSlug(name, venueSlug string, start time.Time) (string, error)
 	nameSlug := slugFromText(name)
 	venueSlugPart := slugFromText(venueSlug)
 	if nameSlug == "" {
-		return "", errors.New("review event name cannot produce a slug")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return "", errors.New("review event name cannot produce a slug")
+		}
+		// slugFromText collapses consecutive dashes, keeping this prefix distinct.
+		sum := sha256.Sum256([]byte(name))
+		nameSlug = fmt.Sprintf("title--%x", sum[:16])
 	}
 	if venueSlugPart == "" {
 		return "", errors.New("review event venue slug cannot produce a slug")

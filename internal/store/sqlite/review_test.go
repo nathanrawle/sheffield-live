@@ -2446,3 +2446,55 @@ func mustInsertReviewTestEvent(t *testing.T, db *sql.DB, sourceID int64, slug, v
 	}
 	return eventID
 }
+
+func TestBuildLiveEventSlug(t *testing.T) {
+	start := time.Date(2026, 8, 7, 20, 30, 0, 0, time.FixedZone("BST", 3600))
+	for name, part := range map[string]string{
+		"Man in the Mirror": "man-in-the-mirror",
+		"Møtrik":            "m-trik",
+		" !!! ":             "title--e84c538e7fe250730ef62de220c40dfa",
+		"Земфира":           "title--1795f2a01810a11f5f543d6fa1a14dc5",
+	} {
+		got, err := buildLiveEventSlug(name, "Octagon Centre", start)
+		want := "live-" + part + "-octagon-centre-20260807193000"
+		if err != nil || got != want {
+			t.Errorf("slug for %q = %q, %v, want %q", name, got, err, want)
+		}
+	}
+	if _, err := buildLiveEventSlug("  ", "leadmill", start); err == nil {
+		t.Error("accepted blank name")
+	}
+	if _, err := buildLiveEventSlug("!!!", "???", start); err == nil {
+		t.Error("accepted invalid venue")
+	}
+}
+
+func TestPromoteSingletonTitlesWithoutASCIISlug(t *testing.T) {
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	insertLegacyVenue(t, db, "octagon-centre", "Octagon Centre", domain.OriginLive)
+
+	const source = "University of Sheffield Performance Venues manual ingest"
+	published := make(map[string]string)
+	for id, name := range map[string]string{"one": "!!!", "two": "Земфира"} {
+		url := "https://performancevenues.group.shef.ac.uk/event/" + id + "/"
+		slug, promoted, err := st.PromoteSingletonReviewClusterIfMissing(context.Background(), ingest.ReviewStageClusterInput{
+			Title: name, SourceName: source, SourceURL: url,
+			Candidates: []review.CandidateInput{{
+				ExternalID: id, Name: name, VenueSlug: "octagon-centre",
+				StartAt: "2026-08-07T19:30:00Z", Status: "Listed",
+				SourceName: source, SourceURL: url,
+			}},
+		})
+		if err != nil || !promoted {
+			t.Fatalf("promote %q: promoted = %v, err = %v", name, promoted, err)
+		}
+		published[name] = slug
+	}
+	for name, slug := range published {
+		event, ok := st.EventBySlug(slug)
+		if !ok || event.Name != name || event.PublicationState != domain.PublicationStateReviewed {
+			t.Errorf("expected reviewed event %q at %q, got %q (%s)", name, slug, event.Name, event.PublicationState)
+		}
+	}
+}
