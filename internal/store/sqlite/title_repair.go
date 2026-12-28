@@ -472,26 +472,6 @@ func findAuthoritativeEventForTitleRepairTx(ctx context.Context, q queryer, sour
 	return record, "same_source_clean_title", true, false, nil
 }
 
-func authoritativeSourceEventKeyLookupCandidates(sourceEventKey string) []string {
-	sourceEventKey = strings.TrimSpace(sourceEventKey)
-	if sourceEventKey == "" {
-		return nil
-	}
-
-	candidates := []string{sourceEventKey}
-	switch {
-	case strings.HasPrefix(sourceEventKey, "uid:"):
-		if legacy := strings.TrimSpace(strings.TrimPrefix(sourceEventKey, "uid:")); legacy != "" {
-			candidates = append(candidates, legacy)
-		}
-	case strings.HasPrefix(sourceEventKey, "url:"):
-		if legacy := strings.TrimSpace(strings.TrimPrefix(sourceEventKey, "url:")); legacy != "" {
-			candidates = append(candidates, legacy)
-		}
-	}
-	return candidates
-}
-
 func matchingLiveEventRecordsByCleanTitleAndSourceTx(ctx context.Context, q queryer, sourceID int64, incoming domain.Event) ([]eventRecord, error) {
 	records, err := loadLiveEventRecordsByVenueStartAndSourceTx(ctx, q, sourceID, incoming.VenueSlug, incoming.Start)
 	if err != nil {
