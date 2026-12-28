@@ -150,35 +150,16 @@ func networkSheffieldRoomText(value string) string {
 	return "Network " + match[1]
 }
 
-func networkSheffieldRoomSlug(roomText string) string {
-	switch networkSheffieldRoomText(roomText) {
-	case "Network 1":
-		return "network-1"
-	case "Network 2":
-		return "network-2"
-	case "Network 3":
-		return "network-3"
-	default:
-		return ""
-	}
+func networkSheffieldRoomSlug(canonicalRoom string) string {
+	return strings.Replace(strings.ToLower(canonicalRoom), " ", "-", 1)
 }
 
 func networkSheffieldRejectedVenueText(value string) bool {
 	text := networkSheffieldNormalizedText(value)
-	switch {
-	case text == "":
-		return false
-	case strings.Contains(text, "earl's yard"):
-		return true
-	case strings.Contains(text, "earls yard"):
-		return true
-	case strings.Contains(text, "arundel emporium"):
-		return true
-	case strings.Contains(text, "record junkee"):
-		return true
-	default:
-		return false
-	}
+	return strings.Contains(text, "earl's yard") ||
+		strings.Contains(text, "earls yard") ||
+		strings.Contains(text, "arundel emporium") ||
+		strings.Contains(text, "record junkee")
 }
 
 func networkSheffieldNormalizedText(value string) string {
