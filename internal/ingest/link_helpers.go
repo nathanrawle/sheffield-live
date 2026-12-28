@@ -159,9 +159,6 @@ func hiddenCalendarURL(base *url.URL, raw string) (string, *url.URL, bool) {
 }
 
 func hiddenCalendarURLIsPublicGoogleICS(u *url.URL) bool {
-	if u == nil {
-		return false
-	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
 	if host != "calendar.google.com" {
 		return false
@@ -171,17 +168,11 @@ func hiddenCalendarURLIsPublicGoogleICS(u *url.URL) bool {
 }
 
 func hiddenCalendarURLIsPrivateGoogleCalendar(u *url.URL) bool {
-	if u == nil {
-		return false
-	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
 	if !strings.HasSuffix(host, "calendar.google.com") {
 		return false
 	}
 	path := strings.ToLower(strings.TrimSpace(u.EscapedPath()))
-	if path == "" {
-		return false
-	}
 	return strings.Contains(path, "/private/") ||
 		strings.Contains(path, "/settings") ||
 		strings.Contains(path, "/eventedit") ||
