@@ -277,17 +277,8 @@ func TestOpenReopensPersistentData(t *testing.T) {
 		"persisted-venue", "Persisted Venue", "1 Persisted Street, Sheffield", "Centre", "Persisted venue", "https://example.test/venue", "unknown", string(domain.OriginLive)); err != nil {
 		t.Fatalf("insert venue: %v", err)
 	}
-	var venueID int64
-	if err := db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "persisted-venue").Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Persisted source", "https://example.test/source"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Persisted source", "https://example.test/source").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, db, "persisted-venue")
+	sourceID := insertStoreNamedSource(t, db, "Persisted source", "https://example.test/source")
 	start := time.Date(2026, time.May, 20, 18, 30, 0, 0, time.UTC)
 	end := time.Date(2026, time.May, 20, 21, 0, 0, 0, time.UTC)
 	checked := time.Date(2026, time.May, 20, 9, 0, 0, 0, time.UTC)
@@ -348,20 +339,8 @@ func TestOpenBackfillsSecondarySourceCompatibilityObservations(t *testing.T) {
 	}
 
 	db := mustRawDB(t, path)
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Source A", "https://example.test/event/a"); err != nil {
-		t.Fatalf("insert source A: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Source B", "https://example.test/event/b"); err != nil {
-		t.Fatalf("insert source B: %v", err)
-	}
-	var sourceAID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Source A", "https://example.test/event/a").Scan(&sourceAID); err != nil {
-		t.Fatalf("lookup source A id: %v", err)
-	}
-	var sourceBID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Source B", "https://example.test/event/b").Scan(&sourceBID); err != nil {
-		t.Fatalf("lookup source B id: %v", err)
-	}
+	sourceAID := insertStoreNamedSource(t, db, "Source A", "https://example.test/event/a")
+	sourceBID := insertStoreNamedSource(t, db, "Source B", "https://example.test/event/b")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "compatibility-backfill-event", venueID, sourceAID, domain.OriginLive)
 
@@ -486,20 +465,8 @@ func TestOpenSkipsSecondarySourceCompatibilityBackfillWithoutStableIdentity(t *t
 	}
 
 	db := mustRawDB(t, path)
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1"); err != nil {
-		t.Fatalf("insert unstable source: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/"); err != nil {
-		t.Fatalf("insert stable source: %v", err)
-	}
-	var unstableSourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1").Scan(&unstableSourceID); err != nil {
-		t.Fatalf("lookup unstable source id: %v", err)
-	}
-	var stableSourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/").Scan(&stableSourceID); err != nil {
-		t.Fatalf("lookup stable source id: %v", err)
-	}
+	unstableSourceID := insertStoreNamedSource(t, db, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1")
+	stableSourceID := insertStoreNamedSource(t, db, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "compatibility-backfill-event", venueID, unstableSourceID, domain.OriginLive)
 
@@ -592,18 +559,8 @@ func TestLoadEventBySlugDecoratesCalendarSourceWithListingsFallback(t *testing.T
 	}
 	defer st.Close()
 
-	var venueID int64
-	if err := st.db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "leadmill").Scan(&venueID); err != nil {
-		t.Fatalf("lookup leadmill venue id: %v", err)
-	}
-	result, err := st.db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "The Leadmill manual ingest", "https://leadmill.co.uk/listings/?ical=1")
-	if err != nil {
-		t.Fatalf("insert calendar source: %v", err)
-	}
-	sourceID, err := result.LastInsertId()
-	if err != nil {
-		t.Fatalf("calendar source id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, st.db, "leadmill")
+	sourceID := insertStoreNamedSource(t, st.db, "The Leadmill manual ingest", "https://leadmill.co.uk/listings/?ical=1")
 	start := time.Date(2026, time.May, 20, 18, 30, 0, 0, time.UTC)
 	end := time.Date(2026, time.May, 20, 21, 0, 0, 0, time.UTC)
 	checked := time.Date(2026, time.May, 20, 9, 0, 0, 0, time.UTC)
@@ -765,13 +722,7 @@ func TestOpenMigratesVersion13DatabaseMarksBootstrapRecordsLive(t *testing.T) {
 	db := mustRawDB(t, path)
 	applyMigrationsThrough(t, db, schemaVersionV13)
 
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Legacy source", "https://example.test/legacy"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Legacy source", "https://example.test/legacy").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Legacy source", "https://example.test/legacy")
 
 	bootstrapVenueID := insertLegacyVenue(t, db, "leadmill", "The Leadmill", domain.OriginSeed)
 	unrelatedVenueID := insertLegacyVenue(t, db, "community-room", "Community Room", domain.OriginSeed)
@@ -1512,14 +1463,7 @@ func TestRecomputeEventGenresUsesCanonicalAndSecondaryDescriptions(t *testing.T)
 	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "genre-backfill-event").Scan(&eventID); err != nil {
 		t.Fatalf("lookup event id: %v", err)
 	}
-	res, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Secondary genre source", "https://example.test/secondary-genre")
-	if err != nil {
-		t.Fatalf("insert secondary source: %v", err)
-	}
-	secondaryID, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("secondary source id: %v", err)
-	}
+	secondaryID := insertStoreNamedSource(t, db, "Secondary genre source", "https://example.test/secondary-genre")
 	if _, err := db.Exec(`
 		INSERT INTO event_secondary_source_info (
 			event_id, source_id, venue_slug, event_name, start_at, info_type, value, created_at, updated_at
@@ -1609,17 +1553,8 @@ func TestOpenBackfillsOwnedVenueAuthoritativePlaceholderEndToNull(t *testing.T) 
 	db := mustRawDB(t, path)
 	defer db.Close()
 
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var venueID int64
-	if err := db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "cafe-no-9").Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9")
+	venueID := lookupStoreVenueID(t, db, "cafe-no-9")
 	start := "2026-05-10T18:30:00Z"
 	if _, err := db.Exec(`
 		INSERT INTO events (
@@ -1976,13 +1911,7 @@ func TestOpenRejectsDanglingEventSecondarySourceInfoReference(t *testing.T) {
 	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
 		t.Fatalf("disable foreign keys: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Secondary source", "https://example.test/secondary"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Secondary source", "https://example.test/secondary").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Secondary source", "https://example.test/secondary")
 	if _, err := db.Exec(`
 		INSERT INTO event_secondary_source_info (
 			event_id,
