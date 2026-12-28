@@ -7517,10 +7517,6 @@ func (provisionalVenueReadOnlyReviewStoreStub) LoadVenueBySlug(_ context.Context
 	return readOnlyProvisionalVenueFixture(), true, nil
 }
 
-func (provisionalVenueReadOnlyReviewStoreStub) ListEventsForVenue(context.Context, string) ([]domain.Event, error) {
-	return nil, nil
-}
-
 func readOnlyProvisionalVenueFixture() domain.Venue {
 	return domain.Venue{
 		Slug:            "imaginary-hall",
