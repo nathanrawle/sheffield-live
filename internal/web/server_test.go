@@ -4279,7 +4279,7 @@ func TestAdminLoginThrottlesRepeatedFailures(t *testing.T) {
 	}
 }
 
-func TestAdminPostRequiresCSRF(t *testing.T) {
+func TestAdminReviewQueueRejectsPost(t *testing.T) {
 	server, err := NewServer(testAdminAuthDeps(readOnlyStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
@@ -4301,25 +4301,50 @@ func TestAdminPostRequiresCSRF(t *testing.T) {
 	}
 }
 
-func TestAdminPostRejectsCSRFTokenInQueryString(t *testing.T) {
-	server, err := NewServer(testAdminAuthDeps(readOnlyStoreStub{}))
+func TestAdminEventReviewDiscardRejectsQueryOnlyCSRFToken(t *testing.T) {
+	store := &eventReviewOnlyStoreStub{
+		detail: store.EventReviewClusterDetail{
+			Summary: store.EventReviewClusterSummary{ID: 41, Status: store.EventReviewClusterStatusOpen, Version: 3},
+		},
+	}
+	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
-
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	form := url.Values{"action": {"rejected"}}
-	req := httptest.NewRequest(http.MethodPost, "/admin/review?csrf_token=bogus", strings.NewReader(form.Encode()))
+
+	const path = "/admin/event-review/41"
+	getReq := httptest.NewRequest(http.MethodGet, path, nil)
+	getReq.AddCookie(cookie)
+	getRR := httptest.NewRecorder()
+	server.ServeHTTP(getRR, getReq)
+	if getRR.Code != http.StatusOK {
+		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
+	}
+	token := extractCSRFToken(t, getRR.Body.String())
+	if token == "" {
+		t.Fatal("empty CSRF token on review detail")
+	}
+
+	form := url.Values{
+		"expected_version": {"3"},
+		"action":           {"discard"},
+		"discard_reason":   {"reason"},
+	}
+	req := httptest.NewRequest(http.MethodPost, path+"?csrf_token="+url.QueryEscape(token), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookie)
 	rr := httptest.NewRecorder()
 	server.ServeHTTP(rr, req)
 
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d, want %d; body %q", rr.Code, http.StatusMethodNotAllowed, rr.Body.String())
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rr.Code, http.StatusForbidden)
 	}
-	if allow := rr.Header().Get("Allow"); allow != http.MethodGet {
-		t.Fatalf("Allow = %q, want GET", allow)
+	if strings.TrimSpace(rr.Body.String()) != "invalid CSRF token" {
+		t.Error("expected invalid CSRF token error")
+	}
+	if store.discardCalled {
+		t.Fatal("discard store method should not be called")
 	}
 }
 
