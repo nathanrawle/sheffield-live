@@ -2848,6 +2848,30 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 	}
 }
 
+func TestReplayTitleRepairFailureLogsFailedCommand(t *testing.T) {
+	originalReplay := replayImportRun
+	t.Cleanup(func() { replayImportRun = originalReplay })
+	replayImportRun = func(_ context.Context, st *sqlite.Store, _ *ingest.Catalog, _ int64, _ ingest.ReplayOptions) (ingest.Report, error) {
+		// Make the repair fail after a successful replay.
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return cliYellowArchTitleRepairReport("2026-05-10T18:30:00Z", "Late Junction - Yellow Arch Studios"), nil
+	}
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	args := []string{"-db", filepath.Join(t.TempDir(), "replay.db"), "replay", "-titles", "42"}
+	err := runWithArgsAndLogger(args, io.Discard, io.Discard, logger)
+	if err == nil || !strings.Contains(err.Error(), "database is closed") {
+		t.Fatalf("expected repair failure on closed database, got %v", err)
+	}
+	_, finish, ok := strings.Cut(logs.String(), `level=ERROR msg="ingest finished"`)
+	if !ok || !strings.Contains(finish, "status=failed") || !strings.Contains(finish, "import_run_id=42") {
+		t.Fatalf("expected failed command with replay run ID, got %s", logs.String())
+	}
+}
+
 func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
