@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -464,6 +465,56 @@ func TestEventReviewReadModelsHistoricalDuplicateReadiness(t *testing.T) {
 		if !event.KeepEligible {
 			t.Fatalf("event readiness = %#v, want keep eligible", event)
 		}
+	}
+}
+
+func TestImportReadinessTargetMaterializationErrors(t *testing.T) {
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first database access during materialization is the venue lookup.
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	summary := seedstore.EventReviewClusterSummary{
+		Status:         seedstore.EventReviewClusterStatusOpen,
+		ConflictType:   seedstore.EventReviewConflictTypeImportReview,
+		ConflictReason: seedstore.EventReviewConflictReasonIngestCandidate,
+	}
+	evidence := []seedstore.EventReviewClusterEvidenceSummary{
+		{EvidenceID: 1, Payload: "{"},
+		{EvidenceID: 2, Payload: `{"candidate_title":"Show","candidate_start_at":"2026-05-15T19:00:00Z","candidate_venue_slug":"hall"}`},
+	}
+	for _, tc := range []struct {
+		name string
+		load func([]seedstore.EventReviewClusterEvidenceSummary) (int, error)
+	}{
+		{"structural", func(rows []seedstore.EventReviewClusterEvidenceSummary) (int, error) {
+			targets, err := loadEventReviewImportStructuralTargetsTx(ctx, tx, st, summary, rows)
+			return len(targets), err
+		}},
+		{"authoritative", func(rows []seedstore.EventReviewClusterEvidenceSummary) (int, error) {
+			targets, err := loadEventReviewImportAuthoritativeTargetsTx(ctx, tx, st, summary, rows, nil)
+			return len(targets), err
+		}},
+		{"near title", func(rows []seedstore.EventReviewClusterEvidenceSummary) (int, error) {
+			targets, err := loadEventReviewImportNearTitleTargetsTx(ctx, tx, st, summary, rows, nil)
+			return len(targets), err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if count, err := tc.load(evidence[:1]); err != nil || count != 0 {
+				t.Fatalf("malformed evidence returned %d targets, %v; want 0, nil", count, err)
+			}
+			if _, err := tc.load(evidence); !errors.Is(err, sql.ErrTxDone) {
+				t.Fatalf("venue lookup returned %v, want %v", err, sql.ErrTxDone)
+			}
+		})
 	}
 }
 
