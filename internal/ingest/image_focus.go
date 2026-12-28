@@ -59,23 +59,6 @@ func DefaultImageFocus() ImageFocus {
 	return ImageFocus{X: DefaultImageFocusX, Y: DefaultImageFocusY}
 }
 
-func NormalizeImageFocus(x, y int) ImageFocus {
-	if x == 0 && y == 0 {
-		return DefaultImageFocus()
-	}
-	return ImageFocus{
-		X: NormalizeExplicitImageFocusValue(x),
-		Y: NormalizeExplicitImageFocusValue(y),
-	}
-}
-
-func NormalizeImageFocusValue(value int) int {
-	if value == 0 {
-		return DefaultImageFocusX
-	}
-	return NormalizeExplicitImageFocusValue(value)
-}
-
 func NormalizeExplicitImageFocusValue(value int) int {
 	if value < 0 {
 		return 0
