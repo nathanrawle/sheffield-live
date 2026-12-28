@@ -552,8 +552,6 @@ func parseFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfi
 func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
 	cfg := defaultCommandConfig(ingestCommandFix)
 	cfg.fixKind = kind
-	cfg.repairEventTitles = kind == fixCommandTitles
-	cfg.repairDescriptions = kind == fixCommandDescriptions
 	var sourceFlag, userAgentFlag, dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix " + string(kind))
 	fs.Var(&sourceFlag, "source", "source to repair")
