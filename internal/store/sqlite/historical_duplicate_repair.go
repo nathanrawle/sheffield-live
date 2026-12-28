@@ -1531,7 +1531,7 @@ func historicalDuplicateRepairExactIdentityKeys(event domain.Event) []string {
 }
 
 func historicalDuplicateRepairSourceIdentityKeys(event domain.Event) []string {
-	return reviewCandidateSourceIdentities(reviewCandidateInputFromEvent(event, "", historicalDuplicateRepairNotes)).Keys()
+	return repairEventSourceIdentityKeys(event)
 }
 
 type historicalDuplicateRepairEvidenceSource struct {
