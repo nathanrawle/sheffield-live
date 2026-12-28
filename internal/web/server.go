@@ -1880,18 +1880,14 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		if !ok {
 			return
 		}
-		if !canSaveEventReviewSourceIdentityChoices(cluster) {
+		choiceRows := flattenEventReviewSourceIdentityChoiceStatuses(cluster)
+		if !canSaveEventReviewSourceIdentityChoices(cluster, len(choiceRows)) {
 			http.Error(w, "event review cluster is not eligible for source identity choices", http.StatusBadRequest)
 			return
 		}
 		selectedSourceIdentityChoices, err := parseEventReviewSourceIdentityChoiceSelections(r.PostForm["source_identity_choice"])
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		choiceRows := flattenEventReviewSourceIdentityChoiceStatuses(cluster)
-		if len(choiceRows) == 0 {
-			http.Error(w, "no source identity choices are available", http.StatusBadRequest)
 			return
 		}
 		choices := make([]store.EventReviewSourceIdentityChoiceInput, 0, len(choiceRows))
@@ -2334,8 +2330,8 @@ func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 	data.EventReviewCanAcceptSelectedImportCandidate = canAcceptSelectedImportCandidateEventReviewCluster(cluster)
 	data.EventReviewCanAcceptSupportingSource = canAcceptSupportingSourceEventReviewCluster(cluster)
 	data.EventReviewCanResolveAuthoritativeImport = canResolveAnyAuthoritativeImportEventReviewCluster(cluster)
-	data.EventReviewCanSaveSourceIdentityChoices = canSaveEventReviewSourceIdentityChoices(cluster)
 	data.EventReviewSourceIdentityChoices = flattenEventReviewSourceIdentityChoiceStatuses(cluster)
+	data.EventReviewCanSaveSourceIdentityChoices = canSaveEventReviewSourceIdentityChoices(cluster, len(data.EventReviewSourceIdentityChoices))
 	data.EventReviewCanResolveLiveActions = canResolveHistoricalDuplicateEventReviewCluster(cluster)
 	data.EventReviewCanKeepHistoricalDuplicatesSeparate = canKeepHistoricalDuplicateEventReviewClusterSeparate(cluster)
 	data.EventReviewCanOverrideHistoricalDuplicateActions = canOverrideHistoricalDuplicateEventReviewClusterActions(cluster)
@@ -2460,11 +2456,11 @@ type eventReviewSourceIdentityChoiceKey struct {
 	sourceIdentityKey string
 }
 
-func canSaveEventReviewSourceIdentityChoices(cluster store.EventReviewClusterDetail) bool {
+func canSaveEventReviewSourceIdentityChoices(cluster store.EventReviewClusterDetail, choiceCount int) bool {
 	return cluster.Summary.Status == store.EventReviewClusterStatusOpen &&
 		cluster.Summary.ConflictType == store.EventReviewConflictTypeImportReview &&
 		cluster.Summary.ConflictReason == store.EventReviewConflictReasonIngestCandidate &&
-		len(flattenEventReviewSourceIdentityChoiceStatuses(cluster)) > 0
+		choiceCount > 0
 }
 
 func flattenEventReviewSourceIdentityChoiceStatuses(cluster store.EventReviewClusterDetail) []store.EventReviewImportCandidateSourceIdentityStatus {
