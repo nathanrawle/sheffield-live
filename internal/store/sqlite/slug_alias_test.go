@@ -27,10 +27,7 @@ func TestResolveEventSlugAlias(t *testing.T) {
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "alias-target-event", venueID, sourceID, domain.OriginLive)
 
-	var targetEventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "alias-target-event").Scan(&targetEventID); err != nil {
-		t.Fatalf("lookup target event id: %v", err)
-	}
+	targetEventID := mustEventIDBySlug(t, db, "alias-target-event")
 
 	if _, err := db.Exec(`
 		INSERT INTO slug_aliases (
