@@ -45,13 +45,6 @@ func ensureEventSourceLinkForSourceIdentityContextTx(ctx context.Context, tx int
 	return ensureEventSourceLinkTx(ctx, tx, eventID, sourceID, sourceCtx.Identities, authority, policy, now)
 }
 
-func formatOptionalTime(value time.Time) string {
-	if value.IsZero() {
-		return ""
-	}
-	return formatRFC3339UTC(value)
-}
-
 func writeStagedReviewCandidateFingerprintPart(sum interface{ Write([]byte) (int, error) }, value string) {
 	_, _ = fmt.Fprintf(sum, "%d:%s\x00", len(value), value)
 }
@@ -152,10 +145,6 @@ func observationRoomText(roomText string, rooms []domain.VenueRoom) string {
 	return strings.Join(parts, ", ")
 }
 
-func observationNameNormalized(value string) string {
-	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
-}
-
 type eventObservationField struct {
 	name                string
 	incomingRaw         string
@@ -166,7 +155,7 @@ type eventObservationField struct {
 
 func eventObservationFields(target eventRecord, incoming domain.Event) []eventObservationField {
 	return []eventObservationField{
-		{name: "name", incomingRaw: incoming.Name, incomingNormalized: observationNameNormalized(incoming.Name), canonicalBeforeRaw: target.Event.Name, canonicalBeforeNorm: observationNameNormalized(target.Event.Name)},
+		{name: "name", incomingRaw: incoming.Name, incomingNormalized: normalizedReviewEventName(incoming.Name), canonicalBeforeRaw: target.Event.Name, canonicalBeforeNorm: normalizedReviewEventName(target.Event.Name)},
 		{name: "venue_slug", incomingRaw: strings.TrimSpace(incoming.VenueSlug), incomingNormalized: strings.TrimSpace(incoming.VenueSlug), canonicalBeforeRaw: strings.TrimSpace(target.Event.VenueSlug), canonicalBeforeNorm: strings.TrimSpace(target.Event.VenueSlug)},
 		{name: "room_text", incomingRaw: observationRoomText(incoming.RoomText, incoming.Rooms), incomingNormalized: observationRoomText(incoming.RoomText, incoming.Rooms), canonicalBeforeRaw: observationRoomText(target.Event.RoomText, target.Event.Rooms), canonicalBeforeNorm: observationRoomText(target.Event.RoomText, target.Event.Rooms)},
 		{name: "start_at", incomingRaw: observationTimeText(incoming.Start), incomingNormalized: observationTimeText(incoming.Start), canonicalBeforeRaw: observationTimeText(target.Event.Start), canonicalBeforeNorm: observationTimeText(target.Event.Start)},
@@ -340,7 +329,7 @@ type reviewObservationField struct {
 
 func reviewCandidateObservationFields(candidate review.CandidateInput) []reviewObservationField {
 	return []reviewObservationField{
-		{name: "name", value: strings.TrimSpace(candidate.Name), normalized: observationNameNormalized(candidate.Name)},
+		{name: "name", value: strings.TrimSpace(candidate.Name), normalized: normalizedReviewEventName(candidate.Name)},
 		{name: "venue_slug", value: strings.TrimSpace(candidate.VenueSlug), normalized: strings.TrimSpace(candidate.VenueSlug)},
 		{name: "room_text", value: observationRoomText(candidate.RoomText, candidate.Rooms), normalized: observationRoomText(candidate.RoomText, candidate.Rooms)},
 		{name: "start_at", value: strings.TrimSpace(candidate.StartAt), normalized: strings.TrimSpace(candidate.StartAt)},
@@ -1638,16 +1627,6 @@ func loadEventRecord(ctx context.Context, q queryer, query string, args ...any) 
 		return eventRecord{}, false, nil
 	}
 	return records[0], true, nil
-}
-
-func firstNonEmptyReviewText(values ...string) string {
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 type reviewGroupAuthoritativeLink struct {

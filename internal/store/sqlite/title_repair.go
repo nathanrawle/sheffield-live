@@ -834,7 +834,7 @@ func eventTitleRepairPayloadEventFromDomainEvent(id int64, event domain.Event) e
 		Name:      strings.TrimSpace(event.Name),
 		VenueSlug: strings.TrimSpace(event.VenueSlug),
 		StartAt:   formatRFC3339UTC(event.Start),
-		EndAt:     formatOptionalTime(event.End),
+		EndAt:     observationTimeText(event.End),
 	}
 }
 
@@ -844,7 +844,7 @@ func reviewCandidateInputFromEvent(event domain.Event, externalID, provenance st
 		Name:           strings.TrimSpace(event.Name),
 		VenueSlug:      strings.TrimSpace(event.VenueSlug),
 		StartAt:        formatRFC3339UTC(event.Start),
-		EndAt:          formatOptionalTime(event.End),
+		EndAt:          observationTimeText(event.End),
 		Genre:          strings.TrimSpace(event.Genre),
 		Status:         strings.TrimSpace(event.Status),
 		Description:    strings.TrimSpace(event.Description),
@@ -856,7 +856,7 @@ func reviewCandidateInputFromEvent(event domain.Event, externalID, provenance st
 		ImageFocusX:    event.ImageFocusX,
 		ImageFocusY:    event.ImageFocusY,
 		SourceName:     strings.TrimSpace(event.SourceName),
-		SourceURL:      firstNonEmptyReviewText(event.OfficialListingURL, event.SourceURL),
+		SourceURL:      firstNonEmptyReviewString(event.OfficialListingURL, event.SourceURL),
 		CalendarURL:    strings.TrimSpace(event.CalendarURL),
 		Provenance:     provenance,
 	}
