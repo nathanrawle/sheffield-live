@@ -1768,7 +1768,7 @@ func historicalDuplicateRepairEvidenceSnapshotFromEvent(eventID int64, event dom
 		Name:             strings.TrimSpace(event.Name),
 		VenueSlug:        strings.TrimSpace(event.VenueSlug),
 		StartAt:          formatRFC3339UTC(event.Start),
-		EndAt:            formatOptionalTime(event.End),
+		EndAt:            observationTimeText(event.End),
 		SourceName:       strings.TrimSpace(event.SourceName),
 		SourceURL:        strings.TrimSpace(event.SourceURL),
 		CalendarURL:      strings.TrimSpace(event.CalendarURL),
