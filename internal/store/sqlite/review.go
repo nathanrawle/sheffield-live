@@ -891,11 +891,26 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		return eventRecord{ID: linked.ID, Event: updated}, true, nil
 	}
 
-	if matched, found, ambiguous, err := uniqueLiveEventMatchForEventTx(ctx, tx, event); err != nil {
+	matched, found, ambiguous, err := uniqueLiveEventMatchForEventTx(ctx, tx, event)
+	if err != nil {
 		return eventRecord{}, false, err
-	} else if ambiguous {
+	}
+	if ambiguous {
 		return eventRecord{}, false, nil
-	} else if found {
+	}
+	if !found {
+		near, _, err := guardedNearLiveEventMatchForEventTx(ctx, tx, event, sourceMetadata)
+		if err != nil {
+			return eventRecord{}, false, err
+		}
+		if len(near) > 1 {
+			return eventRecord{}, false, nil
+		}
+		if len(near) == 1 {
+			matched, found = near[0], true
+		}
+	}
+	if found {
 		updated, err := updateEventAuthoritativelyTx(ctx, tx, matched, event, venueID, sourceID, now, true)
 		if err != nil {
 			return eventRecord{}, false, err
@@ -914,32 +929,6 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: matched.ID, Event: updated}, true, nil
-	}
-
-	if near, _, err := guardedNearLiveEventMatchForEventTx(ctx, tx, event, sourceMetadata); err != nil {
-		return eventRecord{}, false, err
-	} else if len(near) > 0 {
-		if len(near) > 1 {
-			return eventRecord{}, false, nil
-		}
-		updated, err := updateEventAuthoritativelyTx(ctx, tx, near[0], event, venueID, sourceID, now, true)
-		if err != nil {
-			return eventRecord{}, false, err
-		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, near[0].ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
-		if err != nil {
-			return eventRecord{}, false, err
-		}
-		if writeResult.Ambiguous {
-			return eventRecord{}, false, nil
-		}
-		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, near[0], event); err != nil {
-			return eventRecord{}, false, err
-		}
-		if err := refreshEventGenresTx(ctx, tx, near[0].ID, updated.Description, nil, now); err != nil {
-			return eventRecord{}, false, err
-		}
-		return eventRecord{ID: near[0].ID, Event: updated}, true, nil
 	}
 
 	if _, ok, err := loadEventRecordBySlugTx(ctx, tx, event.Slug); err != nil {
