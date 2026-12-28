@@ -1963,24 +1963,6 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 	readiness := &seedstore.EventReviewImportReadiness{
 		CandidateCount: len(evidence),
 	}
-	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
-	for _, match := range exactIdentityMatches {
-		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
-			exactMatchByKey[key] = match
-		}
-	}
-	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
-	for _, link := range sourceIdentityLinks {
-		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
-			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
-		}
-	}
-	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
-	for _, choice := range sourceIdentityChoices {
-		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
-			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
-		}
-	}
 	candidateStatuses := make([]seedstore.EventReviewImportCandidateIdentityStatus, 0, len(evidence))
 	candidateStatusIndex := make(map[int64]int, len(evidence))
 	if summary.Status != seedstore.EventReviewClusterStatusOpen {
@@ -2093,7 +2075,7 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		readiness.NewListingScope = true
 	}
 	readiness.IdentityRows, readiness.RawRows, readiness.ComparisonBlockingReasons, readiness.CandidateComparisonScope = buildEventReviewImportComparisonReadiness(summary, readiness.Candidates, comparisonCandidates)
-	readiness.CandidateIdentityStatuses = buildEventReviewCandidateIdentityStatuses(candidateStatuses, candidateStatusIndex, evidenceIdentityKeys, exactMatchByKey, sourceLinkByKey, sourceChoiceByKey)
+	readiness.CandidateIdentityStatuses = buildEventReviewCandidateIdentityStatuses(candidateStatuses, candidateStatusIndex, evidenceIdentityKeys, exactIdentityMatches, sourceIdentityLinks, sourceIdentityChoices)
 	readiness.ExistingEventTargets = normalizeEventReviewImportExistingEventTargets(buildEventReviewImportExistingEventTargets(summary, readiness.Candidates, readiness.CandidateIdentityStatuses))
 	readiness.SelectedCandidateReadiness = buildEventReviewSelectedCandidateReadiness(summary, readiness.Candidates, readiness.CandidateIdentityStatuses)
 	return readiness
@@ -2834,10 +2816,36 @@ func normalizedImportReadinessStrings(values []string) []string {
 	return out
 }
 
-func buildEventReviewCandidateIdentityStatuses(statuses []seedstore.EventReviewImportCandidateIdentityStatus, indexByEvidenceID map[int64]int, evidenceIdentityKeys []seedstore.EventReviewEvidenceIdentityKeySummary, exactMatchByKey map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, sourceLinkByKey map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, sourceChoiceByKey map[string]seedstore.EventReviewSourceIdentityChoice) []seedstore.EventReviewImportCandidateIdentityStatus {
+func buildEventReviewCandidateIdentityStatuses(
+	statuses []seedstore.EventReviewImportCandidateIdentityStatus,
+	indexByEvidenceID map[int64]int,
+	evidenceIdentityKeys []seedstore.EventReviewEvidenceIdentityKeySummary,
+	exactIdentityMatches []seedstore.EventReviewClusterExactIdentityMatchSummary,
+	sourceIdentityLinks []seedstore.EventReviewClusterSourceIdentityLinkSummary,
+	sourceIdentityChoices []seedstore.EventReviewSourceIdentityChoice,
+) []seedstore.EventReviewImportCandidateIdentityStatus {
 	if len(statuses) == 0 {
 		return nil
 	}
+	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
+	for _, match := range exactIdentityMatches {
+		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
+			exactMatchByKey[key] = match
+		}
+	}
+	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
+	for _, link := range sourceIdentityLinks {
+		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
+			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
+		}
+	}
+	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
+	for _, choice := range sourceIdentityChoices {
+		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
+			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
+		}
+	}
+
 	exactSeen := make(map[int64]map[string]struct{}, len(statuses))
 	sourceSeen := make(map[int64]map[string]struct{}, len(statuses))
 	for _, row := range evidenceIdentityKeys {

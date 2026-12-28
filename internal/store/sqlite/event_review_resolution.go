@@ -1517,24 +1517,6 @@ func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer,
 	if err != nil {
 		return nil, err
 	}
-	exactMatchByKey := make(map[string]seedstore.EventReviewClusterExactIdentityMatchSummary, len(exactIdentityMatches))
-	for _, match := range exactIdentityMatches {
-		if key := strings.TrimSpace(match.NormalizedKey); key != "" {
-			exactMatchByKey[key] = match
-		}
-	}
-	sourceLinkByKey := make(map[string]seedstore.EventReviewClusterSourceIdentityLinkSummary, len(sourceIdentityLinks))
-	for _, link := range sourceIdentityLinks {
-		if link.SourceID > 0 && strings.TrimSpace(link.SourceIdentityKey) != "" {
-			sourceLinkByKey[importCandidateSourceIdentityKey(link.SourceID, link.SourceIdentityKey)] = link
-		}
-	}
-	sourceChoiceByKey := make(map[string]seedstore.EventReviewSourceIdentityChoice, len(sourceIdentityChoices))
-	for _, choice := range sourceIdentityChoices {
-		if choice.SourceID > 0 && strings.TrimSpace(choice.SourceIdentityKey) != "" {
-			sourceChoiceByKey[importCandidateSourceIdentityKey(choice.SourceID, choice.SourceIdentityKey)] = choice
-		}
-	}
 	statuses := make([]seedstore.EventReviewImportCandidateIdentityStatus, 0, len(evidence))
 	statusIndexByEvidenceID := make(map[int64]int, len(evidence))
 	for _, row := range evidence {
@@ -1546,7 +1528,7 @@ func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer,
 			SourceName:          row.SourceName,
 		})
 	}
-	return buildEventReviewCandidateIdentityStatuses(statuses, statusIndexByEvidenceID, evidenceIdentityKeys, exactMatchByKey, sourceLinkByKey, sourceChoiceByKey), nil
+	return buildEventReviewCandidateIdentityStatuses(statuses, statusIndexByEvidenceID, evidenceIdentityKeys, exactIdentityMatches, sourceIdentityLinks, sourceIdentityChoices), nil
 }
 
 func importReviewCandidateIdentityStatusForEvidence(statuses []seedstore.EventReviewImportCandidateIdentityStatus, evidenceID int64) (seedstore.EventReviewImportCandidateIdentityStatus, bool) {
