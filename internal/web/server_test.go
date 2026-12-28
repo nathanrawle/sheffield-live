@@ -7238,7 +7238,7 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 		if _, err := db.Exec(`
 			INSERT INTO import_runs (id, started_at, finished_at, status, notes)
 			VALUES (?, ?, ?, ?, ?)
-		`, row.id, row.startedAt, nullableString(row.finishedAt), row.status, row.notes); err != nil {
+		`, row.id, row.startedAt, row.finishedAt, row.status, row.notes); err != nil {
 			return err
 		}
 		for i := 0; i < sizes[row.id]; i++ {
@@ -7249,13 +7249,6 @@ func seedImportRunHistoryWithDB(db *sql.DB) error {
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func nullableString(value sql.NullString) any {
-	if value.Valid {
-		return value.String
 	}
 	return nil
 }
