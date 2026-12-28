@@ -2602,65 +2602,7 @@ func loadEventReviewClusterTx(ctx context.Context, q queryer, clusterID int64) (
 		WHERE id = ?
 	`, clusterID)
 
-	var (
-		cluster      seedstore.EventReviewCluster
-		status       string
-		stagingKey   sql.NullString
-		stagingVer   sql.NullInt64
-		supersededBy sql.NullInt64
-		previous     sql.NullInt64
-		canonical    sql.NullInt64
-		createdAt    string
-		updatedAt    string
-	)
-	switch err := row.Scan(
-		&cluster.ID,
-		&status,
-		&cluster.Version,
-		&stagingKey,
-		&stagingVer,
-		&supersededBy,
-		&previous,
-		&canonical,
-		&cluster.ConflictType,
-		&cluster.ConflictReason,
-		&createdAt,
-		&updatedAt,
-	); {
-	case errors.Is(err, sql.ErrNoRows):
-		return seedstore.EventReviewCluster{}, false, nil
-	case err != nil:
-		return seedstore.EventReviewCluster{}, false, err
-	}
-
-	cluster.Status = seedstore.EventReviewClusterStatus(status)
-	if stagingKey.Valid {
-		cluster.StagingKey = &stagingKey.String
-	}
-	if stagingVer.Valid {
-		cluster.StagingKeyVersion = int(stagingVer.Int64)
-	}
-	if supersededBy.Valid {
-		cluster.SupersededByClusterID = &supersededBy.Int64
-	}
-	if previous.Valid {
-		cluster.PreviousClusterID = &previous.Int64
-	}
-	if canonical.Valid {
-		cluster.CanonicalEventID = &canonical.Int64
-	}
-
-	created, err := parseRFC3339UTC(createdAt)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	updated, err := parseRFC3339UTC(updatedAt)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	cluster.CreatedAt = created
-	cluster.UpdatedAt = updated
-	return cluster, true, nil
+	return scanEventReviewClusterRow(row)
 }
 
 func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, supersededByClusterID int64, now time.Time) error {
