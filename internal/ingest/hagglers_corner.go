@@ -66,7 +66,7 @@ func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]str
 		}
 		return nil, nil
 	}
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		path := strings.TrimSuffix(strings.TrimSpace(u.EscapedPath()), "/")
 		if !hagglersCornerDetailPathPattern.MatchString(path) {
 			return false
@@ -74,27 +74,6 @@ func hagglers_corner_detail_links(baseURL string, body []byte, limit int) ([]str
 		_, rejected := hagglersCornerRejectedDetailPaths[strings.Trim(strings.ToLower(path), "/")]
 		return !rejected
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		normalized := parsed.String()
-		if seen[normalized] {
-			continue
-		}
-		seen[normalized] = true
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func parseHagglersCornerPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
