@@ -1455,7 +1455,7 @@ func (s *Server) handleAdminRoomDetail(w http.ResponseWriter, r *http.Request, r
 		RoomEvents:            sortEventsForDisplay(upcomingEvents(filterEventsByRoom(events, room.Slug), s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
+		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
