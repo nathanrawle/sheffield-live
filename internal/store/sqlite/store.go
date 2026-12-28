@@ -1185,7 +1185,6 @@ func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT
 			e.id,
-			e.slug,
 			v.slug,
 			s.name,
 			EXISTS(
@@ -1211,11 +1210,10 @@ func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
 	var ids []int64
 	for rows.Next() {
 		var eventID int64
-		var eventSlug string
 		var venueSlug string
 		var sourceName string
 		var authoritative int
-		if err := rows.Scan(&eventID, &eventSlug, &venueSlug, &sourceName, &authoritative); err != nil {
+		if err := rows.Scan(&eventID, &venueSlug, &sourceName, &authoritative); err != nil {
 			return err
 		}
 		if authoritative != 1 {

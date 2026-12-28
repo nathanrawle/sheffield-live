@@ -437,8 +437,7 @@ func loadEventSecondarySourceInfoBySlugFromObservations(ctx context.Context, q q
 			s.name,
 			s.url,
 			o.field_name,
-			o.incoming_raw,
-			o.id
+			o.incoming_raw
 		FROM event_source_attribute_observations o
 		JOIN events e ON e.id = o.event_id
 		JOIN sources s ON s.id = o.source_id
@@ -460,8 +459,7 @@ func loadEventSecondarySourceInfoBySlugFromObservations(ctx context.Context, q q
 		var sourceURL string
 		var fieldName string
 		var value string
-		var observationID int64
-		if err := rows.Scan(&sourceName, &sourceURL, &fieldName, &value, &observationID); err != nil {
+		if err := rows.Scan(&sourceName, &sourceURL, &fieldName, &value); err != nil {
 			return nil, err
 		}
 		key := sourceName + "\x00" + sourceURL
