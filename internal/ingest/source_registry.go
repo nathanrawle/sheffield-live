@@ -248,18 +248,6 @@ func parseLinkedPageForSource(cfg sourceConfig, pageURL string, body []byte, cap
 	return normalizeParseResultEventTitles(cfg, parser(pageURL, body, capturedAt)), nil
 }
 
-func VenueSlugForSourceLocation(source, value string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return VenueSlugFromText(value)
-	}
-	family := strings.TrimSpace(cfg.VenueNormalizerFamily)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	return venueSlugForNormalizerFamily(family, value)
-}
-
 func limitParseResult(parse ParseResult, limit int) ParseResult {
 	if limit <= 0 || len(parse.Candidates) <= limit {
 		return parse
