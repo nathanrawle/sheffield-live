@@ -527,7 +527,7 @@ func applyCanonicalExactAutoResolutionProvenanceTx(ctx context.Context, tx inter
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, updatedRecord.ID, primarySourceIdentity(updatedRecord.Event), reviewCandidatesMatchingEvent(matchingCandidates, updatedRecord.Event), now); err != nil {
 		return eventRecord{}, false, err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, updatedRecord.ID, updatedRecord.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, updatedRecord.ID, updatedRecord.Event.Description, now); err != nil {
 		return eventRecord{}, false, err
 	}
 	updatedRecord, ok, err = loadEventRecordByIDTx(ctx, tx, targetRecord.ID)
@@ -607,7 +607,7 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 		if err := replaceEventSecondarySourceInfoTx(ctx, tx, record.ID, primary, reviewCandidatesMatchingEvent(eventReviewClusterCandidates(candidates), record.Event), now); err != nil {
 			return nil, err
 		}
-		if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
 			return nil, err
 		}
 	} else {
@@ -623,7 +623,7 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 		if err := upsertEventSecondarySourceInfoTx(ctx, tx, record.ID, primarySourceIdentity(record.Event), reviewCandidatesMatchingEvent(eventReviewClusterCandidates(candidates), record.Event), now); err != nil {
 			return nil, err
 		}
-		if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
 			return nil, err
 		}
 	}

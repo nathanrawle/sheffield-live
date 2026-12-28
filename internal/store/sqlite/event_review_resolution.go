@@ -1236,7 +1236,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, eventID, primarySourceIdentity(event), reviewCandidatesMatchingEvent(secondaryCandidates, event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, eventID, event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, now); err != nil {
 		return err
 	}
 
@@ -1445,7 +1445,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, targetRecord.ID, primarySourceIdentity(updatedRecord.Event), reviewCandidatesMatchingEvent(secondaryCandidates, updatedRecord.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, targetRecord.ID, updatedRecord.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, targetRecord.ID, updatedRecord.Event.Description, now); err != nil {
 		return err
 	}
 
@@ -1983,7 +1983,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if err := upsertEventSecondarySourceInfoTx(ctx, tx, eventID, primarySourceIdentity(material.Event), reviewCandidatesMatchingEvent(secondaryCandidates, material.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, eventID, material.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, material.Event.Description, now); err != nil {
 		return err
 	}
 
@@ -2268,7 +2268,7 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	if err := replaceEventSecondarySourceInfoTx(ctx, tx, record.ID, primary, reviewCandidatesMatchingEvent(secondaryCandidates, record.Event), now); err != nil {
 		return err
 	}
-	if err := refreshEventGenresFromStoredDescriptionsTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, record.ID, record.Event.Description, now); err != nil {
 		return err
 	}
 

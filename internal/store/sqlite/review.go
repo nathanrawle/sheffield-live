@@ -548,7 +548,7 @@ func updateSupportingMatchedEventTx(ctx context.Context, tx interface {
 	if err := replaceEventRoomsTx(ctx, tx, existing.ID, updated); err != nil {
 		return err
 	}
-	if err := refreshEventGenresTx(ctx, tx, existing.ID, updated.Description, nil, incoming.LastChecked); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, existing.ID, updated.Description, incoming.LastChecked); err != nil {
 		return err
 	}
 	if strings.TrimSpace(updated.Genre) != "" {
@@ -728,7 +728,7 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	`, incoming.Description, record.ID); err != nil {
 		return descriptionRepairResult{}, err
 	}
-	if err := refreshEventGenresTx(ctx, tx, record.ID, incoming.Description, nil, time.Now().UTC()); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, record.ID, incoming.Description, time.Now().UTC()); err != nil {
 		return descriptionRepairResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -885,7 +885,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, linked, event); err != nil {
 			return eventRecord{}, false, err
 		}
-		if err := refreshEventGenresTx(ctx, tx, linked.ID, updated.Description, nil, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, linked.ID, updated.Description, now); err != nil {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: linked.ID, Event: updated}, true, nil
@@ -910,7 +910,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, matched, event); err != nil {
 			return eventRecord{}, false, err
 		}
-		if err := refreshEventGenresTx(ctx, tx, matched.ID, updated.Description, nil, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, matched.ID, updated.Description, now); err != nil {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: matched.ID, Event: updated}, true, nil
@@ -936,7 +936,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, near[0], event); err != nil {
 			return eventRecord{}, false, err
 		}
-		if err := refreshEventGenresTx(ctx, tx, near[0].ID, updated.Description, nil, now); err != nil {
+		if err := refreshEventGenresTx(ctx, tx, near[0].ID, updated.Description, now); err != nil {
 			return eventRecord{}, false, err
 		}
 		return eventRecord{ID: near[0].ID, Event: updated}, true, nil
@@ -962,7 +962,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 	if err := recordEventObservationsForSourceIdentityContextTx(ctx, tx, scope, sourceID, sourceCtx, seedstore.SourceAuthorityAuthoritative, eventRecord{ID: eventID, Event: domain.Event{}}, event); err != nil {
 		return eventRecord{}, false, err
 	}
-	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, nil, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, now); err != nil {
 		return eventRecord{}, false, err
 	}
 	return eventRecord{ID: eventID, Event: event}, true, nil
@@ -2034,17 +2034,6 @@ func primarySourceIdentity(event domain.Event) reviewGroupAuthoritativeLink {
 		SourceName: strings.TrimSpace(event.SourceName),
 		SourceURL:  strings.TrimSpace(event.SourceURL),
 	}
-}
-
-func refreshEventGenresFromStoredDescriptionsTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, canonicalDescription string, now time.Time) error {
-	secondaryDescriptions, err := loadSecondaryDescriptionsForEventIDTx(ctx, tx, eventID)
-	if err != nil {
-		return err
-	}
-	return refreshEventGenresTx(ctx, tx, eventID, canonicalDescription, secondaryDescriptions, now)
 }
 
 type eventSecondarySourceInfoRow struct {

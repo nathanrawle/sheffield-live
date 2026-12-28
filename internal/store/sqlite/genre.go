@@ -263,7 +263,7 @@ func recomputeAllEventGenresTx(ctx context.Context, tx interface {
 		return err
 	}
 	for _, event := range events {
-		if err := refreshEventGenresWithRulesTx(ctx, tx, event.id, event.description, nil, rules, now); err != nil {
+		if err := refreshEventGenresWithRulesTx(ctx, tx, event.id, event.description, rules, now); err != nil {
 			return err
 		}
 	}
@@ -273,23 +273,22 @@ func recomputeAllEventGenresTx(ctx context.Context, tx interface {
 func refreshEventGenresTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID int64, canonicalDescription string, extraDescriptions []string, now time.Time) error {
+}, eventID int64, canonicalDescription string, now time.Time) error {
 	rules, err := loadEnabledGenreRulesTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	return refreshEventGenresWithRulesTx(ctx, tx, eventID, canonicalDescription, extraDescriptions, rules, now)
+	return refreshEventGenresWithRulesTx(ctx, tx, eventID, canonicalDescription, rules, now)
 }
 
 func refreshEventGenresWithRulesTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID int64, canonicalDescription string, extraDescriptions []string, rules []genre.Rule, now time.Time) error {
+}, eventID int64, canonicalDescription string, rules []genre.Rule, now time.Time) error {
 	if eventID <= 0 {
 		return errors.New("event genre event ID is required")
 	}
 	descriptions := []string{canonicalDescription}
-	descriptions = append(descriptions, extraDescriptions...)
 	secondary, err := loadSecondaryDescriptionsForEventIDTx(ctx, tx, eventID)
 	if err != nil {
 		return err
