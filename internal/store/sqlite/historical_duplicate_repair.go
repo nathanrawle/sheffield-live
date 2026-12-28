@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	historicalDuplicateRepairSourceName        = "Historical duplicate repair"
-	historicalDuplicateRepairSourceURL         = "sqlite:historical-duplicate-repair"
 	historicalDuplicateRepairNotes             = "historical duplicate repair"
 	historicalDuplicateRepairKeyPrefix         = "historical-duplicate:v1:"
 	historicalDuplicateRepairStagingKeyVersion = 1
@@ -40,11 +38,8 @@ const (
 )
 
 var historicalDuplicateRepairRepeatMarkerPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\brepeat\b(?:[-_/.\s]+)?\bperformance\b(?:[-_/.\s]+)?\bmarker\b`),
 	regexp.MustCompile(`\brepeat\b(?:[-_/.\s]+)?\bperformance\b`),
-	regexp.MustCompile(`\bearly\b(?:[-_/.\s]+)?\bshow\b`),
 	regexp.MustCompile(`\bearly\b`),
-	regexp.MustCompile(`\blate\b(?:[-_/.\s]+)?\bshow\b`),
 	regexp.MustCompile(`\blate\b`),
 	regexp.MustCompile(`\bmatinee\b`),
 	regexp.MustCompile(`\bafternoon\b`),
@@ -745,9 +740,8 @@ func buildHistoricalDuplicateRepairClusters(events []historicalDuplicateRepairEv
 				if diff := right.record.Event.Start.Sub(left.record.Event.Start); diff > window {
 					break
 				}
-				if tier, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
+				if _, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
 					parents.union(indexes[i], indexes[j])
-					_ = tier
 				}
 			}
 		}
