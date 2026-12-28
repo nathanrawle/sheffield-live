@@ -2100,7 +2100,7 @@ func deleteEventSecondarySourceInfoForEventTx(ctx context.Context, tx execer, ev
 	return err
 }
 
-func buildResolvedEvent(group review.Group, selected map[review.Field]review.Candidate, publishedAt time.Time) (domain.Event, error) {
+func buildResolvedEvent(fallbackSourceName, fallbackSourceURL string, selected map[review.Field]review.Candidate, publishedAt time.Time) (domain.Event, error) {
 	name := strings.TrimSpace(review.CandidateValue(selected[review.FieldName], review.FieldName))
 	venueSlug := strings.TrimSpace(review.CandidateValue(selected[review.FieldVenueSlug], review.FieldVenueSlug))
 	roomCandidate := selected[review.FieldRoomSlugs]
@@ -2113,11 +2113,11 @@ func buildResolvedEvent(group review.Group, selected map[review.Field]review.Can
 	imageURL := strings.TrimSpace(review.CandidateValue(imageCandidate, review.FieldImageURL))
 	sourceName := strings.TrimSpace(review.CandidateValue(selected[review.FieldSourceName], review.FieldSourceName))
 	if sourceName == "" {
-		sourceName = strings.TrimSpace(group.SourceName)
+		sourceName = strings.TrimSpace(fallbackSourceName)
 	}
 	sourceURL := strings.TrimSpace(review.CandidateValue(selected[review.FieldSourceURL], review.FieldSourceURL))
 	if sourceURL == "" {
-		sourceURL = strings.TrimSpace(group.SourceURL)
+		sourceURL = strings.TrimSpace(fallbackSourceURL)
 	}
 	calendarURL := ""
 	if sourceCandidate, ok := selected[review.FieldSourceURL]; ok {

@@ -193,10 +193,10 @@ func eventReviewVenueRoomsExactMatch(a, b []domain.VenueRoom) bool {
 }
 
 func eventReviewClusterAutoResolutionEvent(candidate eventReviewClusterAutoResolutionCandidate, now time.Time) (domain.Event, bool, error) {
-	event, err := buildResolvedEvent(review.Group{
-		SourceName: candidate.SourceName,
-		SourceURL:  candidate.SourceURL,
-	}, reviewFieldsForAutoResolutionCandidate(candidate.Candidate), now)
+	event, err := buildResolvedEvent(
+		candidate.SourceName, candidate.SourceURL,
+		reviewFieldsForAutoResolutionCandidate(candidate.Candidate), now,
+	)
 	if err != nil {
 		return domain.Event{}, false, nil
 	}

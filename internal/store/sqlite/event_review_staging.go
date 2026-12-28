@@ -900,13 +900,7 @@ func singletonResolvedEventFromReviewStageClusterInput(input ingest.ReviewStageC
 	for _, field := range review.CanonicalFields {
 		selected[field] = selectedCandidate
 	}
-	group := review.Group{
-		Title:      strings.TrimSpace(input.Title),
-		SourceName: strings.TrimSpace(input.SourceName),
-		SourceURL:  strings.TrimSpace(input.SourceURL),
-		Notes:      strings.TrimSpace(input.Notes),
-	}
-	return buildResolvedEvent(group, selected, publishedAt)
+	return buildResolvedEvent(input.SourceName, input.SourceURL, selected, publishedAt)
 }
 
 func authoritativeSourceEventKeyFromClusterInput(input ingest.ReviewStageClusterInput) string {
