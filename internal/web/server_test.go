@@ -3436,10 +3436,10 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 	}
 }
 
-func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
+func newEligibleTitleRepairStore() *eventReviewOnlyStoreStub {
 	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
 	stagingKey := "repair-queue-title"
-	store := &eventReviewOnlyStoreStub{
+	return &eventReviewOnlyStoreStub{
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 41,
@@ -3468,6 +3468,10 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+}
+
+func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
+	store := newEligibleTitleRepairStore()
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
@@ -3578,37 +3582,7 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 }
 
 func TestAdminEventReviewResolveLiveActionsRejectsTitleRepairCluster(t *testing.T) {
-	openTime := time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)
-	stagingKey := "repair-queue-title"
-	store := &eventReviewOnlyStoreStub{
-		detail: store.EventReviewClusterDetail{
-			Summary: store.EventReviewClusterSummary{
-				ID:                 41,
-				Status:             store.EventReviewClusterStatusOpen,
-				Version:            4,
-				StagingKey:         &stagingKey,
-				StagingKeyVersion:  1,
-				ConflictType:       "title_repair",
-				ConflictReason:     "supporting_clean_title",
-				CanonicalEventID:   int64Ptr(88),
-				CanonicalEventSlug: "title-repair-current",
-				DisplayTitle:       "Title Repair Current",
-				DisplayVenueSlug:   "title-repair-hall",
-				DisplayVenueName:   "Title Repair Hall",
-				DisplayStartAt:     &openTime,
-				EvidenceCount:      1,
-			},
-			TitleRepairReadiness: &store.EventReviewTitleRepairReadiness{
-				CanonicalEventID: 88,
-				CurrentTitle:     "Legacy Event",
-				CurrentSlug:      "title-repair-current",
-				CurrentEventLive: true,
-				DraftTitle:       "Updated Title",
-				DraftSlug:        "title-repair-current-renamed",
-				Eligible:         true,
-			},
-		},
-	}
+	store := newEligibleTitleRepairStore()
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
