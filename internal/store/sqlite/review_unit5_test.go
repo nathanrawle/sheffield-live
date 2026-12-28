@@ -125,7 +125,7 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 		t.Fatal("write result applied = true, want false")
 	}
 
-	gotEventID, authoritative := mustEventSourceLinkState(t, db, sourceID, conflictKey)
+	gotEventID, authoritative := mustEventSourceLinkState(t, tx, sourceID, conflictKey)
 	if got, want := gotEventID, conflictID; got != want {
 		t.Fatalf("conflicting source link event_id = %d, want %d", got, want)
 	}
@@ -134,12 +134,12 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 	}
 }
 
-func mustEventSourceLinkState(t *testing.T, db *sql.DB, sourceID int64, sourceEventKey string) (int64, bool) {
+func mustEventSourceLinkState(t *testing.T, tx *sql.Tx, sourceID int64, sourceEventKey string) (int64, bool) {
 	t.Helper()
 
 	var eventID int64
 	var authoritative int
-	if err := db.QueryRow(`
+	if err := tx.QueryRow(`
 		SELECT event_id, is_authoritative
 		FROM event_source_links
 		WHERE source_id = ? AND source_event_key = ?
