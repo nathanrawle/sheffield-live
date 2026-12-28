@@ -19,12 +19,6 @@ func (s *Store) EnsureSource(ctx context.Context, name, sourceURL string) (int64
 	}
 	name = strings.TrimSpace(name)
 	sourceURL = strings.TrimSpace(sourceURL)
-	if name == "" {
-		return 0, errors.New("source name is required")
-	}
-	if sourceURL == "" {
-		return 0, errors.New("source URL is required")
-	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
