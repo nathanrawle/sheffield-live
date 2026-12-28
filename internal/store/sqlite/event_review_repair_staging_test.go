@@ -813,6 +813,33 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 	}
 }
 
+func TestStageRepairEventReviewClusterRejectsInvalidEvidence(t *testing.T) {
+	st, _ := openEventReviewSchemaStore(t)
+	defer st.Close()
+
+	for _, tc := range []struct {
+		item seedstore.StageRepairEventReviewEvidenceInput
+		want string
+	}{
+		{seedstore.StageRepairEventReviewEvidenceInput{}, "source ID is required"},
+		{seedstore.StageRepairEventReviewEvidenceInput{SourceID: 1, EvidenceFingerprint: "  ", EventID: new(int64)}, "evidence fingerprint is required"},
+		{seedstore.StageRepairEventReviewEvidenceInput{SourceID: 1, EvidenceFingerprint: "same", EventID: new(int64)}, "event ID must be positive"},
+	} {
+		_, err := st.StageRepairEventReviewCluster(t.Context(), seedstore.StageRepairEventReviewClusterInput{
+			RepairRunID:       1,
+			StagingKey:        "repair",
+			StagingKeyVersion: 1,
+			Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
+				{SourceID: 1, EvidenceFingerprint: "same"},
+				tc.item,
+			},
+		})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("stage repair cluster error = %v, want %q", err, tc.want)
+		}
+	}
+}
+
 func TestStageRepairEventReviewClusterRejectsInvalidRepairRunID(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)
