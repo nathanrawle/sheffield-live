@@ -4329,7 +4329,7 @@ func TestSQLiteAdminImportRunDetailDerivesEventReviewStoreFromCatalog(t *testing
 	st, _, runID, _, path := mustImportRunDetailServer(t, false)
 	defer st.Close()
 
-	openClusterID, _ := seedImportRunEventReviewClusters(t, path, runID)
+	openClusterID := seedImportRunEventReviewCluster(t, path, runID)
 	deps := testServerDeps(st)
 	deps.ImportRunEventReviewClusterStore = nil
 	server, err := NewServer(deps)
@@ -7307,7 +7307,7 @@ func mustImportRunDetailServer(t *testing.T, malformed bool) (*sqlitestore.Store
 	return st, server, runID, bodyText, path
 }
 
-func seedImportRunEventReviewClusters(t *testing.T, path string, runID int64) (int64, int64) {
+func seedImportRunEventReviewCluster(t *testing.T, path string, runID int64) int64 {
 	t.Helper()
 
 	db := mustRawDB(t, path)
@@ -7321,41 +7321,14 @@ func seedImportRunEventReviewClusters(t *testing.T, path string, runID int64) (i
 		Origin:          domain.OriginLive,
 	})
 	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-open", "event-review-hall", "Import Run Event Review Open", fixtureLocalTime(2026, time.April, 20, 19, 30), fixtureLocalTime(2026, time.April, 20, 21, 30), "Open event review fixture.")
-	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-resolved", "event-review-hall", "Import Run Event Review Resolved", fixtureLocalTime(2026, time.April, 20, 20, 30), fixtureLocalTime(2026, time.April, 20, 22, 30), "Resolved event review fixture.")
-	mustInsertAdminEvent(t, db, sourceID, "import-run-event-review-other", "event-review-hall", "Import Run Event Review Other", fixtureLocalTime(2026, time.April, 20, 18, 30), fixtureLocalTime(2026, time.April, 20, 19, 15), "Other run fixture.")
 
 	openEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-open")
-	resolvedEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-resolved")
-	otherEventID := mustWebEventIDBySlug(t, db, "import-run-event-review-other")
-
 	openClusterID := mustInsertWebEventReviewCluster(t, db, "open", openEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:02:00Z")
-	resolvedClusterID := mustInsertWebEventReviewCluster(t, db, "resolved", resolvedEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:03:00Z")
-	otherRunID := runID + 1
-	if _, err := db.Exec(`INSERT INTO import_runs (id, started_at, finished_at, status, notes) VALUES (?, ?, ?, ?, ?)`, otherRunID, "2026-04-20T10:00:00Z", "2026-04-20T10:05:00Z", "succeeded", "other import run"); err != nil {
-		t.Fatalf("insert other import run: %v", err)
-	}
-	otherClusterID := mustInsertWebEventReviewCluster(t, db, "open", otherEventID, "historical_duplicate", "supporting_clean_title", "2026-04-20T10:04:00Z")
-
-	openEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, openEventID, "import-run-open-fingerprint", `{"payload":"open"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, openClusterID, openEvidenceID, true, "2026-04-20T10:02:30Z", "", "open evidence")
-	resolvedEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, resolvedEventID, "import-run-resolved-fingerprint", `{"payload":"resolved"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, resolvedClusterID, resolvedEvidenceID, true, "2026-04-20T10:03:30Z", "", "resolved evidence")
-	otherEvidenceID := mustInsertWebEventReviewEvidence(t, db, sourceID, otherEventID, "import-run-other-fingerprint", `{"payload":"other"}`)
-	mustInsertWebEventReviewClusterEvidence(t, db, otherClusterID, otherEvidenceID, true, "2026-04-20T10:04:30Z", "", "other evidence")
-
 	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, runID, openClusterID, "2026-04-20T10:02:00Z"); err != nil {
 		t.Fatalf("link open cluster: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, runID, resolvedClusterID, "2026-04-20T10:03:00Z"); err != nil {
-		t.Fatalf("link resolved cluster: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at) VALUES (?, ?, ?)`, otherRunID, otherClusterID, "2026-04-20T10:04:00Z"); err != nil {
-		t.Fatalf("link other cluster: %v", err)
-	}
 
-	mustInsertWebEventReviewResolution(t, db, resolvedClusterID, "resolved", `{"repair_run_id":77,"applied_live_actions":[{"event_id":`+strconvFormatInt(resolvedEventID)+`,"event_slug":"import-run-event-review-resolved","action":"keep_separate","reason":"kept"},{"event_id":`+strconvFormatInt(openEventID)+`,"event_slug":"import-run-event-review-open","action":"withhold_duplicate","reason":"withhold"}]}`, "")
-
-	return openClusterID, resolvedClusterID
+	return openClusterID
 }
 
 func mustWebEventIDBySlug(t *testing.T, db *sql.DB, slug string) int64 {
@@ -7392,84 +7365,6 @@ func mustInsertWebEventReviewCluster(t *testing.T, db *sql.DB, status string, ca
 	id, err := res.LastInsertId()
 	if err != nil {
 		t.Fatalf("cluster last insert id: %v", err)
-	}
-	return id
-}
-
-func mustInsertWebEventReviewEvidence(t *testing.T, db *sql.DB, sourceID, eventID int64, fingerprint, payload string) int64 {
-	t.Helper()
-
-	res, err := db.Exec(`
-		INSERT INTO event_review_evidence (
-			source_id,
-			event_id,
-			evidence_fingerprint,
-			fingerprint_version,
-			payload,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, sourceID, eventID, fingerprint, 1, payload, "2026-04-20T10:00:00Z", "2026-04-20T10:00:00Z")
-	if err != nil {
-		t.Fatalf("insert event review evidence: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("evidence last insert id: %v", err)
-	}
-	return id
-}
-
-func mustInsertWebEventReviewClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, active bool, linkedAt, unlinkedAt, reason string) int64 {
-	t.Helper()
-
-	var unlinkedAtValue any
-	if unlinkedAt != "" {
-		unlinkedAtValue = unlinkedAt
-	}
-	activeValue := 0
-	if active {
-		activeValue = 1
-	}
-	res, err := db.Exec(`
-		INSERT INTO event_review_cluster_evidence (
-			cluster_id,
-			evidence_id,
-			active,
-			linked_at,
-			unlinked_at,
-			link_reason
-		) VALUES (?, ?, ?, ?, ?, ?)
-	`, clusterID, evidenceID, activeValue, linkedAt, unlinkedAtValue, reason)
-	if err != nil {
-		t.Fatalf("insert cluster evidence: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("cluster evidence last insert id: %v", err)
-	}
-	return id
-}
-
-func mustInsertWebEventReviewResolution(t *testing.T, db *sql.DB, clusterID int64, status, snapshot, discardReason string) int64 {
-	t.Helper()
-
-	res, err := db.Exec(`
-		INSERT INTO event_review_resolutions (
-			cluster_id,
-			status,
-			snapshot,
-			discard_reason,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?)
-	`, clusterID, status, snapshot, discardReason, "2026-04-20T10:05:00Z", "2026-04-20T10:05:00Z")
-	if err != nil {
-		t.Fatalf("insert event review resolution: %v", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("resolution last insert id: %v", err)
 	}
 	return id
 }
