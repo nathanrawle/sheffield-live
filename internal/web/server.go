@@ -2188,13 +2188,9 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		if !ok {
 			return
 		}
-		if !canResolveAuthoritativeImportEventReviewCluster(cluster, evidenceID) {
-			http.Error(w, "event review cluster is not eligible for authoritative import resolution", http.StatusBadRequest)
-			return
-		}
 		readinessTarget, ok := authoritativeImportTargetForEvidence(cluster, evidenceID)
 		if !ok {
-			http.Error(w, "authoritative import target is unavailable", http.StatusBadRequest)
+			http.Error(w, "event review cluster is not eligible for authoritative import resolution", http.StatusBadRequest)
 			return
 		}
 		if readinessTarget.EventID != nil {
@@ -2397,22 +2393,11 @@ func canAcceptSupportingSourceEventReviewCluster(cluster store.EventReviewCluste
 	return false
 }
 
-func canResolveAuthoritativeImportEventReviewCluster(cluster store.EventReviewClusterDetail, evidenceID int64) bool {
-	if cluster.Summary.Status != store.EventReviewClusterStatusOpen {
-		return false
-	}
-	if cluster.Summary.ConflictType != store.EventReviewConflictTypeImportReview || cluster.Summary.ConflictReason != store.EventReviewConflictReasonIngestCandidate {
-		return false
-	}
-	if cluster.ImportReadiness == nil {
-		return false
-	}
-	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
-		if target.EvidenceID == evidenceID && len(target.BlockingReasons) == 0 {
-			return true
-		}
-	}
-	return false
+func eligibleForAuthoritativeImport(cluster store.EventReviewClusterDetail) bool {
+	return cluster.Summary.Status == store.EventReviewClusterStatusOpen &&
+		cluster.Summary.ConflictType == store.EventReviewConflictTypeImportReview &&
+		cluster.Summary.ConflictReason == store.EventReviewConflictReasonIngestCandidate &&
+		cluster.ImportReadiness != nil
 }
 
 func importReadinessHasExistingTargetForEvidence(readiness *store.EventReviewImportReadiness, evidenceID int64) bool {
@@ -2428,11 +2413,11 @@ func importReadinessHasExistingTargetForEvidence(readiness *store.EventReviewImp
 }
 
 func canResolveAnyAuthoritativeImportEventReviewCluster(cluster store.EventReviewClusterDetail) bool {
-	if cluster.ImportReadiness == nil {
+	if !eligibleForAuthoritativeImport(cluster) {
 		return false
 	}
 	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
-		if canResolveAuthoritativeImportEventReviewCluster(cluster, target.EvidenceID) {
+		if len(target.BlockingReasons) == 0 {
 			return true
 		}
 	}
@@ -2440,7 +2425,7 @@ func canResolveAnyAuthoritativeImportEventReviewCluster(cluster store.EventRevie
 }
 
 func authoritativeImportTargetForEvidence(cluster store.EventReviewClusterDetail, evidenceID int64) (store.EventReviewImportAuthoritativeTarget, bool) {
-	if cluster.ImportReadiness == nil {
+	if !eligibleForAuthoritativeImport(cluster) {
 		return store.EventReviewImportAuthoritativeTarget{}, false
 	}
 	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
