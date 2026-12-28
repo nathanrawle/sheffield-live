@@ -2037,6 +2037,18 @@ func TestRunWithArgsBackfillsImageFocus(t *testing.T) {
 }
 
 func TestRunWithArgsBackfillsImageFocusDryRunDoesNotMutate(t *testing.T) {
+	t.Run("omitted", func(t *testing.T) {
+		checkImageFocusDryRun(t)
+	})
+	t.Run("empty", func(t *testing.T) {
+		checkImageFocusDryRun(t, "-media-root", "")
+	})
+	t.Run("whitespace", func(t *testing.T) {
+		checkImageFocusDryRun(t, "-media-root", "  ")
+	})
+}
+
+func checkImageFocusDryRun(t *testing.T, flags ...string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	mediaRoot := filepath.Join(t.TempDir(), "media")
@@ -2069,7 +2081,8 @@ func TestRunWithArgsBackfillsImageFocusDryRunDoesNotMutate(t *testing.T) {
 
 	t.Setenv("MEDIA_ROOT", mediaRoot)
 	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "image-focus", "-dry-run"}, &stdout, io.Discard); err != nil {
+	args := []string{"-db", path, "fix", "image-focus", "-dry-run"}
+	if err := runWithArgs(append(args, flags...), &stdout, io.Discard); err != nil {
 		t.Fatalf("dry-run backfill image focus: %v", err)
 	}
 
@@ -2166,9 +2179,32 @@ func TestRunWithArgsBackfillsImageFocusDefaultsOversizedImages(t *testing.T) {
 }
 
 func TestRunWithArgsCleanupMediaDeletesFilesAndPreservesDirectRefs(t *testing.T) {
+	t.Run("explicit", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("MEDIA_ROOT", t.TempDir())
+		t.Setenv("MEDIA_URL_PREFIX", "/other")
+		checkMediaCleanup(t, root, "-media-root", " "+root+" ", "-media-url-prefix", " assets ")
+	})
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"omitted", nil},
+		{"empty", []string{"-media-root", "", "-media-url-prefix", ""}},
+		{"whitespace", []string{"-media-root", "  ", "-media-url-prefix", "\t"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("MEDIA_ROOT", root)
+			t.Setenv("MEDIA_URL_PREFIX", "/assets")
+			checkMediaCleanup(t, root, tc.flags...)
+		})
+	}
+}
+
+func checkMediaCleanup(t *testing.T, mediaRoot string, flags ...string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	mediaRoot := filepath.Join(t.TempDir(), "media")
 	unusedPath := filepath.Join(mediaRoot, "events", "unused.jpg")
 	directPath := filepath.Join(mediaRoot, "events", "direct.jpg")
 	staleDirectPath := filepath.Join(mediaRoot, "events", "stale-direct.jpg")
@@ -2221,7 +2257,8 @@ func TestRunWithArgsCleanupMediaDeletesFilesAndPreservesDirectRefs(t *testing.T)
 
 	freezeCLINowUTC(t, time.Date(2026, time.May, 20, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "media", "-media-root", mediaRoot, "-media-url-prefix", "assets"}, &stdout, io.Discard); err != nil {
+	args := []string{"-db", path, "fix", "media"}
+	if err := runWithArgs(append(args, flags...), &stdout, io.Discard); err != nil {
 		t.Fatalf("cleanup media: %v", err)
 	}
 
