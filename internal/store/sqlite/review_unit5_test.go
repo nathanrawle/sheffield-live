@@ -93,18 +93,7 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 	if !ok {
 		t.Fatal("conflict source identity key not derived")
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, conflictID, sourceID, conflictKey, "2026-05-01T10:00:00Z", "2026-05-01T10:00:00Z"); err != nil {
-		t.Fatalf("insert conflicting source link: %v", err)
-	}
+	mustInsertAuthoritativeSourceLink(t, db, conflictSlug, reviewUnit5SourceName, reviewUnit5SourceURL, conflictKey)
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
