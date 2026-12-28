@@ -13,6 +13,10 @@ import (
 var yellowArchJSONLDPattern = regexp.MustCompile(`(?is)<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>`)
 
 func ParseYellowArchPage(raw []byte) ParseResult {
+	return parseJSONLDEventPage(raw, yellowArchCandidateFromNode)
+}
+
+func parseJSONLDEventPage(raw []byte, candidateFromNode func(map[string]any) (EventCandidate, ParseSkip, error)) ParseResult {
 	matches := yellowArchJSONLDPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
 		return ParseResult{Errors: []string{"no application/ld+json event data found"}}
@@ -31,7 +35,7 @@ func ParseYellowArchPage(raw []byte) ParseResult {
 		}
 		foundEventData = true
 		for _, node := range nodes {
-			candidate, skip, err := yellowArchCandidateFromNode(node)
+			candidate, skip, err := candidateFromNode(node)
 			if err != nil {
 				result.Errors = append(result.Errors, err.Error())
 				continue
