@@ -149,7 +149,7 @@ func (r *EventTitleRepairReport) addTitleRepairChange(change EventTitleRepairCha
 		r.Repaired++
 	case "event_review_created", "would_create_event_review":
 		r.EventReviewClustersCreated++
-	case "event_review_reused":
+	case "event_review_reused", "would_reuse_event_review":
 		r.EventReviewClustersReused++
 	case "event_review_terminal_reused":
 		r.EventReviewClustersTerminalReused++
@@ -240,8 +240,7 @@ func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster inges
 			return change, nil
 		}
 		if !apply {
-			change.Result = "would_create_event_review"
-			return change, nil
+			return previewTitleRepairClusterTx(ctx, tx, change)
 		}
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 			return EventTitleRepairChange{}, err
@@ -355,8 +354,7 @@ func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ing
 		}
 	}
 	if !apply {
-		change.Result = "would_create_event_review"
-		return change, nil
+		return previewTitleRepairClusterTx(ctx, tx, change)
 	}
 
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
@@ -389,6 +387,21 @@ func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ing
 		change.Result = "event_review_created"
 	} else {
 		change.Result = "event_review_reused"
+	}
+	return change, nil
+}
+
+func previewTitleRepairClusterTx(ctx context.Context, tx *sql.Tx, change EventTitleRepairChange) (EventTitleRepairChange, error) {
+	key := eventTitleRepairStagingKey(change.EventID, change.NewTitle, change.NewSlug)
+	cluster, found, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, key, eventTitleRepairStagingKeyVersion)
+	if err != nil {
+		return EventTitleRepairChange{}, err
+	}
+	change.Result = "would_create_event_review"
+	if found && cluster.Status == seedstore.EventReviewClusterStatusOpen {
+		change.Result = "would_reuse_event_review"
+		change.EventReviewClusterID = cluster.ID
+		change.EventReviewClusterStatus = string(cluster.Status)
 	}
 	return change, nil
 }

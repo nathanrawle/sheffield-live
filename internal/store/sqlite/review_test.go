@@ -864,7 +864,9 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	dirtySlug := mustLiveEventSlug(t, dirty, "leadmill", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "leadmill", dirty, startAt, "Existing description.")
 
-	repair, err := st.RepairEventTitlesFromReport(ctx, mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty), true)
+	catalog, report := mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty)
+	assertTitleRepairPreview(t, st, catalog, report, 0)
+	repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles: %v", err)
 	}
@@ -939,7 +941,8 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	}
 
 	firstRepairRunID := repair.RepairRunID
-	repair, err = st.RepairEventTitlesFromReport(ctx, mustSupportingReviewCatalog(t), supportingTitleRepairReport(startAt, dirty), true)
+	assertTitleRepairPreview(t, st, catalog, report, repair.Changes[0].EventReviewClusterID)
+	repair, err = st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles again: %v", err)
 	}
@@ -1293,7 +1296,9 @@ func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateE
 	mustInsertRepairLegacyEvent(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt, "Dirty duplicate.")
 	mustInsertRepairLegacyEvent(t, db, sourceID, cleanSlug, "yellow-arch", clean, startAt, "Clean duplicate.")
 
-	repair, err := st.RepairEventTitlesFromReport(ctx, mustReviewCatalog(t), yellowArchTitleRepairReport(startAt, dirty), true)
+	catalog, report := mustReviewCatalog(t), yellowArchTitleRepairReport(startAt, dirty)
+	assertTitleRepairPreview(t, st, catalog, report, 0)
+	repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
 	if err != nil {
 		t.Fatalf("repair event titles: %v", err)
 	}
@@ -1343,6 +1348,16 @@ func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateE
 	}
 	if cluster.Summary.LatestRepairRunID == nil || *cluster.Summary.LatestRepairRunID != repair.RepairRunID {
 		t.Fatalf("latest repair run id = %v, want %d", cluster.Summary.LatestRepairRunID, repair.RepairRunID)
+	}
+
+	assertTitleRepairPreview(t, st, catalog, report, repair.Changes[0].EventReviewClusterID)
+	again, err := st.RepairEventTitlesFromReport(ctx, catalog, report, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.EventReviewClustersCreated != 0 || again.EventReviewClustersReused != 1 ||
+		again.Changes[0].Result != "event_review_reused" || again.Changes[0].EventReviewClusterID != repair.Changes[0].EventReviewClusterID {
+		t.Fatalf("expected reuse of the same review: %+v", again)
 	}
 }
 
@@ -2168,6 +2183,37 @@ func assertEventSourceLinkKeySet(t *testing.T, db *sql.DB, eventSlug string, wan
 		if _, ok := got[wantKey]; !ok {
 			t.Fatalf("missing event source link key %q in %#v", wantKey, got)
 		}
+	}
+}
+
+func assertTitleRepairPreview(t *testing.T, st *Store, catalog *ingest.Catalog, report ingest.Report, clusterID int64) {
+	t.Helper()
+	// SQLite counts changes per connection, including updates to existing observations.
+	defer st.db.SetMaxOpenConns(st.db.Stats().MaxOpenConnections)
+	st.db.SetMaxOpenConns(1)
+	totalChanges := func() int64 {
+		var count int64
+		if err := st.db.QueryRow("SELECT total_changes()").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	before := totalChanges()
+	preview, err := st.RepairEventTitlesFromReport(context.Background(), catalog, report, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.RepairRunID != 0 || totalChanges() != before {
+		t.Fatal("title repair preview wrote to the store")
+	}
+	result, status, created, reused := "would_create_event_review", "", 1, 0
+	if clusterID != 0 {
+		result, status, created, reused = "would_reuse_event_review", "open", 0, 1
+	}
+	if preview.EventReviewClustersCreated != created || preview.EventReviewClustersReused != reused ||
+		len(preview.Changes) != 1 || preview.Changes[0].Result != result ||
+		preview.Changes[0].EventReviewClusterID != clusterID || preview.Changes[0].EventReviewClusterStatus != status {
+		t.Fatalf("expected %s for cluster %d, got %+v", result, clusterID, preview)
 	}
 }
 
