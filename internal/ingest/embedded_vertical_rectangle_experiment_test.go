@@ -419,9 +419,9 @@ func sampleVerticalRectangleExperimentImage(img image.Image, maxSample int) vert
 		height: sampleHeight,
 	}
 	for y := 0; y < sampleHeight; y++ {
-		srcY := bounds.Min.Y + minInt(height-1, y*height/sampleHeight)
+		srcY := bounds.Min.Y + min(height-1, y*height/sampleHeight)
 		for x := 0; x < sampleWidth; x++ {
-			srcX := bounds.Min.X + minInt(width-1, x*width/sampleWidth)
+			srcX := bounds.Min.X + min(width-1, x*width/sampleWidth)
 			c := color.NRGBAModel.Convert(img.At(srcX, srcY)).(color.NRGBA)
 			idx := y*sampleWidth + x
 			r := float64(c.R) / 255
