@@ -263,14 +263,6 @@ func reviewStageCandidateSourceIdentities(candidate review.CandidateInput) Sourc
 	return SourceIdentities(reviewStageCandidateSourceIdentityInput(candidate))
 }
 
-func reviewStageCandidateSourceIdentityKey(candidate review.CandidateInput) (string, bool) {
-	identities := reviewStageCandidateSourceIdentities(candidate)
-	if key := identities.PrimaryKey(); key != "" {
-		return key, true
-	}
-	return "", false
-}
-
 func reviewStageHasRealSourceURL(provenance string) bool {
 	for _, part := range strings.Split(strings.TrimSpace(provenance), ";") {
 		if strings.HasPrefix(strings.TrimSpace(part), "URL ") {
@@ -278,10 +270,6 @@ func reviewStageHasRealSourceURL(provenance string) bool {
 		}
 	}
 	return false
-}
-
-func reviewStageStagingKey(cluster ReviewStageClusterInput) string {
-	return reviewStageStagingKeyFromCandidates(cluster.Candidates)
 }
 
 func reviewStageStagingKeyFromCandidates(candidates []review.CandidateInput) string {
