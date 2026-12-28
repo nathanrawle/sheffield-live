@@ -8367,30 +8367,11 @@ func (s importHistoryWithEventReviewRowsStoreStub) ListImportRuns(context.Contex
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) LatestSuccessfulImport(context.Context) (*ingest.ImportRunSummary, error) {
-	if len(s.runs) == 0 {
-		return nil, nil
-	}
-	run := s.runs[0]
-	return &run, nil
+	panic("unexpected call to LatestSuccessfulImport")
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) LoadImportRun(_ context.Context, id int64) (ingest.ReplayRun, error) {
-	for _, run := range s.runs {
-		if run.ID == id {
-			return ingest.ReplayRun{
-				ID:        run.ID,
-				StartedAt: run.StartedAt,
-				Status:    run.Status,
-				Notes:     run.Notes,
-			}, nil
-		}
-	}
-	return ingest.ReplayRun{
-		ID:        id,
-		StartedAt: time.Date(2026, time.April, 20, 10, 0, 0, 0, time.UTC),
-		Status:    "succeeded",
-		Notes:     "fixture",
-	}, nil
+	panic("unexpected call to LoadImportRun")
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) ListEventReviewClustersForImportRun(_ context.Context, importRunID int64) ([]store.EventReviewClusterSummary, error) {
