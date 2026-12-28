@@ -559,6 +559,14 @@ func singletonReviewStageStartAtInferred(input ingest.ReviewStageClusterInput) b
 	return len(input.Candidates) == 1 && input.Candidates[0].StartAtInferred
 }
 
+func venueMatchCandidateFromInput(input review.CandidateInput) review.Candidate {
+	return review.Candidate{
+		VenueSlug:        strings.TrimSpace(input.VenueSlug),
+		VenueText:        strings.TrimSpace(input.VenueText),
+		VenueLocationRaw: strings.TrimSpace(input.VenueLocationRaw),
+	}
+}
+
 func (s *Store) promoteAuthoritativeSingletonReviewClusterIfMissing(ctx context.Context, input ingest.ReviewStageClusterInput, now time.Time) (string, bool, error) {
 	if authoritativeSingletonSourceEventKeyForClusterInput(s.sourceMetadata, input) == "" {
 		return "", false, nil
@@ -595,7 +603,7 @@ func (s *Store) promoteAuthoritativeSingletonReviewClusterIfMissing(ctx context.
 	if err != nil {
 		return "", false, err
 	}
-	venueMatch, err := ensureProvisionalVenueForCandidateTx(ctx, tx, &matcher, reviewCandidateFromInput(input.Candidates[0]))
+	venueMatch, err := ensureProvisionalVenueForCandidateTx(ctx, tx, &matcher, venueMatchCandidateFromInput(input.Candidates[0]))
 	if err != nil {
 		return "", false, err
 	}
@@ -649,7 +657,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 	if err != nil {
 		return "", false, err
 	}
-	venueMatch, err := ensureProvisionalVenueForCandidateTx(ctx, tx, &matcher, reviewCandidateFromInput(input.Candidates[0]))
+	venueMatch, err := ensureProvisionalVenueForCandidateTx(ctx, tx, &matcher, venueMatchCandidateFromInput(input.Candidates[0]))
 	if err != nil {
 		return "", false, err
 	}
