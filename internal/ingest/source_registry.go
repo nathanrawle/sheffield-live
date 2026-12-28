@@ -269,11 +269,7 @@ func limitParseResult(parse ParseResult, limit int) ParseResult {
 }
 
 func venueSlugForNormalizerFamily(family, value string) string {
-	family = strings.TrimSpace(family)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	normalizer, ok := venueNormalizerFamilies[family]
+	normalizer, ok := venueNormalizerFamilies[strings.TrimSpace(family)]
 	if !ok {
 		return VenueSlugFromText(value)
 	}

@@ -345,9 +345,6 @@ func normalizeSourceURLQuery(values url.Values) string {
 
 func isTrackingQueryParam(key string) bool {
 	key = strings.ToLower(strings.TrimSpace(key))
-	if key == "" {
-		return false
-	}
 	if strings.HasPrefix(key, "utm_") {
 		return true
 	}

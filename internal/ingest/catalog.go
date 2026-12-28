@@ -625,11 +625,7 @@ func (c *Catalog) VenueSlugForSourceLocation(source, value string) string {
 	if err != nil {
 		return VenueSlugFromText(value)
 	}
-	family := strings.TrimSpace(cfg.VenueNormalizerFamily)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	return venueSlugForNormalizerFamily(family, value)
+	return venueSlugForNormalizerFamily(cfg.VenueNormalizerFamily, value)
 }
 
 func (c *Catalog) detectReplaySourcePageSnapshot(decoded []decodedReplaySnapshot) (sourceConfig, decodedReplaySnapshot, error) {
