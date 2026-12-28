@@ -651,9 +651,7 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	if err != nil {
 		return descriptionRepairResult{}, err
 	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
+	defer tx.Rollback()
 
 	record, found, err := findExistingAuthoritativeEventForDescriptionRepairTx(ctx, tx, incoming, sourceEventKey)
 	if err != nil {
@@ -678,6 +676,8 @@ func (s *Store) repairAuthoritativeEventDescription(ctx context.Context, incomin
 	if err != nil {
 		return descriptionRepairResult{}, err
 	}
+	defer tx.Rollback()
+
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET description = ?
