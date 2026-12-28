@@ -30,10 +30,6 @@ var (
 	deliciousClamVenueInSheffieldPattern   = regexp.MustCompile(`(?i)\bdelicious clam\s+in\s+sheffield\b`)
 )
 
-func ExtractDeliciousClamTicketLinks(pageURL string, body []byte, limit int) ([]string, error) {
-	return extractDeliciousClamTicketLinksAt(pageURL, body, limit, time.Now())
-}
-
 func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, capturedAt time.Time) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
@@ -75,10 +71,6 @@ func extractDeliciousClamTicketLinksAt(pageURL string, body []byte, limit int, c
 		}
 	}
 	return links, nil
-}
-
-func ParseDeliciousClamTicketPage(pageURL string, raw []byte) ParseResult {
-	return parseDeliciousClamTicketPageAt(pageURL, raw, time.Now())
 }
 
 func parseDeliciousClamTicketPageAt(pageURL string, raw []byte, capturedAt time.Time) ParseResult {
