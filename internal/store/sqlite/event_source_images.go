@@ -73,16 +73,6 @@ func (s *Store) EventSourceImagesByEventSlug(ctx context.Context, slug string) (
 	return images, nil
 }
 
-func replaceEventSourceImagesTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, primary reviewGroupAuthoritativeLink, candidates []review.Candidate, now time.Time) error {
-	if err := deleteEventSourceImagesForEventTx(ctx, tx, eventID); err != nil {
-		return err
-	}
-	return upsertEventSourceImagesTx(ctx, tx, eventID, primary, candidates, now)
-}
-
 func upsertEventSourceImagesTx(ctx context.Context, tx interface {
 	execer
 	queryer
@@ -134,10 +124,6 @@ func upsertEventSourceImagesTx(ctx context.Context, tx interface {
 }
 
 func eventSourceImageCandidateSourceIdentityFallbackAllowed(candidate review.Candidate, sourceURL string) bool {
-	sourceURL = strings.TrimSpace(sourceURL)
-	if sourceURL == "" {
-		return false
-	}
 	if candidateSourceURL := strings.TrimSpace(candidate.SourceURL); candidateSourceURL != "" && candidateSourceURL == sourceURL {
 		return !candidate.SourceURLSourceIdentityDisabled
 	}
@@ -172,19 +158,6 @@ func upsertEventSourceImageRowTx(ctx context.Context, tx execer, input eventSour
 	if imageURL == "" {
 		return errors.New("event source image URL is required")
 	}
-	now := time.Now().UTC()
-	firstSeenAt := input.FirstSeenAt
-	if firstSeenAt.IsZero() {
-		firstSeenAt = now
-	}
-	lastSeenAt := input.LastSeenAt
-	if lastSeenAt.IsZero() {
-		lastSeenAt = firstSeenAt
-	}
-	updatedAt := input.UpdatedAt
-	if updatedAt.IsZero() {
-		updatedAt = lastSeenAt
-	}
 	focus := explicitImageFocus(input.ImageFocusX, input.ImageFocusY)
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO event_source_images (
@@ -213,7 +186,7 @@ func upsertEventSourceImageRowTx(ctx context.Context, tx execer, input eventSour
 			image_focus_y = excluded.image_focus_y,
 			last_seen_at = excluded.last_seen_at,
 			updated_at = excluded.updated_at
-	`, input.EventID, input.SourceID, strings.TrimSpace(input.SourceIdentityKey), imageURL, strings.TrimSpace(input.ImageSourceURL), strings.TrimSpace(input.ImageAlt), input.ImageWidth, input.ImageHeight, focus.X, focus.Y, formatRFC3339UTC(firstSeenAt), formatRFC3339UTC(lastSeenAt), formatRFC3339UTC(updatedAt))
+	`, input.EventID, input.SourceID, strings.TrimSpace(input.SourceIdentityKey), imageURL, strings.TrimSpace(input.ImageSourceURL), strings.TrimSpace(input.ImageAlt), input.ImageWidth, input.ImageHeight, focus.X, focus.Y, formatRFC3339UTC(input.FirstSeenAt), formatRFC3339UTC(input.LastSeenAt), formatRFC3339UTC(input.UpdatedAt))
 	return err
 }
 

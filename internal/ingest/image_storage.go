@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -276,7 +277,7 @@ func webPDimensions(body []byte) (int, int, error) {
 	}
 	for offset := 12; offset+8 <= len(body); {
 		chunkType := string(body[offset : offset+4])
-		chunkSize := int(littleEndian32(body[offset+4 : offset+8]))
+		chunkSize := int(binary.LittleEndian.Uint32(body[offset+4 : offset+8]))
 		payload := offset + 8
 		if chunkSize < 0 || payload+chunkSize > len(body) {
 			return 0, 0, errors.New("invalid WebP chunk size")
@@ -301,8 +302,8 @@ func webPDimensions(body []byte) (int, int, error) {
 			if len(chunk) < 10 || chunk[3] != 0x9d || chunk[4] != 0x01 || chunk[5] != 0x2a {
 				return 0, 0, errors.New("invalid VP8 chunk")
 			}
-			width := int(littleEndian16(chunk[6:8]) & 0x3fff)
-			height := int(littleEndian16(chunk[8:10]) & 0x3fff)
+			width := int(binary.LittleEndian.Uint16(chunk[6:8]) & 0x3fff)
+			height := int(binary.LittleEndian.Uint16(chunk[8:10]) & 0x3fff)
 			return width, height, nil
 		}
 		offset = payload + chunkSize
@@ -313,14 +314,6 @@ func webPDimensions(body []byte) (int, int, error) {
 	return 0, 0, errors.New("missing WebP image chunk")
 }
 
-func littleEndian16(b []byte) uint16 {
-	return uint16(b[0]) | uint16(b[1])<<8
-}
-
 func littleEndian24(b []byte) uint32 {
 	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16
-}
-
-func littleEndian32(b []byte) uint32 {
-	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
 }

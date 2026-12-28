@@ -165,7 +165,9 @@ func detailLinksForSource(cfg sourceConfig, pageURL string, body []byte, candida
 		}
 		return nil
 	case HallamshireHotelSource:
-		return hallamshireHotelDetailLinksFromCandidateURLs(candidates, limit)
+		return collectDetailLinks(candidates, limit, func(candidate EventCandidate) (string, bool) {
+			return hallamshireHotelTrustedDetailURL(candidate.URL)
+		})
 	case DefaultSource:
 		links, err := ExtractSidneyAndMatildaEventDetailLinks(pageURL, body, limit)
 		if err != nil {
@@ -178,31 +180,17 @@ func detailLinksForSource(cfg sourceConfig, pageURL string, body []byte, candida
 }
 
 func detailLinksFromCandidateURLs(candidates []EventCandidate, limit int) []string {
-	links := make([]string, 0, len(candidates))
-	seen := make(map[string]struct{}, len(candidates))
-	for _, candidate := range candidates {
+	return collectDetailLinks(candidates, limit, func(candidate EventCandidate) (string, bool) {
 		link := strings.TrimSpace(firstNonEmpty(candidate.URL, candidate.UID))
-		if link == "" {
-			continue
-		}
-		key := detailURLKey(link)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		links = append(links, link)
-		if limit > 0 && len(links) >= limit {
-			break
-		}
-	}
-	return links
+		return link, link != ""
+	})
 }
 
-func hallamshireHotelDetailLinksFromCandidateURLs(candidates []EventCandidate, limit int) []string {
+func collectDetailLinks(candidates []EventCandidate, limit int, linkFor func(EventCandidate) (string, bool)) []string {
 	links := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
-		link, ok := hallamshireHotelTrustedDetailURL(candidate.URL)
+		link, ok := linkFor(candidate)
 		if !ok {
 			continue
 		}
@@ -228,10 +216,6 @@ func detailHasUsefulEnrichment(detail eventDetailDescription) bool {
 }
 
 func mergeDetailDescriptions(candidates []EventCandidate, details []eventDetailDescription) []EventCandidate {
-	return mergeDetailDescriptionsWithPreference(candidates, details, true)
-}
-
-func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details []eventDetailDescription, preferDetails bool) []EventCandidate {
 	if len(candidates) == 0 || len(details) == 0 {
 		return candidates
 	}
@@ -239,17 +223,10 @@ func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details 
 	byURL := make(map[string]eventDetailDescription, len(details))
 	bySummaryStart := make(map[string]eventDetailDescription, len(details))
 	for _, detail := range details {
-		description := strings.TrimSpace(detail.Description)
-		imageURL := strings.TrimSpace(detail.ImageSourceURL)
-		startAt := strings.TrimSpace(detail.StartAt)
-		endAt := strings.TrimSpace(detail.EndAt)
-		if description == "" && imageURL == "" && startAt == "" && endAt == "" && !detail.DisableSourceURLIdentity {
-			continue
-		}
-		detail.Description = description
-		detail.ImageSourceURL = imageURL
-		detail.StartAt = startAt
-		detail.EndAt = endAt
+		detail.Description = strings.TrimSpace(detail.Description)
+		detail.ImageSourceURL = strings.TrimSpace(detail.ImageSourceURL)
+		detail.StartAt = strings.TrimSpace(detail.StartAt)
+		detail.EndAt = strings.TrimSpace(detail.EndAt)
 		for _, alias := range appendDetailURLAliases(detail.URLAliases, detail.URL) {
 			key := detailURLKey(alias)
 			if key == "" {
@@ -267,28 +244,22 @@ func mergeDetailDescriptionsWithPreference(candidates []EventCandidate, details 
 
 	merged := append([]EventCandidate(nil), candidates...)
 	for i := range merged {
-		if !preferDetails && strings.TrimSpace(merged[i].Description) != "" {
-			continue
-		}
 		if detail, ok := byURL[detailURLKey(firstNonEmpty(merged[i].URL, merged[i].UID))]; ok {
-			mergeDetailIntoCandidate(&merged[i], detail, preferDetails)
+			mergeDetailIntoCandidate(&merged[i], detail)
 			continue
 		}
 		if detail, ok := bySummaryStart[detailSummaryStartKey(merged[i].Summary, merged[i].StartAt)]; ok {
-			mergeDetailIntoCandidate(&merged[i], detail, preferDetails)
+			mergeDetailIntoCandidate(&merged[i], detail)
 		}
 	}
 	return merged
 }
 
-func mergeDetailIntoCandidate(candidate *EventCandidate, detail eventDetailDescription, preferDetails bool) {
-	if candidate == nil {
-		return
-	}
-	if strings.TrimSpace(detail.Description) != "" && (preferDetails || strings.TrimSpace(candidate.Description) == "") {
+func mergeDetailIntoCandidate(candidate *EventCandidate, detail eventDetailDescription) {
+	if strings.TrimSpace(detail.Description) != "" {
 		candidate.Description = detail.Description
 	}
-	if strings.TrimSpace(detail.ImageSourceURL) != "" && (preferDetails || strings.TrimSpace(candidate.ImageSourceURL) == "") {
+	if strings.TrimSpace(detail.ImageSourceURL) != "" {
 		candidate.ImageSourceURL = detail.ImageSourceURL
 		candidate.ImageAlt = detail.ImageAlt
 		candidate.ImageWidth = detail.ImageWidth
@@ -360,7 +331,7 @@ func ParseCafeNo9DetailPage(pageURL string, raw []byte) eventDetailDescription {
 	if len(match) < 2 {
 		return detail
 	}
-	detail.Description = htmlParagraphText(match[1])
+	detail.Description = semanticDescriptionText(string(match[1]))
 	return detail
 }
 
@@ -370,7 +341,7 @@ func ParseHallamshireHotelDetailPage(pageURL string, raw []byte) eventDetailDesc
 	visibleStartAt := hallamshireHotelVisibleDetailStartAt(lines)
 	visibleDescription := ""
 	if match := cafe9EventInfoPattern.FindSubmatch(raw); len(match) >= 2 {
-		visibleDescription = htmlParagraphText(match[1])
+		visibleDescription = semanticDescriptionText(string(match[1]))
 	}
 	if structured := parseHallamshireHotelStructuredDetail(pageURL, raw); detailHasUsefulEnrichment(structured) {
 		structured.URL = firstNonEmpty(structured.URL, detail.URL)
@@ -442,8 +413,8 @@ func parseHallamshireHotelStructuredDetail(pageURL string, raw []byte) eventDeta
 
 func hallamshireHotelStructuredDetailFromNode(pageURL string, node map[string]any) eventDetailDescription {
 	name := yellowArchJSONString(node["name"])
-	description := cleanStructuredDescription(yellowArchJSONString(node["description"]))
-	if !descriptionLooksClean(description) {
+	description := semanticDescriptionText(yellowArchJSONString(node["description"]))
+	if !DescriptionLooksClean(description) {
 		description = ""
 	}
 	startAt := ""
@@ -513,6 +484,7 @@ func parseHallamshireHotelDetailDateTime(dateText, timeText string) (time.Time, 
 	}
 	dateText = hallamshireOrdinalPattern.ReplaceAllString(strings.TrimSpace(dateText), "$1")
 	dateText = strings.ReplaceAll(dateText, ",", "")
+	timeText = strings.ToLower(strings.Join(strings.Fields(timeText), ""))
 	value := strings.Join(strings.Fields(dateText+" "+timeText), " ")
 	for _, layout := range []string{
 		"Monday 2 January 2006 3:04pm",
@@ -544,7 +516,7 @@ func ParseYellowArchDetailPage(pageURL string, raw []byte) eventDetailDescriptio
 	if len(matches) != 1 || len(matches[0]) < 2 {
 		return detail
 	}
-	detail.Description = htmlParagraphText(matches[0][1])
+	detail.Description = semanticDescriptionText(string(matches[0][1]))
 	return detail
 }
 
@@ -841,8 +813,8 @@ func parseSidneyAndMatildaStructuredDetail(pageURL string, raw []byte) eventDeta
 		}
 		for _, node := range nodes {
 			name := yellowArchJSONString(node["name"])
-			description := cleanStructuredDescription(yellowArchJSONString(node["description"]))
-			if !descriptionLooksClean(description) {
+			description := semanticDescriptionText(yellowArchJSONString(node["description"]))
+			if !DescriptionLooksClean(description) {
 				continue
 			}
 			startAt := ""
@@ -866,10 +838,6 @@ func parseSidneyAndMatildaStructuredDetail(pageURL string, raw []byte) eventDeta
 	return eventDetailDescription{}
 }
 
-func cleanStructuredDescription(value string) string {
-	return semanticDescriptionText(value)
-}
-
 func htmlLines(raw []byte) []string {
 	body := raw
 	if match := sidneyDetailTextPattern.FindSubmatch(raw); len(match) >= 2 {
@@ -889,10 +857,6 @@ func htmlLines(raw []byte) []string {
 		lines = append(lines, line)
 	}
 	return lines
-}
-
-func htmlParagraphText(raw []byte) string {
-	return semanticDescriptionText(string(raw))
 }
 
 func htmlParagraphs(raw []byte) []string {
@@ -959,7 +923,8 @@ func detailSummaryStartKey(summary, startAt string) string {
 	return summary + "\x00" + startAt
 }
 
-func descriptionLooksClean(value string) bool {
+// DescriptionLooksClean reports whether a scraped description looks like usable prose.
+func DescriptionLooksClean(value string) bool {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return false
@@ -973,10 +938,6 @@ func descriptionLooksClean(value string) bool {
 	case strings.Contains(lower, "@media screen"):
 		return false
 	case strings.Contains(lower, "<script") || strings.Contains(lower, "<style"):
-		return false
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
 		return false
 	case len([]rune(value)) < 40 && !strings.ContainsAny(value, ".!?"):
 		return false

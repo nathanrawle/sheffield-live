@@ -108,9 +108,6 @@
 
 (() => {
   const carousels = document.querySelectorAll("[data-event-carousel]");
-  if (carousels.length === 0) {
-    return;
-  }
 
   carousels.forEach((carousel) => {
     const slides = Array.from(carousel.querySelectorAll("[data-carousel-slide]"));
@@ -123,9 +120,6 @@
     }
 
     let active = Math.max(0, slides.findIndex((slide) => !slide.hidden));
-    if (active >= slides.length) {
-      active = 0;
-    }
 
     function show(index) {
       active = (index + slides.length) % slides.length;
@@ -163,6 +157,5 @@
 
     show(active);
     controls.hidden = false;
-    carousel.classList.add("is-ready");
   });
 })();

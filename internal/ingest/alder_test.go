@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -38,23 +39,6 @@ func TestAlderListingLinksExtractOfficialEventPages(t *testing.T) {
 	}
 }
 
-func TestAlderListingLinksRejectsSocialAndBlockedLinks(t *testing.T) {
-	got, err := alder_listing_links("https://linktr.ee/alderbar", alderLinktreeFixture(
-		"https://www.bandsintown.com/e/108234702?app_id=spt_feed...",
-		"https://www.eventbrite.co.uk/o/kelham-island-film-club-27500055251",
-		"https://instagram.com/alder_bar_sheff",
-		"https://www.facebook.com/AlderBarSheff",
-		"https://linktr.ee/newmustrad",
-		"https://www.ticketsource.co.uk/fishpietheatre",
-	), 10)
-	if err != nil {
-		t.Fatalf("extract links: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("links = %#v, want none", got)
-	}
-}
-
 func TestAlderListingLinksOnlyFollowsAlderSkiddleDetails(t *testing.T) {
 	const event = "https://www.skiddle.com/whats-on/Sheffield/Alder/20ft-Squid-w-Lightning-Threads--Alder/43231452"
 	const other = "https://www.skiddle.com/whats-on/Sheffield/Alder/Other/123"
@@ -73,10 +57,31 @@ func TestAlderListingLinksOnlyFollowsAlderSkiddleDetails(t *testing.T) {
 	}
 }
 
+func TestParseAlderMusicEventWithIncidentalNonMusicWords(t *testing.T) {
+	const page = "https://www.eventbrite.com/e/benefit-gig-tickets-123"
+	node := alderEventbriteNode(page, "Benefit gig", "Live music from Sheffield legends ... for community causes",
+		"Alder", "Percy Street, Unit 111, Neepsend, S3 8BT", "2027-02-09T18:30:00+00:00", "")
+	node["@type"] = "MusicEvent"
+
+	result := ParseAlderEventDetailPage(page, alderEventbriteFixture(t, node))
+	if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 1 || result.Candidates[0].UID != page {
+		t.Fatalf("expected the benefit gig, got %+v", result)
+	}
+}
+
 func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
 	for _, tc := range []struct{ kind, title, description string }{
 		{"EducationEvent", "Print a Tote Bag Using Styrofoam", "Design your own band merchandise."},
 		{"SocialEvent", "Paint my Partner", "Paint your partner's portrait."},
+		{"TheaterEvent", "Opening night", "Featuring a live band."},
+		{"ComedyEvent", "Open mic", "Followed by a DJ."},
+		{"VisualArtsEvent", "Portraits", "Portraits of touring artists."},
+		{"FoodEvent", "Tasting", "With live music."},
+		{"BusinessEvent", "Networking", "Meet band managers."},
+		{"LiteraryEvent", "Book launch", "A tour diary."},
+		{"DanceEvent", "Salsa", "With a live band."},
+		{"ScreeningEvent", "Premiere", "A concert recording."},
+		{"SaleEvent", "Record sale", "Band merchandise."},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			const page = "https://www.eventbrite.com/e/painting-tickets-123"
@@ -91,6 +96,21 @@ func TestParseAlderEventbriteNonMusicSubtypes(t *testing.T) {
 				t.Fatalf("unexpected skip %+v", skip)
 			}
 		})
+	}
+}
+
+func TestAlderEventbriteSubtypeScope(t *testing.T) {
+	page := &url.URL{Scheme: "https", Host: "www.eventbrite.com", Path: "/e/open-mic-123"}
+	node := alderEventbriteNode(page.String(), "Open mic", "Live band", "Alder", "Unit 111, Percy Street, S3 8BT", "2027-02-09T18:30:00Z", "")
+	node["@type"] = "ComedyEvent"
+	if got, err := ticketJSONLDEventForPage(page, alderEventbriteFixture(t, node)); err != nil || got != nil {
+		t.Fatalf("shared selector returned node %+v, err %v", got, err)
+	}
+
+	node["@type"] = []string{"Event", "ComedyEvent"}
+	result := ParseAlderEventDetailPage(page.String(), alderEventbriteFixture(t, node))
+	if len(result.Skips) != 1 || !result.Skips[0].Filtered || result.Skips[0].Reason != "non-music event" {
+		t.Fatalf("expected explicit subtype to override music text, got %+v", result)
 	}
 }
 
@@ -169,6 +189,8 @@ func TestParseAlderEventbriteRequiresMatchingEventData(t *testing.T) {
 		[]byte(`<script type="application/ld+json">{"@type": "EducationEvent",</script>`),
 		alderEventbriteFixture(t, map[string]any{"@type": "WebPage", "name": "Paint a tote bag"}),
 		alderEventbriteFixture(t, badDate),
+		alderEventbriteFixture(t, map[string]any{"@type": "UnknownEvent", "url": page}),
+		alderEventbriteFixture(t, map[string]any{"@type": "ComedyEvent", "url": page + "4"}),
 		alderEventbriteFixture(t, alderEventbriteNode(page+"4", "Other gig", "Live music", "Alder", "Percy Street, Unit 111, S3 8BT", "2027-02-09T18:30:00+00:00", "")),
 	} {
 		result := ParseAlderEventDetailPage(page, body)
@@ -279,27 +301,14 @@ func TestParseAlderEventDetailPageAcceptsEventbriteFestival(t *testing.T) {
 
 func TestParseAlderEventDetailPageAcceptsFatsomaGigs(t *testing.T) {
 	pageURL := "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale"
-	result := ParseAlderEventDetailPage(pageURL, alderFatsomaFixture(t, map[string]any{
-		"type": "events",
-		"id":   "event-1",
-		"attributes": map[string]any{
-			"name":                 "Bad Luck Crowd / Indigo Run / Tom Hale",
-			"description":          `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`,
-			"starts-at":            "2026-05-29T19:45:00+01:00",
-			"ends-at":              "2026-05-29T23:00:00+01:00",
-			"announcement-message": "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th.",
-		},
-		"relationships": map[string]any{
-			"categories": map[string]any{
-				"data": []any{
-					map[string]any{"type": "categories", "id": "category-1"},
-				},
-			},
-			"location": map[string]any{
-				"data": map[string]any{"type": "locations", "id": "location-1"},
-			},
-		},
-	}, map[string]any{
+	event := alderFatsomaEventNode(
+		"Bad Luck Crowd / Indigo Run / Tom Hale",
+		`<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`,
+		"2026-05-29T19:45:00+01:00",
+		"2026-05-29T23:00:00+01:00",
+		"Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th.",
+	)
+	result := ParseAlderEventDetailPage(pageURL, alderFatsomaFixture(t, event, map[string]any{
 		"type": "categories",
 		"id":   "category-1",
 		"attributes": map[string]any{
@@ -347,25 +356,12 @@ func TestParseAlderEventDetailPageAcceptsFatsomaGigs(t *testing.T) {
 
 func TestParseAlderEventDetailPageAcceptsTicketpassLiveMusic(t *testing.T) {
 	pageURL := "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder"
-	result := ParseAlderEventDetailPage(pageURL, alderTicketpassFixture(t, map[string]any{
-		"component": "CustomWebsite/MarketingEventPage",
-		"props": map[string]any{
-			"event": map[string]any{
-				"name":        "SHRUB x Worm Boys @ Alder",
-				"description": "<p>Double bill of garden themed bands for your live music viewing pleasure down at the lovely Alder.</p><p>Doors: 7.30pm</p><p>Worm Boys: 8pm</p><p>Shrub: 8.50pm</p>",
-				"eventDates": []any{
-					map[string]any{
-						"startTime": "2026-05-21T18:30:00.000000Z",
-						"endTime":   "2026-05-21T21:30:00.000000Z",
-					},
-				},
-				"venue": map[string]any{
-					"name":    "Alder",
-					"address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK",
-				},
-			},
-		},
-	}))
+	result := ParseAlderEventDetailPage(pageURL, alderTicketpassFixture(t, alderTicketpassEventPage(
+		"SHRUB x Worm Boys @ Alder",
+		"<p>Double bill of garden themed bands for your live music viewing pleasure down at the lovely Alder.</p><p>Doors: 7.30pm</p><p>Worm Boys: 8pm</p><p>Shrub: 8.50pm</p>",
+		"2026-05-21T18:30:00.000000Z",
+		"2026-05-21T21:30:00.000000Z",
+	)))
 
 	if got, want := len(result.Errors), 0; got != want {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -457,6 +453,30 @@ func TestParseAlderEventDetailPageAcceptsMissingEndTime(t *testing.T) {
 }
 
 func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
+	ambiguous := alderEventbriteNode(
+		"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
+		"Kelham Pride 26 @ Alder",
+		"A live music festival with bands and bangers.",
+		"Alder / Somewhere Else",
+		"Percy Street, #Unit 111, Neepsend, S3 8BT",
+		"2026-06-20T17:00:00+01:00",
+		"2026-06-21T01:00:00+01:00",
+	)
+	offsite := alderEventbriteNode(
+		"https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
+		"Alder Street Arts Live Music Night",
+		"A live music gig with bands.",
+		"Alder",
+		"1 Alder Street, Sheffield S3 8BT",
+		"2026-06-20T17:00:00+01:00",
+		"2026-06-20T22:00:00+01:00",
+	)
+	offsite["@type"] = "Event"
+	for _, node := range []map[string]any{ambiguous, offsite} {
+		location := node["location"].(map[string]any)
+		delete(location["address"].(map[string]any), "@type")
+	}
+
 	tests := []struct {
 		name       string
 		pageURL    string
@@ -490,69 +510,26 @@ func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
 			wantReason: "non-music event",
 		},
 		{
-			name:    "ambiguous venue",
-			pageURL: "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
-			body: alderEventbriteFixture(t, map[string]any{
-				"@context":    "https://schema.org",
-				"@type":       "Festival",
-				"name":        "Kelham Pride 26 @ Alder",
-				"description": "A live music festival with bands and bangers.",
-				"url":         "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				"location": map[string]any{
-					"@type": "Place",
-					"name":  "Alder / Somewhere Else",
-					"address": map[string]any{
-						"streetAddress": "Percy Street, #Unit 111, Neepsend, S3 8BT",
-					},
-				},
-				"startDate": "2026-06-20T17:00:00+01:00",
-				"endDate":   "2026-06-21T01:00:00+01:00",
-			}),
+			name:       "ambiguous venue",
+			pageURL:    "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
+			body:       alderEventbriteFixture(t, ambiguous),
 			wantReason: "unsupported venue",
 		},
 		{
-			name:    "offsite alder address",
-			pageURL: "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
-			body: alderEventbriteFixture(t, map[string]any{
-				"@context":    "https://schema.org",
-				"@type":       "Event",
-				"name":        "Alder Street Arts Live Music Night",
-				"description": "A live music gig with bands.",
-				"url":         "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
-				"location": map[string]any{
-					"@type": "Place",
-					"name":  "Alder",
-					"address": map[string]any{
-						"streetAddress": "1 Alder Street, Sheffield S3 8BT",
-					},
-				},
-				"startDate": "2026-06-20T17:00:00+01:00",
-				"endDate":   "2026-06-20T22:00:00+01:00",
-			}),
+			name:       "offsite alder address",
+			pageURL:    "https://www.eventbrite.com/e/offsite-alder-street-arts-tickets-123",
+			body:       alderEventbriteFixture(t, offsite),
 			wantReason: "unsupported venue",
 		},
 		{
 			name:    "missing start time",
 			pageURL: "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-			body: alderTicketpassFixture(t, map[string]any{
-				"component": "CustomWebsite/MarketingEventPage",
-				"props": map[string]any{
-					"event": map[string]any{
-						"name":        "SHRUB x Worm Boys @ Alder",
-						"description": "<p>Double bill of bands for your live music viewing pleasure.</p>",
-						"eventDates": []any{
-							map[string]any{
-								"startTime": "",
-								"endTime":   "2026-05-21T21:30:00.000000Z",
-							},
-						},
-						"venue": map[string]any{
-							"name":    "Alder",
-							"address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK",
-						},
-					},
-				},
-			}),
+			body: alderTicketpassFixture(t, alderTicketpassEventPage(
+				"SHRUB x Worm Boys @ Alder",
+				"<p>Double bill of bands for your live music viewing pleasure.</p>",
+				"",
+				"2026-05-21T21:30:00.000000Z",
+			)),
 			wantReason: "missing event start time",
 		},
 	}
@@ -579,19 +556,46 @@ func TestParseAlderEventDetailPageRejectsNonMusicAndVenueIssues(t *testing.T) {
 	}
 }
 
+func TestRunManualAlderFiltersNonMusicEventbriteListing(t *testing.T) {
+	const listing = "https://linktr.ee/alderbar"
+	const art = "https://www.eventbrite.co.uk/e/portraits-123"
+	const gig = "https://www.eventbrite.co.uk/e/gig-456"
+	const address = "Unit 111, Percy Street, S3 8BT"
+	now := time.Date(2026, 5, 25, 18, 0, 0, 0, time.UTC)
+	page := func(link string, body []byte) FetchResult {
+		return FetchResult{URL: link, FinalURL: link, StatusCode: 200, Status: "200 OK", ContentType: "text/html", Body: body, CapturedAt: now}
+	}
+	portraits := alderEventbriteNode(art, "Portraits", "Touring artists", "Alder", address, "2027-02-09T18:30:00Z", "")
+	portraits["@type"] = []string{"Thing", "VisualArtsEvent"}
+	band := alderEventbriteNode(gig, "Local band", "Live music", "Alder", address, "2027-02-10T19:00:00Z", "")
+	band["@type"] = "MusicEvent"
+	fetcher := fakeFetcher{results: map[string]FetchResult{
+		listing: page(listing, alderLinktreeFixture(art, gig)),
+		art:     page(art, alderEventbriteFixture(t, portraits)),
+		gig:     page(gig, alderEventbriteFixture(t, map[string]any{"@graph": []any{portraits, band}})),
+	}}
+
+	report, err := RunManual(context.Background(), &fakeStore{now: now}, fetcher, Options{Source: AlderSource, Limit: 10})
+	if err != nil || report.Status != importStatusSucceeded || len(report.Calendars) != 2 || report.Totals.Candidates != 1 || report.Totals.Skips != 1 {
+		t.Fatalf("status %q, totals %+v, calendars %+v, err %v", report.Status, report.Totals, report.Calendars, err)
+	}
+	if skips := report.Calendars[0].Skips; len(skips) != 1 || !skips[0].Filtered || skips[0].UID != art || skips[0].Reason != "non-music event" {
+		t.Fatalf("unexpected skips %+v", skips)
+	}
+	if got := report.Calendars[1].Candidates; len(got) != 1 || got[0].UID != gig || got[0].Summary != "Local band" {
+		t.Fatalf("unexpected candidates %+v", got)
+	}
+}
+
 func TestRunManualAlderFetchesOnlyOfficialLinkedDelegatedPages(t *testing.T) {
 	ctx := context.Background()
 	calls := []string{}
 	store := &fakeStore{now: time.Date(2026, 5, 25, 18, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://linktr.ee/alderbar": {
-				URL:         "https://linktr.ee/alderbar",
-				FinalURL:    "https://linktr.ee/alderbar",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: alderLinktreeFixture(
+			"https://linktr.ee/alderbar": successfulFetch(
+				"https://linktr.ee/alderbar", "text/html",
+				alderLinktreeFixture(
 					"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
 					"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111?aff=ebdsoporgprofile",
 					"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
@@ -603,44 +607,28 @@ func TestRunManualAlderFetchesOnlyOfficialLinkedDelegatedPages(t *testing.T) {
 					"https://linktr.ee/newmustrad",
 					"https://www.ticketsource.co.uk/fishpietheatre",
 				),
-				CapturedAt: time.Date(2026, 5, 25, 18, 1, 0, 0, time.UTC),
-			},
-			"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195": {
-				URL:         "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				FinalURL:    "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "Kelham Pride 26 @ Alder", "A live music festival with bands and bangers.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-06-20T17:00:00+01:00", "2026-06-21T01:00:00+01:00")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 2, 0, 0, time.UTC),
-			},
-			"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111": {
-				URL:         "https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111",
-				FinalURL:    "https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "Dave Tonge - Beguiling for beginners", "A medieval motley collection of tales about cunning men and cunning women, coney catching and all manner of counterfeit craftiness.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-05-19T19:30:00+01:00", "2026-05-19T21:30:00+01:00")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 3, 0, 0, time.UTC),
-			},
-			"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale": {
-				URL:         "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
-				FinalURL:    "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderFatsomaFixture(t, alderFatsomaEventNode("Bad Luck Crowd / Indigo Run / Tom Hale", `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`, "2026-05-29T19:45:00+01:00", "2026-05-29T23:00:00+01:00", "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th."), map[string]any{"type": "categories", "id": "category-1", "attributes": map[string]any{"name": "Gigs"}}, map[string]any{"type": "locations", "id": "location-1", "attributes": map[string]any{"name": "Alder", "address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK"}}),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 4, 0, 0, time.UTC),
-			},
-			"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder": {
-				URL:         "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-				FinalURL:    "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderTicketpassFixture(t, alderTicketpassEventPage("SHRUB x Worm Boys @ Alder", "<p>Double bill of bands for your live music viewing pleasure.</p>", "2026-05-21T18:30:00.000000Z", "2026-05-21T21:30:00.000000Z")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 5, 0, 0, time.UTC),
-			},
+				time.Date(2026, 5, 25, 18, 1, 0, 0, time.UTC),
+			),
+			"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195": successfulFetch(
+				"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "text/html",
+				alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "Kelham Pride 26 @ Alder", "A live music festival with bands and bangers.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-06-20T17:00:00+01:00", "2026-06-21T01:00:00+01:00")),
+				time.Date(2026, 5, 25, 18, 2, 0, 0, time.UTC),
+			),
+			"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111": successfulFetch(
+				"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "text/html",
+				alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "Dave Tonge - Beguiling for beginners", "A medieval motley collection of tales about cunning men and cunning women, coney catching and all manner of counterfeit craftiness.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-05-19T19:30:00+01:00", "2026-05-19T21:30:00+01:00")),
+				time.Date(2026, 5, 25, 18, 3, 0, 0, time.UTC),
+			),
+			"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale": successfulFetch(
+				"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale", "text/html",
+				alderFatsomaFixture(t, alderFatsomaEventNode("Bad Luck Crowd / Indigo Run / Tom Hale", `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`, "2026-05-29T19:45:00+01:00", "2026-05-29T23:00:00+01:00", "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th."), map[string]any{"type": "categories", "id": "category-1", "attributes": map[string]any{"name": "Gigs"}}, map[string]any{"type": "locations", "id": "location-1", "attributes": map[string]any{"name": "Alder", "address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK"}}),
+				time.Date(2026, 5, 25, 18, 4, 0, 0, time.UTC),
+			),
+			"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder": successfulFetch(
+				"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder", "text/html",
+				alderTicketpassFixture(t, alderTicketpassEventPage("SHRUB x Worm Boys @ Alder", "<p>Double bill of bands for your live music viewing pleasure.</p>", "2026-05-21T18:30:00.000000Z", "2026-05-21T21:30:00.000000Z")),
+				time.Date(2026, 5, 25, 18, 5, 0, 0, time.UTC),
+			),
 		},
 		calls: &calls,
 	}
@@ -709,7 +697,7 @@ func TestReviewClustersFromAlderReportUsesOwnedVenueAuthority(t *testing.T) {
 	if got, want := len(clusters), 1; got != want {
 		t.Fatalf("clusters = %d, want %d", got, want)
 	}
-	if got, want := clusters[0].Candidates[0].VenueSlug, alderVenueNameSlug(); got != want {
+	if got, want := clusters[0].Candidates[0].VenueSlug, "alder"; got != want {
 		t.Fatalf("venue slug = %q, want %q", got, want)
 	}
 	if got, want := clusters[0].AuthoritativeSourceName, "Alder manual ingest"; got != want {
@@ -952,8 +940,4 @@ func alderTicketpassEventPage(title, description, startAt, endAt string) map[str
 			},
 		},
 	}
-}
-
-func alderVenueNameSlug() string {
-	return "alder"
 }

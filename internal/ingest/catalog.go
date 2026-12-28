@@ -15,7 +15,6 @@ import (
 )
 
 const YellowArchSource = "yellow-arch"
-const yellowArchSource = YellowArchSource
 const CafeNo9Source = "cafe-no-9"
 const JazzAtTheLescarSource = "jazz-at-the-lescar"
 const TheGreystonesSource = "the-greystones"
@@ -158,13 +157,7 @@ type Catalog struct {
 }
 
 type SourceMetadataLookup interface {
-	OwnedVenueSlugForSource(source string) string
-	ReviewStageSourceNameForSource(source string) string
 	OwnedVenueSlugForReviewStageSourceName(sourceName string) string
-	NonAuthoritativeSingletonVenueSlugForSource(source string) string
-	NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string
-	GuardedNearMatchDisabledForSource(source string) bool
-	GuardedNearMatchWindowForSource(source string) time.Duration
 	GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool
 	GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration
 	ListingsURLForSourceName(sourceName string) string
@@ -360,20 +353,20 @@ func validateSourceFamilies(cfg sourceConfig) error {
 		if cfg.ICSParserFamily == "" {
 			return errors.New("ics parser family is required")
 		}
-		if !hasICSLinkExtractorFamily(cfg.ICSLinkExtractorFamily) {
+		if !hasFamily(icsLinkExtractorFamilies, cfg.ICSLinkExtractorFamily) {
 			return fmt.Errorf("unknown ics link extractor family %q", cfg.ICSLinkExtractorFamily)
 		}
-		if !hasICSParserFamily(cfg.ICSParserFamily) {
+		if !hasFamily(icsParserFamilies, cfg.ICSParserFamily) {
 			return fmt.Errorf("unknown ics parser family %q", cfg.ICSParserFamily)
 		}
 	case pageProcessSourcePage:
 		if cfg.SourcePageParserFamily == "" {
 			return errors.New("source page parser family is required")
 		}
-		if !hasSourcePageParserFamily(cfg.SourcePageParserFamily) {
+		if !hasFamily(sourcePageParserFamilies, cfg.SourcePageParserFamily) {
 			return fmt.Errorf("unknown source page parser family %q", cfg.SourcePageParserFamily)
 		}
-		if cfg.SourcePageLinkExtractorFamily != "" && !hasSourcePageLinkExtractorFamily(cfg.SourcePageLinkExtractorFamily) {
+		if cfg.SourcePageLinkExtractorFamily != "" && !hasFamily(sourcePageLinkExtractorFamilies, cfg.SourcePageLinkExtractorFamily) {
 			return fmt.Errorf("unknown source page link extractor family %q", cfg.SourcePageLinkExtractorFamily)
 		}
 	case pageProcessLinkedDetailPages:
@@ -383,17 +376,17 @@ func validateSourceFamilies(cfg sourceConfig) error {
 		if cfg.LinkedPageParserFamily == "" {
 			return errors.New("linked page parser family is required")
 		}
-		if !hasLinkedPageLinkExtractorFamily(cfg.LinkedPageLinkExtractorFamily) {
+		if !hasFamily(linkedPageLinkExtractorFamilies, cfg.LinkedPageLinkExtractorFamily) {
 			return fmt.Errorf("unknown linked page link extractor family %q", cfg.LinkedPageLinkExtractorFamily)
 		}
-		if !hasLinkedPageParserFamily(cfg.LinkedPageParserFamily) {
+		if !hasFamily(linkedPageParserFamilies, cfg.LinkedPageParserFamily) {
 			return fmt.Errorf("unknown linked page parser family %q", cfg.LinkedPageParserFamily)
 		}
 	default:
 		return fmt.Errorf("unsupported page mode %q", cfg.PageMode)
 	}
 
-	if cfg.VenueNormalizerFamily != "" && !hasVenueNormalizerFamily(cfg.VenueNormalizerFamily) {
+	if cfg.VenueNormalizerFamily != "" && !hasFamily(venueNormalizerFamilies, cfg.VenueNormalizerFamily) {
 		return fmt.Errorf("unknown venue normalizer family %q", cfg.VenueNormalizerFamily)
 	}
 	return nil
@@ -419,18 +412,14 @@ func normalizeSourceVenueSlugs(values []string) []string {
 	return out
 }
 
-func (c *Catalog) registeredSourceKeys() []string {
+func (c *Catalog) Keys() []string {
 	if c == nil {
 		return nil
 	}
 	return append([]string(nil), c.sourceOrder...)
 }
 
-func (c *Catalog) Keys() []string {
-	return c.registeredSourceKeys()
-}
-
-func (c *Catalog) configForSource(source string) (sourceConfig, error) {
+func (c *Catalog) ConfigForSource(source string) (sourceConfig, error) {
 	if c == nil {
 		return sourceConfig{}, errors.New("catalog is nil")
 	}
@@ -445,20 +434,8 @@ func (c *Catalog) configForSource(source string) (sourceConfig, error) {
 	return cfg, nil
 }
 
-func (c *Catalog) ConfigForSource(source string) (sourceConfig, error) {
-	return c.configForSource(source)
-}
-
-func (c *Catalog) OwnedVenueSlugForSource(source string) string {
-	cfg, err := c.configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.ownedVenueSlug()
-}
-
 func (c *Catalog) OwnedVenueSlugsForSource(source string) []string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return nil
 	}
@@ -466,7 +443,7 @@ func (c *Catalog) OwnedVenueSlugsForSource(source string) []string {
 }
 
 func (c *Catalog) DefaultMissingLocationToOwnedVenueForSource(source string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil || !cfg.DefaultMissingLocationToOwnedVenue {
 		return ""
 	}
@@ -474,7 +451,7 @@ func (c *Catalog) DefaultMissingLocationToOwnedVenueForSource(source string) str
 }
 
 func (c *Catalog) ReviewStageSourceNameForSource(source string) string {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		source = strings.TrimSpace(source)
 		if source == "" {
@@ -482,16 +459,10 @@ func (c *Catalog) ReviewStageSourceNameForSource(source string) string {
 		}
 		return source + " manual ingest"
 	}
-	if strings.TrimSpace(cfg.ReviewStageSourceName) != "" {
-		return cfg.ReviewStageSourceName
-	}
-	if strings.TrimSpace(cfg.Key) == "" || cfg.Key == DefaultSource {
-		return reviewStageDefaultSourceName
-	}
-	return cfg.Key + " manual ingest"
+	return cfg.ReviewStageSourceName
 }
 
-func (c *Catalog) ownedVenueSlugForReviewStageSourceName(sourceName string) string {
+func (c *Catalog) OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
 	if c == nil {
 		return ""
 	}
@@ -502,11 +473,7 @@ func (c *Catalog) ownedVenueSlugForReviewStageSourceName(sourceName string) stri
 	return cfg.ownedVenueSlug()
 }
 
-func (c *Catalog) OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
-	return c.ownedVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func (c *Catalog) ownedVenueSlugsForReviewStageSourceName(sourceName string) []string {
+func (c *Catalog) OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
 	if c == nil {
 		return nil
 	}
@@ -515,10 +482,6 @@ func (c *Catalog) ownedVenueSlugsForReviewStageSourceName(sourceName string) []s
 		return nil
 	}
 	return cfg.ownedVenueSlugs()
-}
-
-func (c *Catalog) OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
-	return c.ownedVenueSlugsForReviewStageSourceName(sourceName)
 }
 
 func (c *Catalog) nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
@@ -532,43 +495,23 @@ func (c *Catalog) nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sou
 	return cfg.nonAuthoritativeSingletonVenueSlug()
 }
 
-func (c *Catalog) NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	cfg, err := c.configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.nonAuthoritativeSingletonVenueSlug()
-}
-
-func (c *Catalog) NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	return c.nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName)
-}
-
 func (c *Catalog) guardedNearMatchDisabledForSource(source string) bool {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return false
 	}
 	return cfg.guardedNearMatchDisabled()
-}
-
-func (c *Catalog) GuardedNearMatchDisabledForSource(source string) bool {
-	return c.guardedNearMatchDisabledForSource(source)
 }
 
 func (c *Catalog) guardedNearMatchWindowForSource(source string) time.Duration {
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return 75 * time.Minute
 	}
 	return cfg.guardedNearMatchWindow()
 }
 
-func (c *Catalog) GuardedNearMatchWindowForSource(source string) time.Duration {
-	return c.guardedNearMatchWindowForSource(source)
-}
-
-func (c *Catalog) guardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
+func (c *Catalog) GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
 	if c == nil {
 		return false
 	}
@@ -579,11 +522,7 @@ func (c *Catalog) guardedNearMatchDisabledForReviewStageSourceName(sourceName st
 	return cfg.guardedNearMatchDisabled()
 }
 
-func (c *Catalog) GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
-	return c.guardedNearMatchDisabledForReviewStageSourceName(sourceName)
-}
-
-func (c *Catalog) guardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
+func (c *Catalog) GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
 	if c == nil {
 		return 75 * time.Minute
 	}
@@ -592,10 +531,6 @@ func (c *Catalog) guardedNearMatchWindowForReviewStageSourceName(sourceName stri
 		return 75 * time.Minute
 	}
 	return cfg.guardedNearMatchWindow()
-}
-
-func (c *Catalog) GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
-	return c.guardedNearMatchWindowForReviewStageSourceName(sourceName)
 }
 
 func (c *Catalog) ListingsURLForSourceName(sourceName string) string {
@@ -618,24 +553,14 @@ func (c *Catalog) ListingsURLForSourceName(sourceName string) string {
 }
 
 func (c *Catalog) VenueSlugForSourceLocation(source, value string) string {
-	if c == nil {
-		return VenueSlugFromText(value)
-	}
-	cfg, err := c.configForSource(source)
+	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return VenueSlugFromText(value)
 	}
-	family := strings.TrimSpace(cfg.VenueNormalizerFamily)
-	if family == "" {
-		return VenueSlugFromText(value)
-	}
-	return venueSlugForNormalizerFamily(family, value)
+	return venueSlugForNormalizerFamily(cfg.VenueNormalizerFamily, value)
 }
 
 func (c *Catalog) detectReplaySourcePageSnapshot(decoded []decodedReplaySnapshot) (sourceConfig, decodedReplaySnapshot, error) {
-	if c == nil {
-		return sourceConfig{}, decodedReplaySnapshot{}, errors.New("catalog is nil")
-	}
 	var matchedCfg sourceConfig
 	var matchedSnapshot decodedReplaySnapshot
 	found := false
@@ -695,13 +620,6 @@ func defaultCatalogDir() string {
 	}
 }
 
-func SetDefaultCatalog(catalog *Catalog) {
-	defaultCatalogState.mu.Lock()
-	defer defaultCatalogState.mu.Unlock()
-	defaultCatalogState.catalog = catalog
-	defaultCatalogState.err = nil
-}
-
 func LoadRepoCatalog() (*Catalog, error) {
 	return LoadCatalog(defaultCatalogDir())
 }
@@ -724,124 +642,10 @@ func DefaultCatalog() (*Catalog, error) {
 	return catalog, err
 }
 
-func RegisteredSourceKeys() []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.registeredSourceKeys()
-}
-
 func configForSource(source string) (sourceConfig, error) {
 	catalog, err := DefaultCatalog()
 	if err != nil {
 		return sourceConfig{}, err
 	}
-	return catalog.configForSource(source)
-}
-
-func OwnedVenueSlugForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.ownedVenueSlug()
-}
-
-func OwnedVenueSlugsForSource(source string) []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.OwnedVenueSlugsForSource(source)
-}
-
-func ReviewStageSourceNameForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		source = strings.TrimSpace(source)
-		if source == "" {
-			return reviewStageDefaultSourceName
-		}
-		return source + " manual ingest"
-	}
-	if strings.TrimSpace(cfg.ReviewStageSourceName) != "" {
-		return cfg.ReviewStageSourceName
-	}
-	if strings.TrimSpace(cfg.Key) == "" || cfg.Key == DefaultSource {
-		return reviewStageDefaultSourceName
-	}
-	return cfg.Key + " manual ingest"
-}
-
-func OwnedVenueSlugForReviewStageSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.ownedVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func OwnedVenueSlugsForReviewStageSourceName(sourceName string) []string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return nil
-	}
-	return catalog.OwnedVenueSlugsForReviewStageSourceName(sourceName)
-}
-
-func NonAuthoritativeSingletonVenueSlugForSource(source string) string {
-	cfg, err := configForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.nonAuthoritativeSingletonVenueSlug()
-}
-
-func NonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.nonAuthoritativeSingletonVenueSlugForReviewStageSourceName(sourceName)
-}
-
-func GuardedNearMatchDisabledForSource(source string) bool {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return false
-	}
-	return catalog.guardedNearMatchDisabledForSource(source)
-}
-
-func GuardedNearMatchWindowForSource(source string) time.Duration {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return 75 * time.Minute
-	}
-	return catalog.guardedNearMatchWindowForSource(source)
-}
-
-func GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return false
-	}
-	return catalog.guardedNearMatchDisabledForReviewStageSourceName(sourceName)
-}
-
-func GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return 75 * time.Minute
-	}
-	return catalog.guardedNearMatchWindowForReviewStageSourceName(sourceName)
-}
-
-func ListingsURLForSourceName(sourceName string) string {
-	catalog, err := DefaultCatalog()
-	if err != nil {
-		return ""
-	}
-	return catalog.ListingsURLForSourceName(sourceName)
+	return catalog.ConfigForSource(source)
 }

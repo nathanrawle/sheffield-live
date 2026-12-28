@@ -202,38 +202,6 @@ func upsertSourceAttributeObservationRowTx(ctx context.Context, tx execer, input
 				is_conflict = excluded.is_conflict,
 				updated_at = excluded.updated_at
 		`, cleaned.RunScope, cleaned.SourceID, cleaned.SourceIdentityKey, string(cleaned.SourceAuthority), string(cleaned.TargetKind), cleaned.EventID, cleaned.FieldName, cleaned.IncomingRaw, cleaned.IncomingNormalized, cleaned.CanonicalBeforeRaw, cleaned.CanonicalBeforeNormalized, cleaned.Outcome, boolInt(cleaned.IsConflict), createdAtText, updatedAtText)
-	case seedstore.ObservationTargetKindReviewGroup:
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO event_source_attribute_observations (
-				run_scope,
-				source_id,
-				source_identity_key,
-				source_authority,
-				target_kind,
-				event_id,
-				review_group_id,
-				event_review_cluster_id,
-				field_name,
-				incoming_raw,
-				incoming_normalized,
-				canonical_before_raw,
-				canonical_before_normalized,
-				outcome,
-				is_conflict,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(run_scope, review_group_id, source_id, source_identity_key, field_name) WHERE target_kind = 'review_group' DO UPDATE SET
-				source_id = excluded.source_id,
-				source_authority = excluded.source_authority,
-				incoming_raw = excluded.incoming_raw,
-				incoming_normalized = excluded.incoming_normalized,
-				canonical_before_raw = excluded.canonical_before_raw,
-				canonical_before_normalized = excluded.canonical_before_normalized,
-				outcome = excluded.outcome,
-				is_conflict = excluded.is_conflict,
-				updated_at = excluded.updated_at
-		`, cleaned.RunScope, cleaned.SourceID, cleaned.SourceIdentityKey, string(cleaned.SourceAuthority), string(cleaned.TargetKind), cleaned.ReviewGroupID, cleaned.FieldName, cleaned.IncomingRaw, cleaned.IncomingNormalized, cleaned.CanonicalBeforeRaw, cleaned.CanonicalBeforeNormalized, cleaned.Outcome, boolInt(cleaned.IsConflict), createdAtText, updatedAtText)
 	case seedstore.ObservationTargetKindEventReviewCluster:
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO event_source_attribute_observations (
@@ -317,16 +285,6 @@ func normalizeSourceAttributeObservationInput(input seedstore.SourceAttributeObs
 		}
 		if cleaned.EventReviewClusterID != nil {
 			return seedstore.SourceAttributeObservationInput{}, errors.New("observation event review cluster ID must be nil for event targets")
-		}
-	case seedstore.ObservationTargetKindReviewGroup:
-		if cleaned.ReviewGroupID == nil || *cleaned.ReviewGroupID <= 0 {
-			return seedstore.SourceAttributeObservationInput{}, errors.New("observation review group ID is required")
-		}
-		if cleaned.EventID != nil {
-			return seedstore.SourceAttributeObservationInput{}, errors.New("observation event ID must be nil for review group targets")
-		}
-		if cleaned.EventReviewClusterID != nil {
-			return seedstore.SourceAttributeObservationInput{}, errors.New("observation event review cluster ID must be nil for review group targets")
 		}
 	case seedstore.ObservationTargetKindEventReviewCluster:
 		if cleaned.EventReviewClusterID == nil || *cleaned.EventReviewClusterID <= 0 {
@@ -437,8 +395,7 @@ func loadEventSecondarySourceInfoBySlugFromObservations(ctx context.Context, q q
 			s.name,
 			s.url,
 			o.field_name,
-			o.incoming_raw,
-			o.id
+			o.incoming_raw
 		FROM event_source_attribute_observations o
 		JOIN events e ON e.id = o.event_id
 		JOIN sources s ON s.id = o.source_id
@@ -460,8 +417,7 @@ func loadEventSecondarySourceInfoBySlugFromObservations(ctx context.Context, q q
 		var sourceURL string
 		var fieldName string
 		var value string
-		var observationID int64
-		if err := rows.Scan(&sourceName, &sourceURL, &fieldName, &value, &observationID); err != nil {
+		if err := rows.Scan(&sourceName, &sourceURL, &fieldName, &value); err != nil {
 			return nil, err
 		}
 		key := sourceName + "\x00" + sourceURL

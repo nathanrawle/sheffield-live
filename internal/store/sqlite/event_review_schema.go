@@ -137,8 +137,8 @@ func validateEventReviewSelfReferences(ctx context.Context, q queryer) error {
 }
 
 func validateEventReviewClusterCanonicalEventRows(ctx context.Context, q queryer) error {
-	row := q.QueryRowContext(ctx, `
-		SELECT c.id, c.canonical_event_id, COALESCE(e.slug, ''), COALESCE(e.origin, ''), COALESCE(e.publication_state, '')
+	rows, err := q.QueryContext(ctx, `
+		SELECT c.id, c.status, c.canonical_event_id, e.id IS NULL, COALESCE(e.origin, ''), COALESCE(e.canonical_event_id, 0)
 		FROM event_review_clusters c
 		LEFT JOIN events e ON e.id = c.canonical_event_id
 		WHERE c.canonical_event_id IS NOT NULL
@@ -148,26 +148,46 @@ func validateEventReviewClusterCanonicalEventRows(ctx context.Context, q queryer
 				OR TRIM(COALESCE(e.publication_state, '')) = ?
 			)
 		ORDER BY c.id
-		LIMIT 1
 	`, string(domain.OriginLive), string(domain.PublicationStateWithheld))
-	var clusterID int64
-	var canonicalEventID int64
-	var canonicalSlug string
-	var canonicalOrigin string
-	var canonicalPublicationState string
-	switch err := row.Scan(&clusterID, &canonicalEventID, &canonicalSlug, &canonicalOrigin, &canonicalPublicationState); {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil
-	case err != nil:
+	if err != nil {
 		return err
 	}
-	if canonicalSlug == "" {
-		return fmt.Errorf("event review cluster %d references missing canonical event %d", clusterID, canonicalEventID)
+	defer rows.Close()
+
+	type historicalReference struct {
+		clusterID, eventID, targetID int64
 	}
-	if strings.EqualFold(strings.TrimSpace(canonicalPublicationState), string(domain.PublicationStateWithheld)) {
-		return fmt.Errorf("event review cluster %d references withheld canonical event %d", clusterID, canonicalEventID)
+	var history []historicalReference
+	for rows.Next() {
+		var ref historicalReference
+		var status seedstore.EventReviewClusterStatus
+		var missing bool
+		var origin string
+		if err := rows.Scan(&ref.clusterID, &status, &ref.eventID, &missing, &origin, &ref.targetID); err != nil {
+			return err
+		}
+		if missing {
+			return fmt.Errorf("event review cluster %d references missing canonical event %d", ref.clusterID, ref.eventID)
+		}
+		if strings.TrimSpace(origin) != string(domain.OriginLive) {
+			return fmt.Errorf("event review cluster %d references non-live canonical event %d with origin %q", ref.clusterID, ref.eventID, origin)
+		}
+		if status == seedstore.EventReviewClusterStatusOpen || ref.targetID == 0 {
+			return fmt.Errorf("event review cluster %d references withheld canonical event %d", ref.clusterID, ref.eventID)
+		}
+		history = append(history, ref)
 	}
-	return fmt.Errorf("event review cluster %d references non-live canonical event %d with origin %q", clusterID, canonicalEventID, canonicalOrigin)
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Closed reviews retain their original event even when a later repair replaces it.
+	for _, ref := range history {
+		if _, err := historicalDuplicateRepairResolveCanonicalChainTx(ctx, q, ref.eventID, ref.targetID); err != nil {
+			return fmt.Errorf("event review cluster %d references withheld canonical event %d: %w", ref.clusterID, ref.eventID, err)
+		}
+	}
+	return nil
 }
 
 func validateEventReviewActiveClusterEvidenceRows(ctx context.Context, q queryer) error {

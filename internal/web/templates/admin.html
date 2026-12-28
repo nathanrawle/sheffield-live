@@ -11,8 +11,6 @@
       <span class="admin-card-title">Review queue</span>
       <span class="admin-card-meta">Review open event-review clusters.</span>
     </a>
-    {{end}}
-    {{if .HasEventReviewStorage}}
     <a class="admin-card" href="/admin/event-review/history">
       <span class="admin-card-title">Event review history</span>
       <span class="admin-card-meta">Read resolved, discarded, and superseded event-review clusters.</span>
@@ -35,6 +33,12 @@
     <a class="admin-card" href="/admin/rooms">
       <span class="admin-card-title">Provisional rooms</span>
       <span class="admin-card-meta">Review provisional room rows under existing venues.</span>
+    </a>
+    {{end}}
+    {{if .HasGenreConfiguration}}
+    <a class="admin-card" href="/admin/configuration">
+      <span class="admin-card-title">Genre configuration</span>
+      <span class="admin-card-meta">Manage rules for inferring genres from event descriptions.</span>
     </a>
     {{end}}
   </div>

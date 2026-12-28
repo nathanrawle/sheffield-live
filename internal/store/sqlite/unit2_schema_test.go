@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,8 +76,8 @@ func TestValidateDanglingObservationRowsWorksBeforeEventReviewClusterTargetExist
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	applyMigrationsThrough(t, db, schemaVersionV26)
-	insertMigrationRowsThrough(t, db, schemaVersionV26, time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC))
+	applyMigrationsThrough(t, db, schemaVersionV25)
+	insertMigrationRowsThrough(t, db, schemaVersionV25, time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC))
 
 	sourceID := insertStoreTestSource(t, db)
 	venueID := insertLegacyVenue(t, db, "leadmill", "Leadmill", domain.OriginLive)
@@ -110,6 +111,52 @@ func TestValidateDanglingObservationRowsWorksBeforeEventReviewClusterTargetExist
 
 	if err := validateDanglingObservationRows(context.Background(), db); err != nil {
 		t.Fatalf("validate dangling observations: %v", err)
+	}
+}
+
+func TestValidateDanglingObservationRowsReviewGroup(t *testing.T) {
+	for _, version := range []int{schemaVersionV25, schemaVersionV29} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			db := mustRawDB(t, filepath.Join(t.TempDir(), "sheffield-live.db"))
+			defer db.Close()
+			applyMigrationsThrough(t, db, version)
+			sourceID := insertStoreTestSource(t, db)
+			const now = "2026-05-12T09:10:00Z"
+			if _, err := db.Exec(`
+				INSERT INTO review_groups (id, title, source_name, source_url, status, notes, created_at, updated_at)
+				VALUES (7, 'Group', 'Source', 'https://example.test', 'open', '', ?, ?)
+			`, now, now); err != nil {
+				t.Fatalf("insert review group: %v", err)
+			}
+			if _, err := db.Exec(`
+				INSERT INTO event_source_attribute_observations (
+					id, run_scope, source_id, source_identity_key, source_authority,
+					target_kind, review_group_id, field_name, created_at, updated_at
+				) VALUES (42, 'import:1', ?, 'group-title', 'supporting', 'review_group', 7, 'title', ?, ?)
+			`, sourceID, now, now); err != nil {
+				t.Fatalf("insert observation: %v", err)
+			}
+			ctx := context.Background()
+			if err := validateDanglingObservationRows(ctx, db); err != nil {
+				t.Fatalf("valid review group: %v", err)
+			}
+
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.Exec(`
+				PRAGMA defer_foreign_keys = ON;
+				UPDATE event_source_attribute_observations SET review_group_id = 999999 WHERE id = 42
+			`); err != nil {
+				t.Fatalf("create dangling observation: %v", err)
+			}
+			const want = "event source attribute observation 42 has invalid target or source reference"
+			if err := validateDanglingObservationRows(ctx, tx); err == nil || err.Error() != want {
+				t.Fatalf("missing review group: got %v, want %q", err, want)
+			}
+		})
 	}
 }
 
@@ -578,35 +625,7 @@ func TestValidateRejectsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testi
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := bootstrapUnit2DirtyStore(t)
-			db := mustRawDB(t, path)
-			_, eventID := insertUnit2ReferenceEvent(t, db, "exact-"+tc.name)
-			recreateDirtyExactIdentityTable(t, db)
-			if _, err := db.Exec(`
-				UPDATE events
-				SET origin = ?, publication_state = ?, withheld_reason = ?
-				WHERE id = ?
-			`, string(tc.origin), string(tc.publicationState), tc.withheldReason, eventID); err != nil {
-				t.Fatalf("update event state: %v", err)
-			}
-			if _, err := db.Exec(`
-				INSERT INTO event_exact_identities (
-					event_id,
-					identity_key,
-					key_version,
-					venue_slug,
-					utc_start_at,
-					clean_title,
-					active,
-					created_at,
-					updated_at,
-					deactivated_at,
-					deactivated_reason,
-					repair_run_id
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
-				t.Fatalf("insert active exact identity: %v", err)
-			}
+			_, db, _ := setupInvalidActiveExactIdentity(t, "exact-"+tc.name, tc.origin, tc.publicationState, tc.withheldReason)
 			if err := validateUnit2Schema(context.Background(), db); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("validate error = %v, want substring %q", err, tc.want)
 			}
@@ -642,35 +661,7 @@ func TestOpenBackfillsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testing
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := bootstrapUnit2DirtyStore(t)
-			db := mustRawDB(t, path)
-			_, eventID := insertUnit2ReferenceEvent(t, db, "open-"+tc.name)
-			recreateDirtyExactIdentityTable(t, db)
-			if _, err := db.Exec(`
-				UPDATE events
-				SET origin = ?, publication_state = ?, withheld_reason = ?
-				WHERE id = ?
-			`, string(tc.origin), string(tc.publicationState), tc.withheldReason, eventID); err != nil {
-				t.Fatalf("update event state: %v", err)
-			}
-			if _, err := db.Exec(`
-				INSERT INTO event_exact_identities (
-					event_id,
-					identity_key,
-					key_version,
-					venue_slug,
-					utc_start_at,
-					clean_title,
-					active,
-					created_at,
-					updated_at,
-					deactivated_at,
-					deactivated_reason,
-					repair_run_id
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
-				t.Fatalf("insert active exact identity: %v", err)
-			}
+			path, db, eventID := setupInvalidActiveExactIdentity(t, "open-"+tc.name, tc.origin, tc.publicationState, tc.withheldReason)
 			if err := db.Close(); err != nil {
 				t.Fatalf("close raw db: %v", err)
 			}
@@ -696,6 +687,41 @@ func TestOpenBackfillsActiveExactIdentitiesForWithheldOrNonLiveEvents(t *testing
 			}
 		})
 	}
+}
+
+func setupInvalidActiveExactIdentity(t *testing.T, slug string, origin domain.Origin, publicationState domain.PublicationState, withheldReason string) (string, *sql.DB, int64) {
+	t.Helper()
+
+	path := bootstrapUnit2DirtyStore(t)
+	db := mustRawDB(t, path)
+	_, eventID := insertUnit2ReferenceEvent(t, db, slug)
+	recreateDirtyExactIdentityTable(t, db)
+	if _, err := db.Exec(`
+		UPDATE events
+		SET origin = ?, publication_state = ?, withheld_reason = ?
+		WHERE id = ?
+	`, string(origin), string(publicationState), withheldReason, eventID); err != nil {
+		t.Fatalf("update event state: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO event_exact_identities (
+			event_id,
+			identity_key,
+			key_version,
+			venue_slug,
+			utc_start_at,
+			clean_title,
+			active,
+			created_at,
+			updated_at,
+			deactivated_at,
+			deactivated_reason,
+			repair_run_id
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, eventID, "identity-key", 1, "leadmill", "2026-05-12T19:00:00Z", "Exact Identity Target Event", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
+		t.Fatalf("insert active exact identity: %v", err)
+	}
+	return path, db, eventID
 }
 
 func bootstrapUnit2DirtyStore(t *testing.T) string {

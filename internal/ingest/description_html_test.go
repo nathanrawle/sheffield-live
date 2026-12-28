@@ -41,3 +41,21 @@ func TestSemanticDescriptionTextCollapsesRepeatedBreaks(t *testing.T) {
 		t.Fatalf("description = %q, want %q", got, want)
 	}
 }
+
+func TestSemanticDescriptionTextPreservesEntities(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{"bold", `<p>We <strong>&lt;3</strong> this band.</p><p>Tickets on sale now. <a href=x>Buy</a> here</p>`, "We **<3** this band.\n\nTickets on sale now. Buy here"},
+		{"italic", `<p>We<em>&nbsp;&#60;3&nbsp;</em>this <a href=x>band</a></p>`, "We _<3_ this band"},
+		{"heading", `<h2>We &lt;3 this band</h2><p><a href=x>Tickets</a></p>`, "## We <3 this band\n\nTickets"},
+		{"ordinary", `<p>&lt;3 &amp; &amp;lt; &lt;b&gt;</p>`, "<3 & &lt; <b>"},
+		{"nested", `<h2><strong><em>&lt;3 &amp; &amp;lt; &lt;b&gt;</em></strong></h2><script>drop</script><style>drop</style><p>Tickets</p>`, "## **_<3 & &lt; <b>_**\n\nTickets"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := semanticDescriptionText(tc.raw); got != tc.want {
+				t.Fatalf("description = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

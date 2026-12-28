@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/genre"
@@ -79,13 +79,11 @@ type VenueAdminStore interface {
 
 type RoomAdminStore interface {
 	ListVenueRooms(ctx context.Context) ([]domain.VenueRoom, error)
-	ListVenueRoomsForVenue(ctx context.Context, venueSlug string) ([]domain.VenueRoom, error)
 	LoadVenueRoomBySlug(ctx context.Context, venueSlug, roomSlug string) (domain.VenueRoom, bool, error)
 	ValidateVenueRoom(ctx context.Context, venueSlug, roomSlug string) error
 	UpdateProvisionalVenueRoom(ctx context.Context, input store.RoomUpdateInput) error
 }
 
-const adminReviewHistoryLimit = 50
 const adminEventReviewHistoryLimit = 50
 
 type ImportRunEventReviewClusterStore interface {
@@ -142,17 +140,15 @@ type PageData struct {
 	Active                                           string
 	Content                                          template.HTML
 	Now                                              time.Time
-	Events                                           []domain.Event
 	EventBoard                                       EventBoard
 	EventDetail                                      EventDetailView
 	VenueNames                                       map[string]string
-	Event                                            domain.Event
 	EventSecondarySources                            []store.EventSecondarySourceInfo
 	EventGenres                                      []genre.Match
 	Venues                                           []domain.Venue
 	Venue                                            domain.Venue
 	VenueEvents                                      []domain.Event
-	VenueTimelineSections                            []VenueTimelineSection
+	VenueTimelineSections                            []EventSection
 	EventReviewClusters                              []store.EventReviewClusterSummary
 	EventReviewHistoryRows                           []store.EventReviewClusterHistorySummary
 	EventReviewDetail                                store.EventReviewClusterDetail
@@ -188,11 +184,6 @@ type PageData struct {
 	LoginNext                                        string
 	LoginError                                       string
 	Flash                                            string
-}
-
-type VenueTimelineSection struct {
-	Dates  []time.Time
-	Events []EventCardView
 }
 
 type ProvisionalVenueRow struct {
@@ -233,13 +224,10 @@ type ImportRunSnapshotRow struct {
 	DecodeState       string
 	URL               string
 	FinalURL          string
-	Status            string
-	StatusCode        int
 	StatusDisplay     string
 	ContentType       string
 	ContentLength     int64
 	BodyBytes         int
-	CapturedAtText    string
 	SHA256            string
 	Truncated         bool
 }
@@ -270,12 +258,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"dateDayMonth": func(t time.Time) string {
 			return t.In(localLocation).Format("2 Jan")
 		},
-		"venueTimelineTitle": func(section VenueTimelineSection, now time.Time) string {
-			return venueTimelineTitle(section, now, localLocation)
-		},
-		"venueTimelineMeta": func(section VenueTimelineSection) string {
-			return venueTimelineMeta(section, localLocation)
-		},
 		"venueTimelineToneClass": venueTimelineToneClass,
 		"dateShortPtr": func(t *time.Time) string {
 			if t == nil {
@@ -290,18 +272,9 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return value
 		},
-		"multilineAddress": formatMultilineAddress,
 		"displayAddress": func(name, value string) string {
 			return formatVenueAddress(name, value)
 		},
-		"venueCardMeta": venueCardMeta,
-		"eventTitle": func(event domain.Event, venueNames map[string]string) string {
-			return publicEventTitle(event, venueNames)
-		},
-		"eventCardMeta": func(event domain.Event, venueNames map[string]string) string {
-			return publicEventCardMeta(event, venueNames)
-		},
-		"eventDetailMeta": publicEventDetailMeta,
 		"snapshotCountLabel": func(count int) string {
 			if count == 1 {
 				return "1 snapshot"
@@ -318,7 +291,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return t.In(localLocation).Format("15:04")
 		},
-		"venueName":        publicVenueName,
 		"publicWebsite":    publicWebsite,
 		"eventRoomText":    eventRoomText,
 		"eventStatusLabel": eventStatusLabel,
@@ -326,14 +298,11 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"originText": func(origin domain.Origin) string {
 			return string(origin)
 		},
-		"eventImageAlt":      eventImageAlt,
-		"eventImagePortrait": eventImagePortrait,
-		"imageFocusStyle":    imageFocusStyle,
-		"year":               func(t time.Time) string { return t.In(localLocation).Format("2006") },
-		"joinStrings":        func(values []string, sep string) string { return strings.Join(values, sep) },
-		"genreNames":         func(values []genre.Match, sep string) string { return strings.Join(genre.Names(values), sep) },
-		"descriptionHTML":    descriptionHTML,
-		"queryEscape":        url.QueryEscape,
+		"eventImageAlt":   eventImageAlt,
+		"imageFocusStyle": imageFocusStyle,
+		"joinStrings":     func(values []string, sep string) string { return strings.Join(values, sep) },
+		"genreNames":      func(values []genre.Match, sep string) string { return strings.Join(genre.Names(values), sep) },
+		"queryEscape":     url.QueryEscape,
 	}
 
 	layout, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html")
@@ -382,14 +351,15 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		return nil, err
 	}
 
+	eventReviewStore, _ := deps.Catalog.(EventReviewAdminStore)
 	importRunEventReviewClusterStore := deps.ImportRunEventReviewClusterStore
 	if importRunEventReviewClusterStore == nil {
-		importRunEventReviewClusterStore = importRunEventReviewClusterStoreFromCatalog(deps.Catalog)
+		importRunEventReviewClusterStore, _ = deps.Catalog.(ImportRunEventReviewClusterStore)
 	}
 
 	return &Server{
 		catalog:                          deps.Catalog,
-		eventReviewStore:                 eventReviewAdminStoreFromCatalog(deps.Catalog),
+		eventReviewStore:                 eventReviewStore,
 		importRunStore:                   deps.ImportRunStore,
 		replayStore:                      deps.ReplayStore,
 		importRunEventReviewClusterStore: importRunEventReviewClusterStore,
@@ -447,53 +417,16 @@ func (fsys fileSystemRejectingDirectories) Open(name string) (http.File, error) 
 	return file, nil
 }
 
-func formatMultilineAddress(value string) string {
-	return formatVenueAddress("", value)
-}
-
-func venueCardMeta(name, neighbourhood, address string) string {
-	if neighbourhood = strings.TrimSpace(neighbourhood); neighbourhood != "" {
-		return neighbourhood
-	}
-
-	line, _, _ := strings.Cut(formatVenueAddress(name, address), "\n")
-	return strings.TrimSuffix(strings.TrimSpace(line), ",")
-}
-
 func publicEventTitle(event domain.Event, venueNames map[string]string) string {
 	title := normalizePublicText(event.Name)
 	if title == "" {
 		return strings.TrimSpace(event.Name)
 	}
-	if trimmed := trimLeadingTitlePunctuation(title); trimmed != "" {
-		title = trimmed
-	}
+	title = ingest.TrimLeadingEventTitlePunctuation(title)
 	if venueName := publicVenueName(venueNames, event.VenueSlug); strings.TrimSpace(venueName) != "" {
 		title = stripPublicEventVenueSuffix(title, venueName)
 	}
 	return titleCasePublicShoutingTitle(title)
-}
-
-func publicEventCardMeta(event domain.Event, venueNames map[string]string) string {
-	parts := []string{}
-	if venueName := publicEventVenueName(event, venueNames); venueName != "" {
-		parts = append(parts, venueName)
-	}
-	if meta := publicEventDetailMeta(event); meta != "" {
-		parts = append(parts, meta)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func publicEventVenueName(event domain.Event, venueNames map[string]string) string {
-	venueName := normalizePublicText(publicVenueName(venueNames, event.VenueSlug))
-	if venueName == "" {
-		return ""
-	}
-	if room := normalizePublicText(eventRoomText(event)); room != "" {
-		return fmt.Sprintf("%s (%s)", venueName, room)
-	}
-	return venueName
 }
 
 func publicEventDetailMeta(event domain.Event) string {
@@ -518,50 +451,15 @@ func publicVenueName(venueNames map[string]string, slug string) string {
 }
 
 func normalizePublicText(value string) string {
-	value = decodePublicHTMLEntities(strings.TrimSpace(value))
+	value = ingest.DecodeHTMLEntities(strings.TrimSpace(value))
 	return strings.Join(strings.Fields(value), " ")
 }
 
-func decodePublicHTMLEntities(value string) string {
-	for i := 0; i < 4; i++ {
-		decoded := html.UnescapeString(value)
-		if decoded == value {
-			break
-		}
-		value = decoded
-	}
-	return value
-}
-
-func trimLeadingTitlePunctuation(value string) string {
-	trimmed := strings.TrimLeftFunc(value, func(r rune) bool {
-		switch r {
-		case '|', '-', '–', '—', ':', '•', '·':
-			return true
-		default:
-			return unicode.IsSpace(r)
-		}
-	})
-	trimmed = strings.TrimSpace(trimmed)
-	if trimmed == "" {
-		return value
-	}
-	return trimmed
-}
-
 func stripPublicEventVenueSuffix(title, venueName string) string {
-	if stripped := ingest.CleanEventTitleForVenue(title, ingest.VenueSlugFromText(venueName)); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingParentheticalVenue(title, venueName); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingLiveAtVenue(title, venueName); stripped != title {
-		title = stripped
-	}
-	if stripped := stripTrailingDelimitedVenue(title, venueName); stripped != title {
-		title = stripped
-	}
+	title = ingest.CleanEventTitleForVenue(title, ingest.VenueSlugFromText(venueName))
+	title = stripTrailingParentheticalVenue(title, venueName)
+	title = stripTrailingLiveAtVenue(title, venueName)
+	title = stripTrailingDelimitedVenue(title, venueName)
 	return title
 }
 
@@ -587,11 +485,26 @@ func stripTrailingLiveAtVenue(title, venueName string) string {
 	if idx < 0 {
 		return title
 	}
-	suffix := strings.TrimSpace(title[idx+len(marker):])
+	// Lowercasing can change byte lengths but not rune counts, so locate the marker by rune.
+	markerRune := utf8.RuneCountInString(lower[:idx])
+	start := runeByteOffset(title, markerRune)
+	end := runeByteOffset(title, markerRune+utf8.RuneCountInString(marker))
+	suffix := strings.TrimSpace(title[end:])
 	if !publicVenueSuffixMatches(suffix, venueName) {
 		return title
 	}
-	return nonEmptyTitlePrefix(title, strings.TrimSpace(title[:idx]))
+	return nonEmptyTitlePrefix(title, strings.TrimSpace(title[:start]))
+}
+
+// runeByteOffset returns the byte offset of the nth rune in value, or len(value) if there is none.
+func runeByteOffset(value string, n int) int {
+	for offset := range value {
+		if n == 0 {
+			return offset
+		}
+		n--
+	}
+	return len(value)
 }
 
 func stripTrailingDelimitedVenue(title, venueName string) string {
@@ -822,28 +735,6 @@ func (s *Server) hasVenueAdmin() bool {
 	return s.importRunStore != nil || s.replayStore != nil || s.venueAdminStore() != nil
 }
 
-func eventReviewAdminStoreFromCatalog(catalog store.CatalogStore) EventReviewAdminStore {
-	if catalog == nil {
-		return nil
-	}
-	store, ok := catalog.(EventReviewAdminStore)
-	if !ok {
-		return nil
-	}
-	return store
-}
-
-func importRunEventReviewClusterStoreFromCatalog(catalog store.CatalogStore) ImportRunEventReviewClusterStore {
-	if catalog == nil {
-		return nil
-	}
-	store, ok := catalog.(ImportRunEventReviewClusterStore)
-	if !ok {
-		return nil
-	}
-	return store
-}
-
 func (s *Server) venueAdminStore() VenueAdminStore {
 	if store, ok := s.catalog.(VenueAdminStore); ok {
 		return store
@@ -969,23 +860,6 @@ func (s *Server) routeHTTP(w http.ResponseWriter, r *http.Request) {
 func methodNotAllowedAllowGet(w http.ResponseWriter) {
 	w.Header().Set("Allow", http.MethodGet)
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-}
-
-func parsePositivePathID(rawID string) (int64, bool) {
-	rawID = strings.TrimSpace(rawID)
-	if rawID == "" {
-		return 0, false
-	}
-	for _, r := range rawID {
-		if r < '0' || r > '9' {
-			return 0, false
-		}
-	}
-	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, false
-	}
-	return id, true
 }
 
 type responseLogWriter struct {
@@ -1135,11 +1009,10 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		Active:                "admin",
 		Now:                   s.now(),
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
+		HasGenreConfiguration: s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
 	s.renderPage(w, "templates/admin.html", data)
@@ -1179,7 +1052,6 @@ func (s *Server) handleAdminReview(w http.ResponseWriter, r *http.Request) {
 		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: true,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 		EventReviewClusters:   eventReviewClusters,
@@ -1220,10 +1092,8 @@ func (s *Server) handleAdminEventReviewHistory(w http.ResponseWriter, r *http.Re
 		Now:                    s.now(),
 		EventReviewHistoryRows: rows,
 		HasImportHistory:       s.importRunStore != nil,
-		HasImportRunDetail:     s.replayStore != nil,
 		HasEventReviewStorage:  s.eventReviewStore != nil,
 		HasVenueAdmin:          s.hasVenueAdmin(),
-		HasVenueAdminWrites:    s.canWriteVenueAdmin(),
 		HasGenreConfiguration:  s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1231,7 +1101,7 @@ func (s *Server) handleAdminEventReviewHistory(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
-	if s.catalog == nil || !s.hasVenueAdmin() {
+	if !s.hasVenueAdmin() {
 		http.NotFound(w, r)
 		return
 	}
@@ -1262,10 +1132,7 @@ func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
 		MetaDescription:       "Queue of provisional venue rows awaiting validation.",
 		Now:                   now,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
@@ -1282,7 +1149,7 @@ func (s *Server) handleAdminVenues(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) {
 	roomStore := s.roomAdminStore()
-	if s.catalog == nil || roomStore == nil {
+	if roomStore == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -1319,11 +1186,8 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) {
 		MetaDescription:       "Queue of provisional venue rooms awaiting validation.",
 		Now:                   now,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
-		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 		ProvisionalRooms: buildProvisionalRoomRows(
@@ -1376,12 +1240,8 @@ func (s *Server) handleAdminConfiguration(w http.ResponseWriter, r *http.Request
 		Now:                   s.now(),
 		GenreRules:            rules,
 		HasImportHistory:      s.importRunStore != nil,
-		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
-		HasRoomAdmin:          s.hasRoomAdmin(),
-		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1389,10 +1249,6 @@ func (s *Server) handleAdminConfiguration(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) postAdminConfiguration(w http.ResponseWriter, r *http.Request) {
-	if s.genreConfigStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -1466,7 +1322,7 @@ func genreRuleInputFromForm(form url.Values) (genre.RuleInput, error) {
 }
 
 func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, slug string) {
-	if s.catalog == nil || !s.hasVenueAdmin() {
+	if !s.hasVenueAdmin() {
 		http.NotFound(w, r)
 		return
 	}
@@ -1519,12 +1375,11 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 		MetaDescription:       venue.Description,
 		Now:                   s.now(),
 		Venue:                 venue,
-		VenueNames:            map[string]string{venue.Slug: venue.Name},
 		VenueEvents:           sortEventsForDisplay(upcomingEvents(events, s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
 		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
+		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
 	}
@@ -1534,7 +1389,7 @@ func (s *Server) handleAdminVenueDetail(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleAdminRoomDetail(w http.ResponseWriter, r *http.Request, raw string) {
 	roomStore := s.roomAdminStore()
-	if s.catalog == nil || roomStore == nil {
+	if roomStore == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -1600,8 +1455,6 @@ func (s *Server) handleAdminRoomDetail(w http.ResponseWriter, r *http.Request, r
 		RoomEvents:            sortEventsForDisplay(upcomingEvents(filterEventsByRoom(events, room.Slug), s.now(), s.localLocation)),
 		HasImportHistory:      s.importRunStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
-		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 		Flash:                 flash,
@@ -1640,8 +1493,6 @@ func (s *Server) handleAdminImportRuns(w http.ResponseWriter, r *http.Request) {
 		HasImportRunDetail:              s.replayStore != nil,
 		HasImportRunEventReviewClusters: s.importRunEventReviewClusterStore != nil,
 		HasEventReviewStorage:           s.eventReviewStore != nil,
-		HasVenueAdmin:                   s.hasVenueAdmin(),
-		HasVenueAdminWrites:             s.canWriteVenueAdmin(),
 		HasGenreConfiguration:           s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1691,11 +1542,9 @@ func (s *Server) handleAdminImportRunDetail(w http.ResponseWriter, r *http.Reque
 		Now:                             s.now(),
 		ImportRunDetail:                 detail,
 		HasImportHistory:                s.importRunStore != nil,
-		HasImportRunDetail:              s.replayStore != nil,
 		HasImportRunEventReviewClusters: s.importRunEventReviewClusterStore != nil,
 		HasEventReviewStorage:           s.eventReviewStore != nil,
 		HasVenueAdmin:                   s.hasVenueAdmin(),
-		HasVenueAdminWrites:             s.canWriteVenueAdmin(),
 		HasGenreConfiguration:           s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
@@ -1763,10 +1612,6 @@ func (s *Server) postAdminVenueDecision(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) postAdminRoomDecision(w http.ResponseWriter, r *http.Request, venueSlug, roomSlug string) {
 	roomStore := s.roomAdminStore()
-	if roomStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -1822,8 +1667,8 @@ func (s *Server) postAdminRoomDecision(w http.ResponseWriter, r *http.Request, v
 
 func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) (store.RoomUpdateInput, error) {
 	input := store.RoomUpdateInput{
-		VenueSlug: strings.TrimSpace(venueSlug),
-		Slug:      strings.TrimSpace(roomSlug),
+		VenueSlug: venueSlug,
+		Slug:      roomSlug,
 		Name:      strings.TrimSpace(form.Get("name")),
 	}
 	if rawSortOrder := strings.TrimSpace(form.Get("sort_order")); rawSortOrder != "" {
@@ -1833,12 +1678,6 @@ func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) 
 		}
 		input.SortOrder = sortOrder
 	}
-	if input.VenueSlug == "" {
-		return store.RoomUpdateInput{}, fmt.Errorf("room venue slug is required")
-	}
-	if input.Slug == "" {
-		return store.RoomUpdateInput{}, fmt.Errorf("room slug is required")
-	}
 	if input.Name == "" {
 		return store.RoomUpdateInput{}, fmt.Errorf("room name is required")
 	}
@@ -1847,7 +1686,7 @@ func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) 
 
 func provisionalVenueUpdateFromForm(slug string, form url.Values) (store.VenueUpdateInput, error) {
 	input := store.VenueUpdateInput{
-		Slug:          strings.TrimSpace(slug),
+		Slug:          slug,
 		Name:          strings.TrimSpace(form.Get("name")),
 		Address:       strings.TrimSpace(form.Get("address")),
 		Neighbourhood: strings.TrimSpace(form.Get("neighbourhood")),
@@ -1862,9 +1701,6 @@ func provisionalVenueUpdateFromForm(slug string, form url.Values) (store.VenueUp
 		input.CoverageKind = domain.CoverageKindProgram
 	default:
 		return store.VenueUpdateInput{}, fmt.Errorf("invalid coverage kind")
-	}
-	if input.Slug == "" {
-		return store.VenueUpdateInput{}, fmt.Errorf("venue slug is required")
 	}
 	return input, nil
 }
@@ -1890,10 +1726,6 @@ func (s *Server) handleAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Request, clusterID int64) {
-	if s.eventReviewStore == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "parse form", http.StatusBadRequest)
 		return
@@ -1901,14 +1733,14 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 	if !s.requireAdminCSRF(w, r) {
 		return
 	}
+	expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
+	if err != nil || expectedVersion <= 0 {
+		http.Error(w, "expected version is required", http.StatusBadRequest)
+		return
+	}
 	action := strings.TrimSpace(r.FormValue("action"))
 	switch action {
 	case "discard":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		reason := strings.TrimSpace(r.FormValue("discard_reason"))
 		if reason == "" {
 			http.Error(w, "discard reason is required", http.StatusBadRequest)
@@ -1927,33 +1759,18 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_discarded=1", http.StatusSeeOther)
 	case "save_source_identity_choices":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
-		if !canSaveEventReviewSourceIdentityChoices(cluster) {
+		choiceRows := flattenEventReviewSourceIdentityChoiceStatuses(cluster)
+		if !canSaveEventReviewSourceIdentityChoices(cluster, len(choiceRows)) {
 			http.Error(w, "event review cluster is not eligible for source identity choices", http.StatusBadRequest)
 			return
 		}
 		selectedSourceIdentityChoices, err := parseEventReviewSourceIdentityChoiceSelections(r.PostForm["source_identity_choice"])
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		choiceRows := flattenEventReviewSourceIdentityChoiceStatuses(cluster)
-		if len(choiceRows) == 0 {
-			http.Error(w, "no source identity choices are available", http.StatusBadRequest)
 			return
 		}
 		choices := make([]store.EventReviewSourceIdentityChoiceInput, 0, len(choiceRows))
@@ -1963,6 +1780,7 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			reason := "admin source identity choice cleared"
 			if selected {
 				reason = "admin source identity choice"
+				delete(selectedSourceIdentityChoices, key)
 			}
 			choices = append(choices, store.EventReviewSourceIdentityChoiceInput{
 				SourceID:          row.SourceID,
@@ -1970,6 +1788,10 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 				Selected:          selected,
 				SelectionReason:   reason,
 			})
+		}
+		if len(selectedSourceIdentityChoices) > 0 {
+			http.Error(w, "unknown source identity choice", http.StatusBadRequest)
+			return
 		}
 		if err := s.eventReviewStore.SetEventReviewSourceIdentityChoices(r.Context(), store.SetEventReviewSourceIdentityChoicesInput{
 			ClusterID:       clusterID,
@@ -1982,11 +1804,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, fmt.Sprintf("/admin/event-review/%d?source_identity_choices_saved=1", clusterID), http.StatusSeeOther)
 	case "supersede":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		supersededByClusterID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("superseded_by_cluster_id")), 10, 64)
 		if err != nil || supersededByClusterID <= 0 {
 			http.Error(w, "superseded by cluster ID is required", http.StatusBadRequest)
@@ -2005,19 +1822,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_superseded=1", http.StatusSeeOther)
 	case "resolve_live_actions":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveHistoricalDuplicateEventReviewCluster(cluster) {
@@ -2034,24 +1840,13 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_historical_duplicate_keep_separate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		keptEventIDs, err := parseEventReviewKeepSeparateEventIDs(r.Form["kept_event_id"])
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canKeepHistoricalDuplicateEventReviewClusterSeparate(cluster) {
@@ -2071,11 +1866,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_historical_duplicate_actions":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		canonicalEventID := int64(0)
 		if canonicalText := strings.TrimSpace(r.FormValue("canonical_event_id")); canonicalText != "" {
 			canonicalEventID, err = strconv.ParseInt(canonicalText, 10, 64)
@@ -2089,14 +1879,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canOverrideHistoricalDuplicateEventReviewClusterActions(cluster) {
@@ -2117,19 +1901,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_new_listing":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptImportReviewEventReviewCluster(cluster) {
@@ -2146,19 +1919,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_selected_candidate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSelectedImportCandidateEventReviewCluster(cluster) {
@@ -2175,11 +1937,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_supporting_source":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2195,14 +1952,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "supported target basis is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSupportingSourceEventReviewCluster(cluster) {
@@ -2225,11 +1976,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_near_title_separate":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2240,14 +1986,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "target event id is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canAcceptSupportingSourceEventReviewCluster(cluster) {
@@ -2269,11 +2009,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_import_authoritative":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		evidenceID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("evidence_id")), 10, 64)
 		if err != nil || evidenceID <= 0 {
 			http.Error(w, "evidence id is required", http.StatusBadRequest)
@@ -2287,23 +2022,13 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 				return
 			}
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if !canResolveAuthoritativeImportEventReviewCluster(cluster, evidenceID) {
-			http.Error(w, "event review cluster is not eligible for authoritative import resolution", http.StatusBadRequest)
 			return
 		}
 		readinessTarget, ok := authoritativeImportTargetForEvidence(cluster, evidenceID)
 		if !ok {
-			http.Error(w, "authoritative import target is unavailable", http.StatusBadRequest)
+			http.Error(w, "event review cluster is not eligible for authoritative import resolution", http.StatusBadRequest)
 			return
 		}
 		if readinessTarget.EventID != nil {
@@ -2331,19 +2056,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_title_repair":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveTitleRepairEventReviewCluster(cluster) {
@@ -2360,11 +2074,6 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 		}
 		http.Redirect(w, r, "/admin/review?event_review_resolved=1", http.StatusSeeOther)
 	case "resolve_title_slug_conflict":
-		expectedVersion, err := strconv.Atoi(strings.TrimSpace(r.FormValue("expected_version")))
-		if err != nil || expectedVersion <= 0 {
-			http.Error(w, "expected version is required", http.StatusBadRequest)
-			return
-		}
 		originalCanonicalEventID, err := strconv.ParseInt(strings.TrimSpace(r.FormValue("original_canonical_event_id")), 10, 64)
 		if err != nil || originalCanonicalEventID <= 0 {
 			http.Error(w, "original canonical event id is required", http.StatusBadRequest)
@@ -2375,14 +2084,8 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 			http.Error(w, "slug conflict event id is required", http.StatusBadRequest)
 			return
 		}
-		cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
-		if err != nil {
-			s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
-			http.Error(w, "load event review cluster", http.StatusInternalServerError)
-			return
-		}
+		cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
 		if !ok {
-			http.NotFound(w, r)
 			return
 		}
 		if !canResolveTitleRepairSlugConflictEventReviewCluster(cluster) {
@@ -2410,19 +2113,24 @@ func (s *Server) postAdminEventReviewDecision(w http.ResponseWriter, r *http.Req
 	}
 }
 
-func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Request, clusterID int64) {
-	if s.eventReviewStore == nil {
-		http.NotFound(w, r)
-		return
-	}
+// loadEventReviewCluster writes the HTTP error response itself when it returns false.
+func (s *Server) loadEventReviewCluster(w http.ResponseWriter, r *http.Request, clusterID int64) (store.EventReviewClusterDetail, bool) {
 	cluster, ok, err := s.eventReviewStore.LoadEventReviewCluster(r.Context(), clusterID)
 	if err != nil {
 		s.logRequestError(r, "load event review cluster", err, "event_review_cluster_id", clusterID)
 		http.Error(w, "load event review cluster", http.StatusInternalServerError)
-		return
+		return store.EventReviewClusterDetail{}, false
 	}
 	if !ok {
 		http.NotFound(w, r)
+		return store.EventReviewClusterDetail{}, false
+	}
+	return cluster, true
+}
+
+func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Request, clusterID int64) {
+	cluster, ok := s.loadEventReviewCluster(w, r, clusterID)
+	if !ok {
 		return
 	}
 	data := PageData{
@@ -2435,7 +2143,6 @@ func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 		HasImportRunDetail:    s.replayStore != nil,
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
-		HasVenueAdminWrites:   s.canWriteVenueAdmin(),
 		HasGenreConfiguration: s.hasGenreConfiguration(),
 	}
 	data.EventReviewDetail = cluster
@@ -2443,8 +2150,8 @@ func (s *Server) renderAdminEventReviewDetail(w http.ResponseWriter, r *http.Req
 	data.EventReviewCanAcceptSelectedImportCandidate = canAcceptSelectedImportCandidateEventReviewCluster(cluster)
 	data.EventReviewCanAcceptSupportingSource = canAcceptSupportingSourceEventReviewCluster(cluster)
 	data.EventReviewCanResolveAuthoritativeImport = canResolveAnyAuthoritativeImportEventReviewCluster(cluster)
-	data.EventReviewCanSaveSourceIdentityChoices = canSaveEventReviewSourceIdentityChoices(cluster)
 	data.EventReviewSourceIdentityChoices = flattenEventReviewSourceIdentityChoiceStatuses(cluster)
+	data.EventReviewCanSaveSourceIdentityChoices = canSaveEventReviewSourceIdentityChoices(cluster, len(data.EventReviewSourceIdentityChoices))
 	data.EventReviewCanResolveLiveActions = canResolveHistoricalDuplicateEventReviewCluster(cluster)
 	data.EventReviewCanKeepHistoricalDuplicatesSeparate = canKeepHistoricalDuplicateEventReviewClusterSeparate(cluster)
 	data.EventReviewCanOverrideHistoricalDuplicateActions = canOverrideHistoricalDuplicateEventReviewClusterActions(cluster)
@@ -2510,22 +2217,11 @@ func canAcceptSupportingSourceEventReviewCluster(cluster store.EventReviewCluste
 	return false
 }
 
-func canResolveAuthoritativeImportEventReviewCluster(cluster store.EventReviewClusterDetail, evidenceID int64) bool {
-	if cluster.Summary.Status != store.EventReviewClusterStatusOpen {
-		return false
-	}
-	if cluster.Summary.ConflictType != store.EventReviewConflictTypeImportReview || cluster.Summary.ConflictReason != store.EventReviewConflictReasonIngestCandidate {
-		return false
-	}
-	if cluster.ImportReadiness == nil {
-		return false
-	}
-	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
-		if target.EvidenceID == evidenceID && len(target.BlockingReasons) == 0 {
-			return true
-		}
-	}
-	return false
+func eligibleForAuthoritativeImport(cluster store.EventReviewClusterDetail) bool {
+	return cluster.Summary.Status == store.EventReviewClusterStatusOpen &&
+		cluster.Summary.ConflictType == store.EventReviewConflictTypeImportReview &&
+		cluster.Summary.ConflictReason == store.EventReviewConflictReasonIngestCandidate &&
+		cluster.ImportReadiness != nil
 }
 
 func importReadinessHasExistingTargetForEvidence(readiness *store.EventReviewImportReadiness, evidenceID int64) bool {
@@ -2541,11 +2237,11 @@ func importReadinessHasExistingTargetForEvidence(readiness *store.EventReviewImp
 }
 
 func canResolveAnyAuthoritativeImportEventReviewCluster(cluster store.EventReviewClusterDetail) bool {
-	if cluster.ImportReadiness == nil {
+	if !eligibleForAuthoritativeImport(cluster) {
 		return false
 	}
 	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
-		if canResolveAuthoritativeImportEventReviewCluster(cluster, target.EvidenceID) {
+		if len(target.BlockingReasons) == 0 {
 			return true
 		}
 	}
@@ -2553,7 +2249,7 @@ func canResolveAnyAuthoritativeImportEventReviewCluster(cluster store.EventRevie
 }
 
 func authoritativeImportTargetForEvidence(cluster store.EventReviewClusterDetail, evidenceID int64) (store.EventReviewImportAuthoritativeTarget, bool) {
-	if cluster.ImportReadiness == nil {
+	if !eligibleForAuthoritativeImport(cluster) {
 		return store.EventReviewImportAuthoritativeTarget{}, false
 	}
 	for _, target := range cluster.ImportReadiness.AuthoritativeTargets {
@@ -2569,11 +2265,11 @@ type eventReviewSourceIdentityChoiceKey struct {
 	sourceIdentityKey string
 }
 
-func canSaveEventReviewSourceIdentityChoices(cluster store.EventReviewClusterDetail) bool {
+func canSaveEventReviewSourceIdentityChoices(cluster store.EventReviewClusterDetail, choiceCount int) bool {
 	return cluster.Summary.Status == store.EventReviewClusterStatusOpen &&
 		cluster.Summary.ConflictType == store.EventReviewConflictTypeImportReview &&
 		cluster.Summary.ConflictReason == store.EventReviewConflictReasonIngestCandidate &&
-		len(flattenEventReviewSourceIdentityChoiceStatuses(cluster)) > 0
+		choiceCount > 0
 }
 
 func flattenEventReviewSourceIdentityChoiceStatuses(cluster store.EventReviewClusterDetail) []store.EventReviewImportCandidateSourceIdentityStatus {
@@ -2749,7 +2445,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	venueAreas := venueAreaMap(venues)
 	presenter := newEventPresenter(venueNames, venueAreas, s.localLocation)
 	events = filterEventsByVenue(events, filters.Venue)
-	events = filterEventsByArea(events, venues, filters.Area)
+	events = filterEventsByArea(events, venueAreas, filters.Area)
 	data := PageData{
 		SiteName:        "Sheffield Live",
 		PageTitle:       "Events",
@@ -2792,10 +2488,6 @@ func (s *Server) handleEventDetail(w http.ResponseWriter, r *http.Request, path 
 }
 
 func (s *Server) handleAdminEventDetail(w http.ResponseWriter, r *http.Request, slug string) {
-	if s.catalog == nil {
-		http.NotFound(w, r)
-		return
-	}
 	slug = strings.TrimSpace(slug)
 	if slug == "" || strings.Contains(slug, "/") {
 		http.NotFound(w, r)
@@ -2872,9 +2564,7 @@ func (s *Server) serveEvent(w http.ResponseWriter, r *http.Request, event domain
 		MetaDescription:       event.Description,
 		Active:                "events",
 		Now:                   s.now(),
-		Event:                 event,
 		EventDetail:           newEventPresenter(venueNames, map[string]string{venue.Slug: venue.Neighbourhood}, s.localLocation).Detail(event, venue, sourceImages),
-		VenueNames:            venueNames,
 		EventSecondarySources: secondarySources,
 		EventGenres:           eventGenres,
 		Venue:                 venue,
@@ -2927,20 +2617,14 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 	venueAreas := map[string]string{venue.Slug: venue.Neighbourhood}
 	presenter := newEventPresenter(venueNames, venueAreas, s.localLocation)
 	data := PageData{
-		SiteName:        "Sheffield Live",
-		PageTitle:       venue.Name,
-		MetaDescription: venue.Description,
-		Active:          "venues",
-		Now:             now,
-		Venue:           venue,
-		VenueNames:      venueNames,
-		VenueEvents:     venueEvents,
-		VenueTimelineSections: buildVenueTimelineSections(
-			venueEvents,
-			now,
-			s.localLocation,
-			presenter,
-		),
+		SiteName:              "Sheffield Live",
+		PageTitle:             venue.Name,
+		MetaDescription:       venue.Description,
+		Active:                "venues",
+		Now:                   now,
+		Venue:                 venue,
+		VenueEvents:           venueEvents,
+		VenueTimelineSections: presenter.VenueTimeline(venueEvents, now),
 	}
 	s.renderPage(w, "templates/venue_detail.html", data)
 }
@@ -3072,14 +2756,10 @@ func filterEventsByRoom(events []domain.Event, roomSlug string) []domain.Event {
 	return out
 }
 
-func filterEventsByArea(events []domain.Event, venues []domain.Venue, area string) []domain.Event {
+func filterEventsByArea(events []domain.Event, areasBySlug map[string]string, area string) []domain.Event {
 	area = strings.TrimSpace(area)
 	if area == "" {
 		return events
-	}
-	areasBySlug := make(map[string]string, len(venues))
-	for _, venue := range venues {
-		areasBySlug[venue.Slug] = strings.TrimSpace(venue.Neighbourhood)
 	}
 	out := make([]domain.Event, 0, len(events))
 	for _, event := range events {
@@ -3143,48 +2823,18 @@ func upcomingEvents(events []domain.Event, now time.Time, loc *time.Location) []
 	return out
 }
 
-func buildVenueTimelineSections(events []domain.Event, now time.Time, loc *time.Location, presenter eventPresenter) []VenueTimelineSection {
-	today := localDayStart(now, loc)
-	windowEnd := today.AddDate(0, 0, 8)
-	eventsByDate := make(map[time.Time][]domain.Event)
+func (p eventPresenter) VenueTimeline(events []domain.Event, now time.Time) []EventSection {
+	today := localDayStart(now, p.loc)
+	var sections []EventSection
 	for _, event := range events {
-		date := localDayStart(event.Start, loc)
-		if date.Before(today) && eventIsCurrentOrUpcoming(event, now, loc) {
-			date = today
+		day := eventDisplayDay(event.Start, today)
+		n := len(sections)
+		if n == 0 || !sections[n-1].Date.Equal(day) {
+			sections = append(sections, EventSection{Date: day, Title: dateSectionTitle(day, today, "Today")})
 		}
-		eventsByDate[date] = append(eventsByDate[date], event)
+		section := &sections[len(sections)-1]
+		section.Events = append(section.Events, p.Card(event, eventCardLocationVenuePage))
 	}
-
-	sections := []VenueTimelineSection{}
-	for offset := 0; offset <= 8; offset++ {
-		date := today.AddDate(0, 0, offset)
-		dayEvents := eventsByDate[date]
-		if len(dayEvents) == 0 {
-			continue
-		}
-		sections = append(sections, VenueTimelineSection{
-			Dates:  []time.Time{date},
-			Events: presenter.Cards(dayEvents, eventCardLocationVenuePage),
-		})
-		delete(eventsByDate, date)
-	}
-
-	laterDates := make([]time.Time, 0, len(eventsByDate))
-	for date := range eventsByDate {
-		if date.After(windowEnd) {
-			laterDates = append(laterDates, date)
-		}
-	}
-	sort.Slice(laterDates, func(i, j int) bool {
-		return laterDates[i].Before(laterDates[j])
-	})
-	for _, date := range laterDates {
-		sections = append(sections, VenueTimelineSection{
-			Dates:  []time.Time{date},
-			Events: presenter.Cards(eventsByDate[date], eventCardLocationVenuePage),
-		})
-	}
-
 	return sections
 }
 
@@ -3209,72 +2859,33 @@ func eventDisplayEnd(event domain.Event, loc *time.Location) (time.Time, bool) {
 	return eventEnd, true
 }
 
-func dateSectionTitle(date, now time.Time, loc *time.Location) string {
-	day := localDayStart(date, loc)
-	today := localDayStart(now, loc)
+func eventDisplayDay(start, today time.Time) time.Time {
+	day := localDayStart(start, today.Location())
+	if day.Before(today) {
+		// A show still running after midnight belongs with today's shows.
+		return today
+	}
+	return day
+}
+
+func dateSectionTitle(day, today time.Time, todayTitle string) string {
 	switch {
-	case sameLocalDate(day, today, loc):
-		return "Tonight"
-	case sameLocalDate(day, today.AddDate(0, 0, 1), loc):
+	case day.Equal(today):
+		return todayTitle
+	case day.Equal(today.AddDate(0, 0, 1)):
 		return "Tomorrow"
 	default:
 		return day.Format("Monday")
 	}
-}
-
-func venueTimelineTitle(section VenueTimelineSection, now time.Time, loc *time.Location) string {
-	titles := make([]string, 0, len(section.Dates))
-	for _, date := range section.Dates {
-		titles = append(titles, venueTimelineDayTitle(date, now, loc))
-	}
-	return strings.Join(titles, " · ")
-}
-
-func venueTimelineDayTitle(date, now time.Time, loc *time.Location) string {
-	day := localDayStart(date, loc)
-	today := localDayStart(now, loc)
-	switch {
-	case sameLocalDate(day, today, loc):
-		return "Today"
-	case sameLocalDate(day, today.AddDate(0, 0, 1), loc):
-		return "Tomorrow"
-	default:
-		return day.Format("Monday")
-	}
-}
-
-func venueTimelineMeta(section VenueTimelineSection, loc *time.Location) string {
-	return fmt.Sprintf("%s - %s", venueTimelineDateLabel(section.Dates, loc), showCount(len(section.Events)))
 }
 
 func venueTimelineToneClass(index int) string {
 	return fmt.Sprintf("venue-day-tone-%d", index%4)
 }
 
-func venueTimelineDateLabel(dates []time.Time, loc *time.Location) string {
-	if len(dates) == 0 {
-		return ""
-	}
-	start := dates[0].In(loc)
-	end := dates[len(dates)-1].In(loc)
-	if sameLocalDate(start, end, loc) {
-		return start.Format("2 Jan")
-	}
-	if start.Year() == end.Year() && start.Month() == end.Month() {
-		return fmt.Sprintf("%d-%d %s", start.Day(), end.Day(), start.Format("Jan"))
-	}
-	return fmt.Sprintf("%s-%s", start.Format("2 Jan"), end.Format("2 Jan"))
-}
-
 func localDayStart(t time.Time, loc *time.Location) time.Time {
 	local := t.In(loc)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-}
-
-func sameLocalDate(a, b time.Time, loc *time.Location) bool {
-	ay, am, ad := a.In(loc).Date()
-	by, bm, bd := b.In(loc).Date()
-	return ay == by && am == bm && ad == bd
 }
 
 func venueNameMap(venues []domain.Venue) map[string]string {
@@ -3607,13 +3218,10 @@ func buildImportRunDetail(run ingest.ReplayRun) ImportRunDetail {
 			row.DecodeState = "Metadata available"
 			row.URL = envelope.Metadata.URL
 			row.FinalURL = envelope.Metadata.FinalURL
-			row.Status = envelope.Metadata.Status
-			row.StatusCode = envelope.Metadata.StatusCode
 			row.StatusDisplay = httpStatusDisplay(envelope.Metadata.Status, envelope.Metadata.StatusCode)
 			row.ContentType = envelope.Metadata.ContentType
 			row.ContentLength = envelope.Metadata.ContentLength
 			row.BodyBytes = envelope.Metadata.BodyBytes
-			row.CapturedAtText = envelope.Metadata.CapturedAt
 			row.SHA256 = envelope.SHA256
 			row.Truncated = envelope.Truncated
 		}

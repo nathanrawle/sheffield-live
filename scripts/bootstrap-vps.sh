@@ -264,7 +264,7 @@ ensure_admin_user_can_authenticate_sudo() {
 }
 
 ensure_admin_user_and_key() {
-	[[ "${HARDEN_SSH}" -eq 1 ]] || return
+	[[ "${HARDEN_SSH}" -eq 1 ]] || return 0
 
 	local public_key home_dir auth_file
 	log "Creating/updating admin user ${ADMIN_USER}"
@@ -293,7 +293,7 @@ ensure_admin_user_and_key() {
 }
 
 harden_ssh() {
-	[[ "${HARDEN_SSH}" -eq 1 ]] || return
+	[[ "${HARDEN_SSH}" -eq 1 ]] || return 0
 
 	log "Hardening sshd configuration"
 	install -d -m 755 /etc/ssh/sshd_config.d
@@ -315,7 +315,7 @@ EOF
 }
 
 configure_ufw() {
-	[[ "${CONFIGURE_UFW}" -eq 1 ]] || return
+	[[ "${CONFIGURE_UFW}" -eq 1 ]] || return 0
 
 	log "Configuring UFW"
 	ufw default deny incoming
@@ -327,7 +327,7 @@ configure_ufw() {
 }
 
 install_caddy() {
-	[[ "${INSTALL_CADDY}" -eq 1 ]] || return
+	[[ "${INSTALL_CADDY}" -eq 1 ]] || return 0
 
 	log "Installing Caddy"
 	export DEBIAN_FRONTEND=noninteractive
@@ -458,7 +458,7 @@ start_ingest_timer() {
 }
 
 write_caddyfile() {
-	[[ "${INSTALL_CADDY}" -eq 1 ]] || return
+	[[ "${INSTALL_CADDY}" -eq 1 ]] || return 0
 
 	log "Writing Caddyfile for ${DOMAIN}"
 	cat >/etc/caddy/Caddyfile <<EOF
@@ -480,7 +480,7 @@ set_timezone() {
 }
 
 maybe_run_initial_ingest() {
-	[[ "${RUN_INITIAL_INGEST}" -eq 1 ]] || return
+	[[ "${RUN_INITIAL_INGEST}" -eq 1 ]] || return 0
 
 	log "Running initial ingest"
 	systemctl start ${APP_NAME}-ingest.service
@@ -491,7 +491,7 @@ maybe_run_initial_ingest() {
 }
 
 warn_if_dns_not_ready() {
-	[[ "${INSTALL_CADDY}" -eq 1 ]] || return
+	[[ "${INSTALL_CADDY}" -eq 1 ]] || return 0
 
 	local public_ipv4 domain_ipv4
 	public_ipv4="$(curl -fsS https://api.ipify.org || true)"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 )
 
 type exactIdentityTestRow struct {
@@ -20,37 +21,16 @@ type exactIdentityTestRow struct {
 	RepairRunID       sql.NullInt64
 }
 
-func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
+func TestExactIdentityMaterialNormalization(t *testing.T) {
 	t.Parallel()
 
 	utc := time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC)
 	bst := time.Date(2026, time.May, 12, 20, 0, 0, 0, time.FixedZone("BST", 3600))
 
-	keyA := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "  The   Exact   Title  ")
-	keyB := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", bst, "the exact title")
-	if keyA != keyB {
-		t.Fatalf("keys differ for equivalent inputs: %q vs %q", keyA, keyB)
-	}
-
-	keyVenue := buildExactIdentityKey(exactIdentityKeyVersion, "other-venue", utc, "the exact title")
-	if keyVenue == keyA {
-		t.Fatalf("key did not change when venue changed: %q", keyVenue)
-	}
-
-	keyStart := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc.Add(time.Hour), "the exact title")
-	if keyStart == keyA {
-		t.Fatalf("key did not change when start changed: %q", keyStart)
-	}
-
-	keyTitle := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", utc, "the different title")
-	if keyTitle == keyA {
-		t.Fatalf("key did not change when title changed: %q", keyTitle)
-	}
-
 	materialA, ok, err := exactIdentityMaterialForEvent(domain.Event{
 		Slug:      "exact-identity-a",
 		Name:      "  THE   EXACT   TITLE  ",
-		VenueSlug: "leadmill",
+		VenueSlug: "  leadmill  ",
 		Start:     utc,
 		Origin:    domain.OriginLive,
 	})
@@ -74,11 +54,9 @@ func TestExactIdentityKeyConstructionAndNormalization(t *testing.T) {
 	if !ok {
 		t.Fatal("material B not available")
 	}
-	if materialA.cleanTitle != materialB.cleanTitle {
-		t.Fatalf("normalized titles differ: %q vs %q", materialA.cleanTitle, materialB.cleanTitle)
-	}
-	if materialA.material != materialB.material {
-		t.Fatalf("normalized materials differ: %q vs %q", materialA.material, materialB.material)
+	want := exactIdentityMaterial{venueSlug: "leadmill", start: utc, cleanTitle: "the exact title"}
+	if materialA != want || materialB != want {
+		t.Fatalf("normalized material A = %+v, B = %+v, want %+v", materialA, materialB, want)
 	}
 }
 
@@ -112,16 +90,7 @@ func TestExactIdentityLifecycleHelpers(t *testing.T) {
 		PublicationState: domain.PublicationStateReviewed,
 	}
 
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, baseEvent, ensureRepairRunID, time.Date(2026, time.May, 12, 9, 5, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("ensure active exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit ensure tx: %v", err)
-	}
+	mustEnsureExactIdentity(t, st.db, eventID, baseEvent, ensureRepairRunID, time.Date(2026, time.May, 12, 9, 5, 0, 0, time.UTC))
 
 	rows := mustExactIdentityRowsByEvent(t, st.db, eventID)
 	if got, want := len(rows), 1; got != want {
@@ -135,16 +104,7 @@ func TestExactIdentityLifecycleHelpers(t *testing.T) {
 	}
 	key := rows[0].IdentityKey
 
-	tx, err = st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin idempotent tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, baseEvent, secondEnsureRepairRunID, time.Date(2026, time.May, 12, 9, 6, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("idempotent ensure: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit idempotent tx: %v", err)
-	}
+	mustEnsureExactIdentity(t, st.db, eventID, baseEvent, secondEnsureRepairRunID, time.Date(2026, time.May, 12, 9, 6, 0, 0, time.UTC))
 
 	rows = mustExactIdentityRowsByEvent(t, st.db, eventID)
 	if got, want := len(rows), 1; got != want {
@@ -160,11 +120,11 @@ func TestExactIdentityLifecycleHelpers(t *testing.T) {
 	updatedEvent := baseEvent
 	updatedEvent.Slug = "exact-identity-lifecycle-updated"
 	updatedEvent.Name = "  The   Exact   Headline  "
-	tx, err = st.db.BeginTx(ctx, nil)
+	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin replace tx: %v", err)
 	}
-	if err := replaceActiveExactIdentityForLiveEventTx(ctx, tx, eventID, updatedEvent, "title repaired", replaceRepairRunID, time.Date(2026, time.May, 12, 9, 7, 0, 0, time.UTC)); err != nil {
+	if err := syncActiveExactIdentityTx(ctx, tx, eventID, updatedEvent, "title repaired", replaceRepairRunID, time.Date(2026, time.May, 12, 9, 7, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("replace exact identity: %v", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -201,16 +161,7 @@ func TestExactIdentityLifecycleHelpers(t *testing.T) {
 
 	nonLiveEvent := updatedEvent
 	nonLiveEvent.Origin = domain.OriginTest
-	tx, err = st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin deactivate tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, nonLiveEvent, 0, time.Date(2026, time.May, 12, 9, 8, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("deactivate exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit deactivate tx: %v", err)
-	}
+	mustEnsureExactIdentity(t, st.db, eventID, nonLiveEvent, 0, time.Date(2026, time.May, 12, 9, 8, 0, 0, time.UTC))
 
 	rows = mustExactIdentityRowsByEvent(t, st.db, eventID)
 	if got, want := len(rows), 2; got != want {
@@ -242,16 +193,12 @@ func TestExactIdentityActiveUniqueIndexBlocksDuplicateLiveKeys(t *testing.T) {
 	end := start.Add(2 * time.Hour)
 	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
 	name := "Shared exact title"
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
 	firstEventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-unique-a", name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 	secondEventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-unique-b", name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin first insert tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, firstEventID, domain.Event{
+	mustEnsureExactIdentity(t, st.db, firstEventID, domain.Event{
 		Slug:             "exact-identity-unique-a",
 		Name:             name,
 		VenueSlug:        "leadmill",
@@ -259,14 +206,9 @@ func TestExactIdentityActiveUniqueIndexBlocksDuplicateLiveKeys(t *testing.T) {
 		Origin:           domain.OriginLive,
 		LastChecked:      lastChecked,
 		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure first exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit first insert tx: %v", err)
-	}
+	}, 0, lastChecked)
 
-	tx, err = st.db.BeginTx(ctx, nil)
+	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin second insert tx: %v", err)
 	}
@@ -306,7 +248,7 @@ func TestExactIdentityLookupOnlyReturnsLiveEvents(t *testing.T) {
 	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
 	name := "Non-live exact title"
 	eventID := mustInsertExactIdentityEvent(t, st.db, "exact-identity-non-live", name, venueID, sourceID, start, end, lastChecked, domain.OriginTest)
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
 	if _, err := st.db.Exec(`
 		INSERT INTO event_exact_identities (
@@ -356,13 +298,9 @@ func TestLiveMatchersIgnoreWithheldTargets(t *testing.T) {
 	slug := "withheld-target-event"
 	name := "Withheld target title"
 	eventID := mustInsertExactIdentityEvent(t, st.db, slug, name, venueID, sourceID, start, end, lastChecked, domain.OriginLive)
-	key := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, name)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, name)
 
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin exact identity tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, domain.Event{
+	mustEnsureExactIdentity(t, st.db, eventID, domain.Event{
 		Slug:             slug,
 		Name:             name,
 		VenueSlug:        "leadmill",
@@ -370,12 +308,7 @@ func TestLiveMatchersIgnoreWithheldTargets(t *testing.T) {
 		Origin:           domain.OriginLive,
 		LastChecked:      lastChecked,
 		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure active exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit exact identity tx: %v", err)
-	}
+	}, 0, lastChecked)
 
 	if _, err := st.db.Exec(`
 		UPDATE events
@@ -432,7 +365,7 @@ func TestLiveMatchersIgnoreWithheldTargets(t *testing.T) {
 	}
 }
 
-func TestUpdateEventRecordFieldsTxDeactivatesExactIdentitiesForWithheldEvents(t *testing.T) {
+func TestEnsureActiveExactIdentityTxDeactivatesExactIdentitiesForWithheldEvents(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
@@ -488,8 +421,15 @@ func TestUpdateEventRecordFieldsTxDeactivatesExactIdentitiesForWithheldEvents(t 
 	if err != nil {
 		t.Fatalf("begin withheld update tx: %v", err)
 	}
-	if err := updateEventRecordFieldsTx(ctx, tx, eventID, venueID, sourceID, withheldEvent, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("update withheld event record: %v", err)
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE events
+		SET publication_state = ?, last_checked_at = ?
+		WHERE id = ?
+	`, string(withheldEvent.PublicationState), formatRFC3339UTC(withheldEvent.LastChecked), eventID); err != nil {
+		t.Fatalf("withhold event: %v", err)
+	}
+	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, withheldEvent, 0, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("refresh withheld exact identity: %v", err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit withheld update tx: %v", err)
@@ -532,11 +472,7 @@ func TestUpdateEventTitleTxRefreshesExactIdentity(t *testing.T) {
 	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
 	eventID := mustInsertExactIdentityEvent(t, st.db, "title-update-event", "Original title", venueID, sourceID, eventStart, eventEnd, lastChecked, domain.OriginLive)
 
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, domain.Event{
+	mustEnsureExactIdentity(t, st.db, eventID, domain.Event{
 		Slug:             "title-update-event",
 		Name:             "Original title",
 		VenueSlug:        "leadmill",
@@ -544,14 +480,9 @@ func TestUpdateEventTitleTxRefreshesExactIdentity(t *testing.T) {
 		Origin:           domain.OriginLive,
 		LastChecked:      lastChecked,
 		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure active exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit ensure tx: %v", err)
-	}
+	}, 0, lastChecked)
 
-	tx, err = st.db.BeginTx(ctx, nil)
+	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin title update tx: %v", err)
 	}
@@ -565,81 +496,6 @@ func TestUpdateEventTitleTxRefreshesExactIdentity(t *testing.T) {
 	rows := mustExactIdentityRowsByEvent(t, st.db, eventID)
 	if got, want := len(rows), 2; got != want {
 		t.Fatalf("exact identity rows after title update = %d, want %d", got, want)
-	}
-	if rows[0].Active != 0 {
-		t.Fatalf("old exact identity active = %d, want 0", rows[0].Active)
-	}
-	if rows[1].Active != 1 {
-		t.Fatalf("new exact identity active = %d, want 1", rows[1].Active)
-	}
-}
-
-func TestUpdateCanonicalMatchedEventTxRefreshesExactIdentity(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	sourceID := insertStoreTestSource(t, st.db)
-	venueID := lookupStoreVenueID(t, st.db, "leadmill")
-	eventStart := time.Date(2026, time.May, 12, 19, 0, 0, 0, time.UTC)
-	eventEnd := eventStart.Add(2 * time.Hour)
-	lastChecked := time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC)
-	eventID := mustInsertExactIdentityEvent(t, st.db, "canonical-update-event", "Canonical title", venueID, sourceID, eventStart, eventEnd, lastChecked, domain.OriginLive)
-
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, domain.Event{
-		Slug:             "canonical-update-event",
-		Name:             "Canonical title",
-		VenueSlug:        "leadmill",
-		Start:            eventStart,
-		Origin:           domain.OriginLive,
-		LastChecked:      lastChecked,
-		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure active exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit ensure tx: %v", err)
-	}
-
-	updatedEvent := domain.Event{
-		Slug:             "canonical-update-event-renamed",
-		Name:             "Canonical title updated",
-		VenueSlug:        "leadmill",
-		Start:            eventStart,
-		End:              eventEnd,
-		Genre:            "Indie",
-		Status:           "Listed",
-		Description:      "Updated canonical event",
-		SourceName:       "Store test source",
-		SourceURL:        "https://example.test/store-test",
-		LastChecked:      time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC),
-		Origin:           domain.OriginLive,
-		PublicationState: domain.PublicationStateReviewed,
-	}
-
-	tx, err = st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin canonical update tx: %v", err)
-	}
-	if _, err := updateCanonicalMatchedEventTx(ctx, tx, eventID, updatedEvent, time.Date(2026, time.May, 12, 9, 15, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("update canonical matched event: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit canonical update tx: %v", err)
-	}
-
-	rows := mustExactIdentityRowsByEvent(t, st.db, eventID)
-	if got, want := len(rows), 2; got != want {
-		t.Fatalf("exact identity rows after canonical update = %d, want %d", got, want)
 	}
 	if rows[0].Active != 0 {
 		t.Fatalf("old exact identity active = %d, want 0", rows[0].Active)
@@ -667,11 +523,7 @@ func TestMergeDuplicateEventRecordTxKeepsOneActiveIdentity(t *testing.T) {
 	targetID := mustInsertExactIdentityEvent(t, st.db, "merge-target", "Merge target title", venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 	duplicateID := mustInsertExactIdentityEvent(t, st.db, "merge-duplicate", "Merge duplicate title", venueID, sourceID, start, end, lastChecked, domain.OriginLive)
 
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin target ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, targetID, domain.Event{
+	mustEnsureExactIdentity(t, st.db, targetID, domain.Event{
 		Slug:             "merge-target",
 		Name:             "Merge target title",
 		VenueSlug:        "leadmill",
@@ -679,18 +531,9 @@ func TestMergeDuplicateEventRecordTxKeepsOneActiveIdentity(t *testing.T) {
 		Origin:           domain.OriginLive,
 		LastChecked:      lastChecked,
 		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure target exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit target ensure tx: %v", err)
-	}
+	}, 0, lastChecked)
 
-	tx, err = st.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("begin duplicate ensure tx: %v", err)
-	}
-	if err := ensureActiveExactIdentityTx(ctx, tx, duplicateID, domain.Event{
+	mustEnsureExactIdentity(t, st.db, duplicateID, domain.Event{
 		Slug:             "merge-duplicate",
 		Name:             "Merge duplicate title",
 		VenueSlug:        "leadmill",
@@ -698,14 +541,9 @@ func TestMergeDuplicateEventRecordTxKeepsOneActiveIdentity(t *testing.T) {
 		Origin:           domain.OriginLive,
 		LastChecked:      lastChecked,
 		PublicationState: domain.PublicationStateReviewed,
-	}, 0, lastChecked); err != nil {
-		t.Fatalf("ensure duplicate exact identity: %v", err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit duplicate ensure tx: %v", err)
-	}
+	}, 0, lastChecked)
 
-	tx, err = st.db.BeginTx(ctx, nil)
+	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin merge tx: %v", err)
 	}
@@ -765,6 +603,26 @@ func mustInsertExactIdentityEvent(t *testing.T, db *sql.DB, slug, name string, v
 		t.Fatalf("event id %q: %v", slug, err)
 	}
 	return eventID
+}
+
+func mustEnsureExactIdentity(t *testing.T, db *sql.DB, eventID int64, event domain.Event, repairRunID int64, now time.Time) {
+	t.Helper()
+
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin exact identity tx for event %d: %v", eventID, err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if err := ensureActiveExactIdentityTx(ctx, tx, eventID, event, repairRunID, now); err != nil {
+		t.Fatalf("ensure exact identity for event %d: %v", eventID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit exact identity tx for event %d: %v", eventID, err)
+	}
 }
 
 func mustExactIdentityRowsByEvent(t *testing.T, db *sql.DB, eventID int64) []exactIdentityTestRow {
