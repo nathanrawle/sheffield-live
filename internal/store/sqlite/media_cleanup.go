@@ -156,12 +156,13 @@ func normalizeMediaCleanupOptions(opts MediaCleanupOptions) (MediaCleanupOptions
 		}
 		opts.Location = loc
 	}
-	opts.MediaURLPrefix = normalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
+	opts.MediaURLPrefix = NormalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
 	opts.ExistingFiles = normalizedStoragePathList(opts.ExistingFiles)
 	return opts, nil
 }
 
-func normalizeMediaCleanupURLPrefix(prefix string) string {
+// NormalizeMediaCleanupURLPrefix keeps retained URLs and local file URLs comparable.
+func NormalizeMediaCleanupURLPrefix(prefix string) string {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {
 		prefix = "/media"
@@ -632,7 +633,7 @@ func mediaCleanupDisplayEnd(start, end time.Time, loc *time.Location) (time.Time
 
 func mediaURLUnderPrefix(value, prefix string) bool {
 	value = strings.TrimSpace(value)
-	prefix = normalizeMediaCleanupURLPrefix(prefix)
+	prefix = NormalizeMediaCleanupURLPrefix(prefix)
 	return value == prefix || strings.HasPrefix(value, prefix+"/")
 }
 
@@ -641,7 +642,7 @@ func mediaCleanupPublicURL(prefix, storagePath string) string {
 	if storagePath == "" {
 		return ""
 	}
-	return normalizeMediaCleanupURLPrefix(prefix) + "/" + storagePath
+	return NormalizeMediaCleanupURLPrefix(prefix) + "/" + storagePath
 }
 
 func normalizedStoragePathList(values []string) []string {

@@ -1411,17 +1411,7 @@ func localMediaPublicURL(mediaURLPrefix, storagePath string) string {
 	if storagePath == "" {
 		return ""
 	}
-	prefix := strings.TrimSpace(mediaURLPrefix)
-	if prefix == "" {
-		prefix = "/media"
-	}
-	if !strings.HasPrefix(prefix, "/") {
-		prefix = "/" + prefix
-	}
-	prefix = strings.TrimRight(prefix, "/")
-	if prefix == "" {
-		prefix = "/media"
-	}
+	prefix := sqlite.NormalizeMediaCleanupURLPrefix(mediaURLPrefix)
 	return prefix + "/" + storagePath
 }
 
