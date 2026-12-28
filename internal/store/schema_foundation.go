@@ -4,16 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 )
-
-type RepairRun struct {
-	ID         int64
-	StartedAt  time.Time
-	FinishedAt time.Time
-	Status     string
-	Notes      string
-}
 
 type SlugAliasTargetKind string
 
@@ -21,34 +12,6 @@ const (
 	SlugAliasTargetKindEvent SlugAliasTargetKind = "event"
 	SlugAliasTargetKindVenue SlugAliasTargetKind = "venue"
 )
-
-type SlugAlias struct {
-	ID            int64
-	AliasSlug     string
-	TargetKind    SlugAliasTargetKind
-	TargetEventID *int64
-	TargetVenueID *int64
-	RepairRunID   *int64
-	Reason        string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-type EventExactIdentity struct {
-	ID                int64
-	EventID           int64
-	IdentityKey       string
-	KeyVersion        int
-	VenueSlug         string
-	UTCStartAt        time.Time
-	CleanTitle        string
-	Active            bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	DeactivatedAt     time.Time
-	DeactivatedReason string
-	RepairRunID       *int64
-}
 
 type ObservationRunScope string
 
@@ -125,7 +88,6 @@ const (
 	ObservationOutcomeFilledBlank      ObservationOutcome = "filled_blank"
 	ObservationOutcomeConflictObserved ObservationOutcome = "conflict_observed"
 	ObservationOutcomeStagedConflict   ObservationOutcome = "staged_conflict"
-	ObservationOutcomeSkippedAmbiguous ObservationOutcome = "skipped_ambiguous"
 	ObservationOutcomeStagedForReview  ObservationOutcome = "staged_for_review"
 )
 
