@@ -291,7 +291,7 @@ func greystonesMatchText(match [][]byte) string {
 }
 
 func greystonesText(match []byte) string {
-	text := html.UnescapeString(string(match))
-	text = greystonesTagPattern.ReplaceAllString(text, " ")
+	text := greystonesTagPattern.ReplaceAllString(string(match), " ")
+	text = html.UnescapeString(text)
 	return greystonesSpacePattern.ReplaceAllString(strings.TrimSpace(text), " ")
 }
