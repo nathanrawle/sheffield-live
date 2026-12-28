@@ -35,10 +35,6 @@ func main() {
 	}
 }
 
-func run() error {
-	return runWithArgs(os.Args[1:], os.Stdout, os.Stderr)
-}
-
 type ingestCommandConfig struct {
 	command                  ingestCommand
 	fixKind                  fixCommandKind
@@ -120,35 +116,7 @@ var (
 	}
 )
 
-func runWithArgs(args []string, stdout, stderr io.Writer) error {
-	if stdout == nil {
-		stdout = io.Discard
-	}
-	if stderr == nil {
-		stderr = io.Discard
-	}
-	logger, err := logging.NewLoggerFromEnv(stderr)
-	if err != nil {
-		return err
-	}
-	return runWithArgsAndLogger(args, stdout, stderr, logger)
-}
-
 func runWithArgsAndLogger(args []string, stdout, stderr io.Writer, logger *slog.Logger) (err error) {
-	if stdout == nil {
-		stdout = io.Discard
-	}
-	if stderr == nil {
-		stderr = io.Discard
-	}
-	if logger == nil {
-		logger, err = logging.NewLoggerFromEnv(stderr)
-		if err != nil {
-			return err
-		}
-	} else {
-		logger = logging.EnsureLogger(logger)
-	}
 	cfg, err := parseIngestArgs(args)
 	if err != nil {
 		return err

@@ -22,6 +22,7 @@ import (
 
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/ingest"
+	"sheffield-live/internal/logging"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 	"sheffield-live/internal/store/sqlite"
@@ -1275,6 +1276,14 @@ func TestEffectiveHTTPUserAgentRespectsExplicitValue(t *testing.T) {
 	if got, want := effectiveHTTPUserAgent(context.Background(), ingestCommandConfig{httpUserAgent: "custom-agent"}), "custom-agent"; got != want {
 		t.Fatalf("user agent = %q, want %q", got, want)
 	}
+}
+
+func runWithArgs(args []string, stdout, stderr io.Writer) error {
+	logger, err := logging.NewLoggerFromEnv(stderr)
+	if err != nil {
+		return err
+	}
+	return runWithArgsAndLogger(args, stdout, stderr, logger)
 }
 
 func TestRunWithArgsRepairEventTitlesDryRunDoesNotMutate(t *testing.T) {
