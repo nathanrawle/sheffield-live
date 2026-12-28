@@ -91,7 +91,8 @@ jobs:
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$PWD/known_hosts" \
             "$SSH_USER@$SSH_HOST" "$DIGEST" < release.tar.gz
           for path in healthz readyz; do
-            test "$(curl --proto '=https' -fsS --max-time 15 "${SITE_URL%/}/$path")" = ok
+            body=$(curl --proto '=https' -fsS --max-time 15 "${SITE_URL%/}/$path") || exit 1
+            test "$body" = ok || exit 1
           done
       - uses: actions/upload-artifact@v7
         if: needs.prepare.outputs.stage == 'beta'
