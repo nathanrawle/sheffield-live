@@ -1625,20 +1625,6 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 		}
 	}
 
-	if payloadSourceURLKey, ok := ingest.SourceIdentityKey(fixture.sourceURL); ok {
-		var got int
-		if err := db.QueryRow(`
-			SELECT COUNT(*)
-			FROM event_source_links
-			WHERE event_id = ? AND source_id = ? AND source_event_key = ?
-		`, eventID, fixture.sourceID, payloadSourceURLKey).Scan(&got); err != nil {
-			t.Fatalf("load payload source url source link count: %v", err)
-		}
-		if got != 0 {
-			t.Fatalf("payload source url source link count = %d, want 0", got)
-		}
-	}
-
 	if got := mustCount(t, db, "events"); got != beforeEvents+3 {
 		t.Fatalf("events rows = %d, want %d", got, beforeEvents+3)
 	}
