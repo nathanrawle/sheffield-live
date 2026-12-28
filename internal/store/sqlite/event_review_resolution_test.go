@@ -36,7 +36,8 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "discard-event-review-cluster", venueID, sourceID, domain.OriginLive)
 
-	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
+	canonicalID := lookupEventIDBySlug(t, db, "discard-event-review-cluster")
+	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &canonicalID)
 	beforeEvents := mustCount(t, db, "events")
 	beforeSources := mustCount(t, db, "sources")
 	beforeReviewGroups := mustCount(t, db, "review_groups")
@@ -62,6 +63,14 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 	}
 
 	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusDiscarded), 2, nil)
+
+	var retainedID int64
+	if err := db.QueryRow(`SELECT canonical_event_id FROM event_review_clusters WHERE id = ?`, clusterID).Scan(&retainedID); err != nil {
+		t.Fatal(err)
+	}
+	if retainedID != canonicalID {
+		t.Fatalf("canonical event = %d, want %d", retainedID, canonicalID)
+	}
 
 	var status, snapshot, discardReason string
 	if err := db.QueryRow(`
@@ -145,6 +154,35 @@ func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T)
 	}
 	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
 		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
+	}
+}
+
+func TestDiscardEventReviewClusterRollsBackRejectedClose(t *testing.T) {
+	_, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+
+	st := mustStoreFromDB(t, db)
+	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
+	before := mustCount(t, db, "event_review_resolutions")
+	if _, err := db.Exec(`
+		CREATE TRIGGER preempt_cluster_close AFTER INSERT ON event_review_resolutions
+		BEGIN
+			UPDATE event_review_clusters SET version = version + 1 WHERE id = NEW.cluster_id;
+		END
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	err := st.DiscardEventReviewCluster(context.Background(), seedstore.EventReviewDiscardInput{
+		EventReviewResolutionInput: seedstore.EventReviewResolutionInput{ClusterID: clusterID, ExpectedVersion: 1},
+		Reason:                     "duplicate",
+	})
+	if want := fmt.Sprintf("event review cluster %d update was rejected", clusterID); err == nil || err.Error() != want {
+		t.Fatalf("discard error = %v, want %q", err, want)
+	}
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	if got := mustCount(t, db, "event_review_resolutions"); got != before {
+		t.Fatalf("resolution rows = %d, want %d", got, before)
 	}
 }
 

@@ -241,25 +241,11 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err != nil {
 			return err
 		}
-		if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+		if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+			status:   seedstore.EventReviewResolutionStatusResolved,
+			snapshot: snapshot,
+		}, now); err != nil {
 			return err
-		}
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_clusters
-			SET status = ?, version = version + 1, updated_at = ?
-			WHERE id = ?
-				AND version = ?
-				AND status = ?
-		`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-		if err != nil {
-			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 		}
 		return tx.Commit()
 	case seedstore.EventReviewConflictTypeImportReview:
@@ -312,25 +298,11 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err != nil {
 			return err
 		}
-		if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+		if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+			status:   seedstore.EventReviewResolutionStatusResolved,
+			snapshot: snapshot,
+		}, now); err != nil {
 			return err
-		}
-		res, err := tx.ExecContext(ctx, `
-			UPDATE event_review_clusters
-			SET status = ?, version = version + 1, updated_at = ?
-			WHERE id = ?
-				AND version = ?
-				AND status = ?
-		`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-		if err != nil {
-			return err
-		}
-		rowsAffected, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rowsAffected != 1 {
-			return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 		}
 		return tx.Commit()
 	default:
@@ -503,25 +475,12 @@ func (s *Store) ResolveHistoricalDuplicateWithActions(ctx context.Context, input
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &input.CanonicalEventID,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), input.CanonicalEventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -555,27 +514,10 @@ func resolveHistoricalDuplicateKeepSeparateTx(ctx context.Context, tx interface 
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
-	}
-	return nil
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:   seedstore.EventReviewResolutionStatusResolved,
+		snapshot: snapshot,
+	}, now)
 }
 
 func insertHistoricalDuplicateKeptEventSeparationsTx(ctx context.Context, tx interface {
@@ -825,25 +767,12 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &resolvedCanonicalEventID,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), resolvedCanonicalEventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -1256,27 +1185,11 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
-		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), eventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
-	}
-	return nil
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &eventID,
+	}, now)
 }
 
 func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input seedstore.EventReviewAcceptSupportingSourceInput) error {
@@ -1467,25 +1380,12 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &targetRecord.ID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), targetRecord.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2007,25 +1907,12 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &eventID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), eventID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2295,25 +2182,12 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusResolved, snapshot, "", now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:              seedstore.EventReviewResolutionStatusResolved,
+		snapshot:            snapshot,
+		setCanonicalEventID: &record.ID,
+	}, now); err != nil {
 		return err
-	}
-	clusterUpdateRes, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, canonical_event_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusResolved), record.ID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	clusterRowsAffected, err := clusterUpdateRes.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if clusterRowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2490,25 +2364,12 @@ func (s *Store) DiscardEventReviewCluster(ctx context.Context, input seedstore.E
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusDiscarded, snapshot, reason, now); err != nil {
+	if err := closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:        seedstore.EventReviewResolutionStatusDiscarded,
+		snapshot:      snapshot,
+		discardReason: reason,
+	}, now); err != nil {
 		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusDiscarded), formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
 	}
 	return tx.Commit()
 }
@@ -2668,27 +2529,11 @@ func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seeds
 	if err != nil {
 		return err
 	}
-	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, seedstore.EventReviewResolutionStatusSuperseded, snapshot, "", now); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `
-		UPDATE event_review_clusters
-		SET status = ?, superseded_by_cluster_id = ?, version = version + 1, updated_at = ?
-		WHERE id = ?
-			AND version = ?
-			AND status = ?
-	`, string(seedstore.EventReviewClusterStatusSuperseded), supersededByClusterID, formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
-	if err != nil {
-		return err
-	}
-	rowsAffected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rowsAffected != 1 {
-		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
-	}
-	return nil
+	return closeEventReviewClusterTx(ctx, tx, cluster, eventReviewClose{
+		status:                   seedstore.EventReviewResolutionStatusSuperseded,
+		snapshot:                 snapshot,
+		setSupersededByClusterID: &supersededByClusterID,
+	}, now)
 }
 
 func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, targetStatus seedstore.EventReviewResolutionStatus, discardReason string, supersededByClusterID *int64, repairRunID *int64, appliedAutoResolution *eventReviewResolutionAppliedAutoResolutionSnapshot, appliedImportListing *eventReviewResolutionAppliedImportListingSnapshot, appliedSupportingSource *eventReviewResolutionAppliedSupportingSourceSnapshot, appliedAuthoritativeImport *eventReviewResolutionAppliedAuthoritativeImportSnapshot, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedTitleRepair *eventReviewResolutionAppliedTitleRepairSnapshot, appliedLiveActions []eventReviewResolutionAppliedLiveActionSnapshot, now time.Time) (string, error) {
@@ -2770,6 +2615,43 @@ func sameInt64Set(a, b []int64) bool {
 		}
 	}
 	return true
+}
+
+type eventReviewClose struct {
+	status        seedstore.EventReviewResolutionStatus
+	snapshot      string
+	discardReason string
+	// Nil keeps the value stored on the cluster.
+	setCanonicalEventID      *int64
+	setSupersededByClusterID *int64
+}
+
+func closeEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, outcome eventReviewClose, now time.Time) error {
+	if _, err := insertEventReviewResolutionTx(ctx, tx, cluster.ID, outcome.status, outcome.snapshot, outcome.discardReason, now); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE event_review_clusters
+		SET status = ?,
+			canonical_event_id = COALESCE(?, canonical_event_id),
+			superseded_by_cluster_id = COALESCE(?, superseded_by_cluster_id),
+			version = version + 1, updated_at = ?
+		WHERE id = ?
+			AND version = ?
+			AND status = ?
+	`, string(outcome.status), outcome.setCanonicalEventID, outcome.setSupersededByClusterID,
+		formatRFC3339UTC(now), cluster.ID, cluster.Version, string(seedstore.EventReviewClusterStatusOpen))
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected != 1 {
+		return fmt.Errorf("event review cluster %d update was rejected", cluster.ID)
+	}
+	return nil
 }
 
 func insertEventReviewResolutionTx(ctx context.Context, tx execer, clusterID int64, status seedstore.EventReviewResolutionStatus, snapshot, discardReason string, now time.Time) (int64, error) {
