@@ -58,13 +58,6 @@ func NewHTTPFetcherWithMaxBodyBytes(timeout time.Duration, userAgent string, max
 	}
 	fetcher.client = &http.Client{
 		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			req.Header.Set("User-Agent", userAgent)
-			return nil
-		},
 	}
 	return fetcher, nil
 }
@@ -95,7 +88,6 @@ func (f *HTTPFetcher) FetchWithURLValidator(ctx context.Context, rawURL string, 
 				return err
 			}
 		}
-		req.Header.Set("User-Agent", f.userAgent)
 		return nil
 	}
 	client.Transport = restrictedRemoteTransport(f.client.Transport)
