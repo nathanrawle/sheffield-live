@@ -32,7 +32,7 @@ func recordEventObservationsForSourceIdentityContextTx(ctx context.Context, tx i
 	if scope == "" || sourceCtx.PrimaryObservationKey == "" {
 		return nil
 	}
-	return recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, authority, target, incoming)
+	return recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, authority, target, incoming, false)
 }
 
 func ensureEventSourceLinkForSourceIdentityContextTx(ctx context.Context, tx interface {
@@ -179,35 +179,6 @@ func eventObservationFields(target eventRecord, incoming domain.Event) []eventOb
 	}
 }
 
-func writeSourceAttributeObservationTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, targetKind seedstore.ObservationTargetKind, eventID, reviewGroupID int64, fieldName, incomingRaw, incomingNormalized, canonicalBeforeRaw, canonicalBeforeNormalized string, outcome seedstore.ObservationOutcome, isConflict bool) error {
-	input := seedstore.SourceAttributeObservationInput{
-		RunScope:                  scope,
-		SourceID:                  sourceID,
-		SourceIdentityKey:         sourceIdentityKey,
-		SourceAuthority:           authority,
-		TargetKind:                targetKind,
-		FieldName:                 fieldName,
-		IncomingRaw:               incomingRaw,
-		IncomingNormalized:        incomingNormalized,
-		CanonicalBeforeRaw:        canonicalBeforeRaw,
-		CanonicalBeforeNormalized: canonicalBeforeNormalized,
-		Outcome:                   string(outcome),
-		IsConflict:                isConflict,
-	}
-	switch targetKind {
-	case seedstore.ObservationTargetKindEvent:
-		input.EventID = int64Ptr(eventID)
-	case seedstore.ObservationTargetKindReviewGroup:
-		input.ReviewGroupID = int64Ptr(reviewGroupID)
-	default:
-		return fmt.Errorf("unsupported observation target kind %q", targetKind)
-	}
-	return upsertSourceAttributeObservationTx(ctx, tx, input)
-}
-
 func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context.Context, scope seedstore.ObservationRunScope, sourceCtx reviewSourceIdentityContext, target eventRecord, incoming domain.Event) error {
 	if scope == "" {
 		return nil
@@ -231,7 +202,7 @@ func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context
 	if err != nil {
 		return err
 	}
-	if err := recordStagedConflictEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, seedstore.SourceAuthoritySupporting, target, incoming); err != nil {
+	if err := recordEventObservationsTx(ctx, tx, scope, sourceID, sourceCtx.PrimaryObservationKey, seedstore.SourceAuthoritySupporting, target, incoming, true); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -244,10 +215,7 @@ func (s *Store) recordStagedConflictEventObservationsAfterRollbackTx(ctx context
 func recordEventObservationsTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event) error {
-	if scope == "" {
-		return nil
-	}
+}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event, stagedConflict bool) error {
 	for _, field := range eventObservationFields(target, incoming) {
 		if strings.TrimSpace(field.incomingRaw) == "" {
 			continue
@@ -261,26 +229,25 @@ func recordEventObservationsTx(ctx context.Context, tx interface {
 			outcome = seedstore.ObservationOutcomeConflictObserved
 			isConflict = true
 		}
-		if err := writeSourceAttributeObservationTx(ctx, tx, scope, sourceID, sourceIdentityKey, authority, seedstore.ObservationTargetKindEvent, target.ID, 0, field.name, field.incomingRaw, field.incomingNormalized, field.canonicalBeforeRaw, field.canonicalBeforeNorm, outcome, isConflict); err != nil {
-			return err
+		if stagedConflict {
+			outcome = seedstore.ObservationOutcomeStagedConflict
 		}
-	}
-	return nil
-}
-
-func recordStagedConflictEventObservationsTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, scope seedstore.ObservationRunScope, sourceID int64, sourceIdentityKey string, authority seedstore.SourceAuthority, target eventRecord, incoming domain.Event) error {
-	if scope == "" {
-		return nil
-	}
-	for _, field := range eventObservationFields(target, incoming) {
-		if strings.TrimSpace(field.incomingRaw) == "" {
-			continue
+		input := seedstore.SourceAttributeObservationInput{
+			RunScope:                  scope,
+			SourceID:                  sourceID,
+			SourceIdentityKey:         sourceIdentityKey,
+			SourceAuthority:           authority,
+			TargetKind:                seedstore.ObservationTargetKindEvent,
+			EventID:                   int64Ptr(target.ID),
+			FieldName:                 field.name,
+			IncomingRaw:               field.incomingRaw,
+			IncomingNormalized:        field.incomingNormalized,
+			CanonicalBeforeRaw:        field.canonicalBeforeRaw,
+			CanonicalBeforeNormalized: field.canonicalBeforeNorm,
+			Outcome:                   string(outcome),
+			IsConflict:                isConflict,
 		}
-		isConflict := strings.TrimSpace(field.canonicalBeforeRaw) != "" && strings.TrimSpace(field.incomingNormalized) != strings.TrimSpace(field.canonicalBeforeNorm)
-		if err := writeSourceAttributeObservationTx(ctx, tx, scope, sourceID, sourceIdentityKey, authority, seedstore.ObservationTargetKindEvent, target.ID, 0, field.name, field.incomingRaw, field.incomingNormalized, field.canonicalBeforeRaw, field.canonicalBeforeNorm, seedstore.ObservationOutcomeStagedConflict, isConflict); err != nil {
+		if err := upsertSourceAttributeObservationTx(ctx, tx, input); err != nil {
 			return err
 		}
 	}
