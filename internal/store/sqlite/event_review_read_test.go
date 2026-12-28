@@ -207,13 +207,7 @@ func TestEventReviewReadModelsListAndDetail(t *testing.T) {
 		t.Fatalf("older cluster display fields = %#v, want empty", older.Summary)
 	}
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), newerClusterID)
-	if err != nil {
-		t.Fatalf("load event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load event review cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, newerClusterID)
 	if detail.Summary.ID != newerClusterID {
 		t.Fatalf("detail cluster ID = %d, want %d", detail.Summary.ID, newerClusterID)
 	}
@@ -254,13 +248,7 @@ func TestEventReviewReadModelsListAndDetail(t *testing.T) {
 		t.Fatalf("detail title repair readiness = %#v, want nil", detail.TitleRepairReadiness)
 	}
 
-	terminalDetail, ok, err := st.LoadEventReviewCluster(context.Background(), terminalClusterID)
-	if err != nil {
-		t.Fatalf("load terminal event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load terminal cluster ok = false, want true")
-	}
+	terminalDetail := mustLoadEventReviewCluster(t, st, terminalClusterID)
 	if terminalDetail.Summary.Status != seedstore.EventReviewClusterStatusResolved {
 		t.Fatalf("terminal cluster status = %q, want resolved", terminalDetail.Summary.Status)
 	}
@@ -318,13 +306,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	eligibleClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &eligibleStagingKey, eventTitleRepairStagingKeyVersion, &eligibleCanonicalID, eventTitleRepairConflictType, eventTitleRepairConflictReasonSupportingCleanTitle, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, eligibleClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Proposed Title", time.Date(2026, time.May, 15, 10, 1, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, eligibleClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "proposed-title", time.Date(2026, time.May, 15, 10, 2, 0, 0, time.UTC))
-	eligibleDetail, ok, err := st.LoadEventReviewCluster(context.Background(), eligibleClusterID)
-	if err != nil {
-		t.Fatalf("load eligible title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("eligible title repair cluster load returned ok=false")
-	}
+	eligibleDetail := mustLoadEventReviewCluster(t, st, eligibleClusterID)
 	if eligibleDetail.TitleRepairReadiness == nil {
 		t.Fatal("eligible readiness is nil")
 	}
@@ -336,13 +318,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	missingSlugClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &missingSlugStagingKey, eventTitleRepairStagingKeyVersion, &missingSlugCanonicalID, eventTitleRepairConflictType, eventTitleRepairConflictReasonSupportingCleanTitle, time.Date(2026, time.May, 15, 10, 3, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, missingSlugClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Missing Slug Title", time.Date(2026, time.May, 15, 10, 4, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, missingSlugClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "", time.Date(2026, time.May, 15, 10, 5, 0, 0, time.UTC))
-	missingSlugDetail, ok, err := st.LoadEventReviewCluster(context.Background(), missingSlugClusterID)
-	if err != nil {
-		t.Fatalf("load missing slug title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("missing slug title repair cluster load returned ok=false")
-	}
+	missingSlugDetail := mustLoadEventReviewCluster(t, st, missingSlugClusterID)
 	if missingSlugDetail.TitleRepairReadiness == nil {
 		t.Fatal("missing slug readiness is nil")
 	}
@@ -354,13 +330,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	withheldClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &withheldStagingKey, eventTitleRepairStagingKeyVersion, &withheldEventID, eventTitleRepairConflictType, eventTitleRepairConflictReasonSupportingCleanTitle, time.Date(2026, time.May, 15, 10, 6, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, withheldClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Withheld Title", time.Date(2026, time.May, 15, 10, 7, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, withheldClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "withheld-title", time.Date(2026, time.May, 15, 10, 8, 0, 0, time.UTC))
-	withheldDetail, ok, err := st.LoadEventReviewCluster(context.Background(), withheldClusterID)
-	if err != nil {
-		t.Fatalf("load withheld title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("withheld title repair cluster load returned ok=false")
-	}
+	withheldDetail := mustLoadEventReviewCluster(t, st, withheldClusterID)
 	if withheldDetail.TitleRepairReadiness == nil {
 		t.Fatal("withheld readiness is nil")
 	}
@@ -372,13 +342,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	conflictClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &conflictStagingKey, eventTitleRepairStagingKeyVersion, &conflictCanonicalID, eventTitleRepairConflictType, eventTitleRepairConflictReasonSupportingCleanTitle, time.Date(2026, time.May, 15, 10, 9, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, conflictClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Conflict Title", time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, conflictClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "title-repair-slug-conflict", time.Date(2026, time.May, 15, 10, 11, 0, 0, time.UTC))
-	conflictDetail, ok, err := st.LoadEventReviewCluster(context.Background(), conflictClusterID)
-	if err != nil {
-		t.Fatalf("load slug conflict title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("slug conflict title repair cluster load returned ok=false")
-	}
+	conflictDetail := mustLoadEventReviewCluster(t, st, conflictClusterID)
 	if conflictDetail.TitleRepairReadiness == nil {
 		t.Fatal("slug conflict readiness is nil")
 	}
@@ -402,13 +366,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 		time.Date(2026, time.May, 15, 10, 11, 30, 0, time.UTC)); err != nil {
 		t.Fatalf("insert title repair separation: %v", err)
 	}
-	separatedConflictDetail, ok, err := st.LoadEventReviewCluster(context.Background(), conflictClusterID)
-	if err != nil {
-		t.Fatalf("load separated slug conflict title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("separated slug conflict title repair cluster load returned ok=false")
-	}
+	separatedConflictDetail := mustLoadEventReviewCluster(t, st, conflictClusterID)
 	if got := separatedConflictDetail.TitleRepairReadiness; got == nil || got.SlugConflictResolutionAvailable || !hasString(got.BlockingReasons, "target slug conflict is already marked separate") {
 		t.Fatalf("separated slug conflict readiness = %#v", got)
 	}
@@ -417,13 +375,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	authoritativeClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &authoritativeStagingKey, eventTitleRepairStagingKeyVersion, &eligibleCanonicalID, eventTitleRepairConflictType, eventTitleRepairConflictReasonAuthoritativeSlugConflict, time.Date(2026, time.May, 15, 10, 12, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, authoritativeClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Authoritative Title", time.Date(2026, time.May, 15, 10, 13, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, authoritativeClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "title-repair-slug-conflict", time.Date(2026, time.May, 15, 10, 14, 0, 0, time.UTC))
-	authoritativeDetail, ok, err := st.LoadEventReviewCluster(context.Background(), authoritativeClusterID)
-	if err != nil {
-		t.Fatalf("load authoritative title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("authoritative title repair cluster load returned ok=false")
-	}
+	authoritativeDetail := mustLoadEventReviewCluster(t, st, authoritativeClusterID)
 	if authoritativeDetail.TitleRepairReadiness == nil {
 		t.Fatal("authoritative readiness is nil")
 	}
@@ -435,13 +387,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	nilCanonicalClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), &nilCanonicalStagingKey, eventTitleRepairStagingKeyVersion, nil, eventTitleRepairConflictType, eventTitleRepairConflictReasonSupportingCleanTitle, time.Date(2026, time.May, 15, 10, 15, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, nilCanonicalClusterID, "name", seedstore.EventReviewChoiceKindManual, nil, nil, "Missing Canonical Title", time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC))
 	insertEventReviewDraftChoiceOK(t, db, nilCanonicalClusterID, "slug", seedstore.EventReviewChoiceKindManual, nil, nil, "missing-canonical-title", time.Date(2026, time.May, 15, 10, 17, 0, 0, time.UTC))
-	nilCanonicalDetail, ok, err := st.LoadEventReviewCluster(context.Background(), nilCanonicalClusterID)
-	if err != nil {
-		t.Fatalf("load missing canonical title repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("missing canonical title repair cluster load returned ok=false")
-	}
+	nilCanonicalDetail := mustLoadEventReviewCluster(t, st, nilCanonicalClusterID)
 	if nilCanonicalDetail.TitleRepairReadiness == nil {
 		t.Fatal("missing canonical readiness is nil")
 	}
@@ -450,13 +396,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	}
 
 	nonTitleRepairClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, &eligibleCanonicalID, "historical_duplicate", "reason", time.Date(2026, time.May, 15, 10, 18, 0, 0, time.UTC))
-	nonTitleRepairDetail, ok, err := st.LoadEventReviewCluster(context.Background(), nonTitleRepairClusterID)
-	if err != nil {
-		t.Fatalf("load non-title-repair cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("non-title-repair cluster load returned ok=false")
-	}
+	nonTitleRepairDetail := mustLoadEventReviewCluster(t, st, nonTitleRepairClusterID)
 	if nonTitleRepairDetail.TitleRepairReadiness != nil {
 		t.Fatalf("non-title-repair readiness = %#v, want nil", nonTitleRepairDetail.TitleRepairReadiness)
 	}
@@ -486,13 +426,7 @@ func TestEventReviewReadModelsHistoricalDuplicateReadiness(t *testing.T) {
 		t.Fatalf("insert slug alias conflict: %v", err)
 	}
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
-	if err != nil {
-		t.Fatalf("load historical duplicate detail: %v", err)
-	}
-	if !ok {
-		t.Fatal("historical duplicate cluster load returned ok=false")
-	}
+	detail := mustLoadEventReviewCluster(t, st, fixture.clusterID)
 	readiness := detail.HistoricalDuplicateReadiness
 	if readiness == nil {
 		t.Fatal("historical duplicate readiness = nil")
@@ -612,13 +546,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("non-import nil", func(t *testing.T) {
 		clusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "historical_duplicate", "reason", time.Date(2026, time.May, 15, 9, 0, 0, 0, time.UTC))
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load non-import cluster: %v", err)
-		}
-		if !ok {
-			t.Fatal("non-import cluster load returned ok=false")
-		}
+		detail := mustLoadEventReviewCluster(t, st, clusterID)
 		if detail.ImportReadiness != nil {
 			t.Fatalf("import readiness = %#v, want nil", detail.ImportReadiness)
 		}
@@ -626,13 +554,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("import type with other reason nil", func(t *testing.T) {
 		clusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, seedstore.EventReviewConflictTypeImportReview, "other_reason", time.Date(2026, time.May, 15, 9, 5, 0, 0, time.UTC))
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load import other-reason cluster: %v", err)
-		}
-		if !ok {
-			t.Fatal("import other-reason cluster load returned ok=false")
-		}
+		detail := mustLoadEventReviewCluster(t, st, clusterID)
 		if detail.ImportReadiness != nil {
 			t.Fatalf("import other-reason readiness = %#v, want nil", detail.ImportReadiness)
 		}
@@ -648,13 +570,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			"external-ready",
 		)
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load eligible import cluster: %v", err)
-		}
-		if !ok {
-			t.Fatal("eligible import cluster load returned ok=false")
-		}
+		detail := mustLoadEventReviewCluster(t, st, clusterID)
 		if detail.ImportReadiness == nil {
 			t.Fatal("eligible import readiness is nil")
 		}
@@ -678,13 +594,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		payloadA := importPayload("First Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-a")
 		payloadB := importPayload("Second Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:30:00Z", "2026-05-10T21:30:00Z", "external-b")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load multi evidence import cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("multi evidence import readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.CandidateCount != 2 || detail.ImportReadiness.NewListingScope {
 			t.Fatalf("multi evidence readiness = %#v", detail.ImportReadiness)
 		}
@@ -697,13 +607,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		payloadA := importPayload("Same Show - Leadmill", "", "Leadmill", "2026-05-11T00:00:00.123+05:00", "2026-05-10T21:00:00Z", "external-a")
 		payloadB := importPayload("Same Show", "leadmill", "Leadmill", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-b")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load comparison import cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("comparison import readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("comparison readiness = %#v, want blocked for singleton resolver", detail.ImportReadiness)
 		}
@@ -748,13 +652,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		payloadB := importPayload("Selected Choice B", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T20:00:00Z", "", "selected-b")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load unselected candidate readiness cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("unselected candidate readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		selectedReadiness := detail.ImportReadiness.SelectedCandidateReadiness
 		if selectedReadiness == nil {
 			t.Fatal("selected candidate readiness is nil")
@@ -796,13 +694,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, sourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "no-selected-existing-source", false, "not selected", time.Date(2026, time.May, 15, 9, 35, 0, 0, time.UTC))
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load no-selected existing target cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("no-selected existing target readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, evidenceID, existingEventID, seedstore.EventReviewImportTargetBasisExactIdentity)
 		if !hasString(target.BlockingReasons, "no selected source identity choices") {
 			t.Fatalf("no-selected exact target blockers = %#v, want source-choice blocker", target.BlockingReasons)
@@ -842,13 +734,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		multiSelectedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "multi-evidence-selected-exact-hash", seedstore.EventReviewIdentityKeyKindExact, multiSelectedExactKey)
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], multiSelectedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load multi-selected candidate cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("multi-selected candidate readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		selectedReadiness := detail.ImportReadiness.SelectedCandidateReadiness
 		if selectedReadiness == nil {
 			t.Fatal("selected candidate readiness is nil")
@@ -894,13 +780,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, unselectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "unselected-ready", false, "not selected", time.Date(2026, time.May, 15, 9, 51, 0, 0, time.UTC))
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load eligible selected candidate cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("eligible selected candidate readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		selectedReadiness := detail.ImportReadiness.SelectedCandidateReadiness
 		if selectedReadiness == nil {
 			t.Fatal("selected candidate readiness is nil")
@@ -944,13 +824,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "multi-selected-a", true, "selected multi-evidence candidate", time.Date(2026, time.May, 15, 9, 45, 0, 0, time.UTC))
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load multi-evidence selected candidate cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("multi-evidence selected candidate readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("multi-evidence selected candidate readiness = %#v, want singleton scope blocked", detail.ImportReadiness)
 		}
@@ -980,13 +854,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "malformed-selected", true, "selected malformed candidate", time.Date(2026, time.May, 15, 9, 55, 0, 0, time.UTC))
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load malformed selected candidate cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("malformed selected candidate readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		selectedReadiness := detail.ImportReadiness.SelectedCandidateReadiness
 		if selectedReadiness == nil {
 			t.Fatal("selected candidate readiness is nil")
@@ -1088,13 +956,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceLinkedID, "candidate-source-key", true, "preferred source identity", time.Date(2026, time.May, 15, 9, 30, 0, 0, time.UTC))
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, otherSourceID, "candidate-unmatched-source-key", false, "not selected", time.Date(2026, time.May, 15, 9, 31, 0, 0, time.UTC))
 
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load candidate identity cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("candidate identity readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		statuses := detail.ImportReadiness.CandidateIdentityStatuses
 		if len(statuses) != 2 {
 			t.Fatalf("candidate identity statuses = %#v, want 2", statuses)
@@ -1201,13 +1063,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedSourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load malformed import cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("malformed import readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("malformed import readiness = %#v, want blocked", detail.ImportReadiness)
 		}
@@ -1242,13 +1098,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("terminal cluster blocks", func(t *testing.T) {
 		payload := importPayload("Terminal Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-terminal")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusResolved), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load terminal import cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("terminal import readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("terminal readiness = %#v, want blocked", detail.ImportReadiness)
 		}
@@ -1260,13 +1110,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("canonical and existing event block", func(t *testing.T) {
 		payload := importPayload("Existing Event Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-existing")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &existingEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&existingEventID})
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load canonical/event-id blocked import cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("blocked import readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("blocked readiness = %#v, want blocked", detail.ImportReadiness)
 		}
@@ -1295,13 +1139,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 		payload := importPayload("Withheld Existing Target", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-withheld-existing")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &withheldEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&withheldEventID})
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load withheld canonical target cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("withheld canonical target readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, detail.Evidence[0].EvidenceID, withheldEventID, seedstore.EventReviewImportTargetBasisCanonicalEvent)
 		if !hasString(target.BlockingReasons, "target event is not live/non-withheld") {
 			t.Fatalf("withheld canonical target blockers = %#v, want target state blocker", target.BlockingReasons)
@@ -1318,13 +1156,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		payloadC := importPayload("Invalid Start Title", "event-review-import-ready", "", "", "", "external-invalid-start-c")
 		payloadD := importPayload("Invalid Start Title", "event-review-import-ready", "", "bad", "", "external-invalid-start-d")
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB, payloadC, payloadD}, nil)
-		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-		if err != nil {
-			t.Fatalf("load invalid start comparison cluster: %v", err)
-		}
-		if !ok || detail.ImportReadiness == nil {
-			t.Fatal("invalid start comparison readiness missing")
-		}
+		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		if detail.ImportReadiness.CandidateComparisonScope {
 			t.Fatalf("invalid start comparison readiness = %#v, want blocked", detail.ImportReadiness)
 		}
@@ -1364,13 +1196,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{tc.payload}, nil)
-			detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-			if err != nil {
-				t.Fatalf("load blocked import cluster: %v", err)
-			}
-			if !ok || detail.ImportReadiness == nil {
-				t.Fatal("blocked import readiness missing")
-			}
+			detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 			if detail.ImportReadiness.NewListingScope {
 				t.Fatalf("blocked readiness = %#v, want blocked", detail.ImportReadiness)
 			}
@@ -1419,13 +1245,7 @@ func TestEventReviewReadModelsDetailIdentityKeys(t *testing.T) {
 	insertEventReviewEvidenceIdentityKeyOK(t, db, activeEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 	insertEventReviewEvidenceIdentityKeyOK(t, db, inactiveEvidenceID, inactiveKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleDerived)
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-	if err != nil {
-		t.Fatalf("load event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load event review cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
 	if len(detail.ClusterIdentityKeys) != 2 {
 		t.Fatalf("cluster identity keys = %#v, want 2 active rows", detail.ClusterIdentityKeys)
 	}
@@ -1570,13 +1390,7 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	insertEventReviewEvidenceIdentityKeyOK(t, db, withheldEvidenceID, sourceKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 	insertEventReviewClusterIdentityKeyOK(t, db, clusterID, nonLiveKeyID, true, time.Date(2026, time.May, 15, 10, 12, 0, 0, time.UTC), nil)
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-	if err != nil {
-		t.Fatalf("load exact identity cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load exact identity cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
 	if len(detail.ExactIdentityMatches) != 4 {
 		t.Fatalf("exact identity matches = %#v, want 4 rows", detail.ExactIdentityMatches)
 	}
@@ -1775,13 +1589,7 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 		t.Fatalf("close db connection: %v", err)
 	}
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-	if err != nil {
-		t.Fatalf("load event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load event review cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
 	if len(detail.Observations) != 3 {
 		t.Fatalf("observations = %#v, want 3 cluster-target rows", detail.Observations)
 	}
@@ -1873,13 +1681,7 @@ func TestEventReviewReadModelsSourceIdentityLinks(t *testing.T) {
 		t.Fatalf("insert inactive source identity link: %v", err)
 	}
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-	if err != nil {
-		t.Fatalf("load event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load event review cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
 	if len(detail.SourceIdentityLinks) != 2 {
 		t.Fatalf("source identity links = %#v, want 2 active source rows", detail.SourceIdentityLinks)
 	}
@@ -2023,13 +1825,7 @@ func TestEventReviewReadModelsSeparations(t *testing.T) {
 		t.Fatalf("blank canonical event slug for sparse display: %v", err)
 	}
 
-	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
-	if err != nil {
-		t.Fatalf("load event review cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load event review cluster ok = false, want true")
-	}
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
 	if len(detail.Separations) != 4 {
 		t.Fatalf("separations = %#v, want 4 active related rows", detail.Separations)
 	}
@@ -2346,13 +2142,7 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 	insertEventReviewClusterEvidenceOK(t, db, fallbackClusterID, fallbackEvidenceOneID, true, time.Date(2026, time.May, 15, 16, 5, 0, 0, time.UTC), nil, "fallback evidence one")
 	insertEventReviewClusterEvidenceOK(t, db, fallbackClusterID, fallbackEvidenceTwoID, true, time.Date(2026, time.May, 15, 16, 6, 0, 0, time.UTC), nil, "fallback evidence two")
 
-	loaded, ok, err := st.LoadEventReviewCluster(context.Background(), fallbackClusterID)
-	if err != nil {
-		t.Fatalf("load fallback cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("load fallback cluster ok=false")
-	}
+	loaded := mustLoadEventReviewCluster(t, st, fallbackClusterID)
 	if loaded.Summary.DisplayTitle != "Show fallback-one" || loaded.Summary.DisplayVenueSlug != "event-review-fallback-hall" || loaded.Summary.DisplayVenueName != "Event Review Fallback Hall" {
 		t.Fatalf("fallback display fields = %#v", loaded.Summary)
 	}
@@ -2388,26 +2178,14 @@ func TestEventReviewReadModelsResolutionSnapshots(t *testing.T) {
 	loserEventID := mustEventIDBySlug(t, db, "resolution-loser")
 
 	openClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "open-type", "open-reason", time.Date(2026, time.May, 15, 17, 0, 0, 0, time.UTC))
-	openDetail, ok, err := st.LoadEventReviewCluster(context.Background(), openClusterID)
-	if err != nil {
-		t.Fatalf("load open cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("open cluster load returned ok=false")
-	}
+	openDetail := mustLoadEventReviewCluster(t, st, openClusterID)
 	if openDetail.Resolution != nil {
 		t.Fatalf("open cluster resolution = %#v, want nil", openDetail.Resolution)
 	}
 
 	malformedClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, 0, &canonicalEventID, "historical_duplicate", "malformed-reason", time.Date(2026, time.May, 15, 17, 10, 0, 0, time.UTC))
 	insertEventReviewResolutionOK(t, db, malformedClusterID, seedstore.EventReviewResolutionStatusResolved, `{bad snapshot`, "")
-	malformedDetail, ok, err := st.LoadEventReviewCluster(context.Background(), malformedClusterID)
-	if err != nil {
-		t.Fatalf("load malformed cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("malformed cluster load returned ok=false")
-	}
+	malformedDetail := mustLoadEventReviewCluster(t, st, malformedClusterID)
 	if malformedDetail.Resolution == nil {
 		t.Fatal("malformed cluster resolution is nil")
 	}
@@ -2434,13 +2212,7 @@ func TestEventReviewReadModelsResolutionSnapshots(t *testing.T) {
 		t.Fatalf("marshal sparse snapshot: %v", err)
 	}
 	insertEventReviewResolutionOK(t, db, sparseClusterID, seedstore.EventReviewResolutionStatusDiscarded, string(sparseSnapshot), "duplicate event")
-	sparseDetail, ok, err := st.LoadEventReviewCluster(context.Background(), sparseClusterID)
-	if err != nil {
-		t.Fatalf("load sparse cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("sparse cluster load returned ok=false")
-	}
+	sparseDetail := mustLoadEventReviewCluster(t, st, sparseClusterID)
 	if sparseDetail.Resolution == nil {
 		t.Fatal("sparse cluster resolution is nil")
 	}
@@ -2457,13 +2229,7 @@ func TestEventReviewReadModelsResolutionSnapshots(t *testing.T) {
 	supersedingClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "superseding-type", "superseding-reason", time.Date(2026, time.May, 15, 17, 30, 0, 0, time.UTC))
 	supersededClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusSuperseded), nil, 0, &loserEventID, "historical_duplicate", "superseded-reason", time.Date(2026, time.May, 15, 17, 35, 0, 0, time.UTC), &supersedingClusterID)
 	insertEventReviewResolutionOK(t, db, supersededClusterID, seedstore.EventReviewResolutionStatusSuperseded, `{"cluster_id":1,"expected_version":1,"current_version":1,"current_status":"open","target_status":"superseded","recorded_at":"2026-05-15T17:35:30Z"}`, "")
-	supersededDetail, ok, err := st.LoadEventReviewCluster(context.Background(), supersededClusterID)
-	if err != nil {
-		t.Fatalf("load superseded cluster: %v", err)
-	}
-	if !ok {
-		t.Fatal("superseded cluster load returned ok=false")
-	}
+	supersededDetail := mustLoadEventReviewCluster(t, st, supersededClusterID)
 	if supersededDetail.Resolution == nil {
 		t.Fatal("superseded cluster resolution is nil")
 	}
@@ -2616,4 +2382,25 @@ func insertEventReviewDraftChoiceOK(t *testing.T, db *sql.DB, clusterID int64, f
 		t.Fatalf("insert draft choice: %v", err)
 	}
 	return id
+}
+
+func mustLoadEventReviewCluster(t *testing.T, st *Store, clusterID int64) seedstore.EventReviewClusterDetail {
+	t.Helper()
+	detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
+	if err != nil {
+		t.Fatalf("load event review cluster %d: %v", clusterID, err)
+	}
+	if !ok {
+		t.Fatalf("event review cluster %d not found", clusterID)
+	}
+	return detail
+}
+
+func mustLoadEventReviewClusterWithImportReadiness(t *testing.T, st *Store, clusterID int64) seedstore.EventReviewClusterDetail {
+	t.Helper()
+	detail := mustLoadEventReviewCluster(t, st, clusterID)
+	if detail.ImportReadiness == nil {
+		t.Fatalf("event review cluster %d missing import readiness", clusterID)
+	}
+	return detail
 }
