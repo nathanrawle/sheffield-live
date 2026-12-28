@@ -7857,10 +7857,7 @@ func seedImportRunHistory(t *testing.T, path string) error {
 
 	db := mustRawDB(t, path)
 	defer db.Close()
-	return seedImportRunHistoryWithDB(db)
-}
 
-func seedImportRunHistoryWithDB(db *sql.DB) error {
 	sizes := map[int64]int{
 		1: 1,
 		2: 3,
