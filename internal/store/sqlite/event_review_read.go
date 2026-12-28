@@ -2447,12 +2447,22 @@ func buildEventReviewImportExistingEventTargets(summary seedstore.EventReviewClu
 				ExactIdentityKeys:   []string{exactKey.NormalizedKey},
 			})
 		}
+		selectedEvents := make(map[int64]bool)
+		for _, sourceKey := range status.SourceKeys {
+			if sourceKey.LinkedEventID != nil && sourceKey.ChoiceSelected {
+				selectedEvents[*sourceKey.LinkedEventID] = true
+			}
+		}
 		for _, sourceKey := range status.SourceKeys {
 			if sourceKey.LinkedEventID == nil {
 				continue
 			}
 			var blockingReasons []string
 			if sourceChoicesPresent && !sourceKey.ChoiceSelected {
+				// Keep wholly unselected targets visible, but only merge selected keys into an action.
+				if selectedEvents[*sourceKey.LinkedEventID] {
+					continue
+				}
 				blockingReasons = append(blockingReasons, "source identity is not selected")
 			}
 			addTarget(seedstore.EventReviewImportExistingEventTarget{
