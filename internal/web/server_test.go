@@ -5691,14 +5691,7 @@ func TestEventsDefaultShowsOnlyDaysWithCurrentOrUpcomingEvents(t *testing.T) {
 
 func TestEventsDefaultShowsOngoingTodayEventsAndOmitsEndedDays(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-show",
@@ -5761,14 +5754,7 @@ func TestEventsDefaultShowsOngoingTodayEventsAndOmitsEndedDays(t *testing.T) {
 
 func TestEventsShowOngoingPriorDayEventsInCurrentDay(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-overnight-show",
@@ -5838,14 +5824,7 @@ func TestEventsShowOngoingPriorDayEventsInCurrentDay(t *testing.T) {
 
 func TestEventsKeepStartOnlyShowsVisibleThroughLocalDay(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "start-only-yesterday",
@@ -5917,14 +5896,7 @@ func TestEventsKeepStartOnlyShowsVisibleThroughLocalDay(t *testing.T) {
 
 func TestEventsDefaultOmitsTodayWhenNoCurrentOrUpcomingShowsRemain(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "ended-show",
@@ -5972,14 +5944,7 @@ func TestEventsDefaultOmitsTodayWhenNoCurrentOrUpcomingShowsRemain(t *testing.T)
 
 func TestEventsDefaultShowsEmptyState(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{},
 	))
 
@@ -6058,14 +6023,7 @@ func TestEventsUnknownVenueBehavesLikeAllVenues(t *testing.T) {
 
 func TestPublicListsHideWithheldEvents(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:             "visible-show",
@@ -6158,14 +6116,7 @@ func TestPublicVenueDetailHidesWithheldEvents(t *testing.T) {
 
 func TestPublicWithheldEventSlugWithoutAliasReturns404(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:             "withheld-show",
 			Name:             "Withheld Show",
@@ -6193,14 +6144,7 @@ func TestPublicWithheldEventSlugWithoutAliasReturns404(t *testing.T) {
 func TestPublicMissingEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{{
 				Slug:             "visible-show",
 				Name:             "Visible Show",
@@ -6234,14 +6178,7 @@ func TestPublicMissingEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 func TestPublicWithheldEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{
 				{
 					Slug:             "visible-show",
@@ -6292,14 +6229,7 @@ func TestPublicWithheldEventSlugAliasRedirectsToNonWithheldTarget(t *testing.T) 
 func TestPublicAliasToWithheldTargetReturns404(t *testing.T) {
 	server := mustClockedServer(t, aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{{
 				Slug:             "withheld-target",
 				Name:             "Withheld Target",
@@ -6331,14 +6261,7 @@ func TestPublicAliasToWithheldTargetReturns404(t *testing.T) {
 func TestAdminEventDetailRendersWithheldEventForAuthenticatedAdmin(t *testing.T) {
 	server, err := NewServer(testAdminAuthDeps(aliasResolverStore{
 		Store: store.NewStore(
-			[]domain.Venue{{
-				Slug:          "leadmill",
-				Name:          "The Leadmill",
-				Address:       "6 Leadmill Road, Sheffield",
-				Neighbourhood: "City Centre",
-				Description:   "Venue",
-				Website:       "https://example.test/leadmill",
-			}},
+			leadmillVenues(),
 			[]domain.Event{
 				{
 					Slug:             "visible-show",
@@ -6394,14 +6317,7 @@ func TestAdminEventDetailRendersWithheldEventForAuthenticatedAdmin(t *testing.T)
 
 func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "poster-show",
 			Name:        "Poster Show",
@@ -6445,14 +6361,7 @@ func TestEventCardsRenderImagesOnSummaryPages(t *testing.T) {
 
 func TestEventCardsUseDecorativeArtworkWhenNoPosterIsAvailable(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "no-poster-show",
 			Name:        "No Poster Show",
@@ -6483,14 +6392,7 @@ func TestEventCardsUseDecorativeArtworkWhenNoPosterIsAvailable(t *testing.T) {
 
 func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:             "listed-show",
@@ -6549,14 +6451,7 @@ func TestEventCardsShowOnlyPublicUnconfirmedStatus(t *testing.T) {
 
 func TestEventCardsPreserveExplicitTopLeftImageFocus(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "top-left-poster-show",
 			Name:        "Top Left Poster Show",
@@ -6586,14 +6481,7 @@ func TestEventCardsPreserveExplicitTopLeftImageFocus(t *testing.T) {
 
 func TestEventDetailRendersHeroAndPortraitImages(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{
 			{
 				Slug:        "landscape-show",
@@ -6976,14 +6864,7 @@ func TestVenueDetailGroupsShowsUnderOneDatePerDay(t *testing.T) {
 
 func TestVenueDetailShowsOngoingPriorDayEventsInTodaySection(t *testing.T) {
 	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
+		leadmillVenues(),
 		[]domain.Event{{
 			Slug:        "overnight-leadmill",
 			Name:        "Overnight Leadmill",
@@ -8095,6 +7976,17 @@ func mustFixtureServer(t *testing.T) *Server {
 			},
 		},
 	))
+}
+
+func leadmillVenues() []domain.Venue {
+	return []domain.Venue{{
+		Slug:          "leadmill",
+		Name:          "The Leadmill",
+		Address:       "6 Leadmill Road, Sheffield",
+		Neighbourhood: "City Centre",
+		Description:   "Venue",
+		Website:       "https://example.test/leadmill",
+	}}
 }
 
 func mustClockedServer(t *testing.T, st store.CatalogStore) *Server {
