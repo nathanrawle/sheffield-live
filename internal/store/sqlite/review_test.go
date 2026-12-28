@@ -1936,7 +1936,7 @@ func TestPromoteSingletonReviewClusterIfMissingSkipsInferredAuthoritativeStart(t
 		}
 	}()
 
-	sourceName := "Fixture authoritative manual ingest"
+	sourceName := "The Leadmill manual ingest"
 	sourceURL := "https://fixture.example.test/calendar.ics"
 	beforeEvents := mustCount(t, st.db, "events")
 
