@@ -1219,6 +1219,18 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 	})
 
+	t.Run("empty evidence requires rows without a parse warning", func(t *testing.T) {
+		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, nil, nil)
+		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
+		if err != nil || !ok || detail.ImportReadiness == nil {
+			t.Fatalf("load empty import cluster: ok=%v, err=%v", ok, err)
+		}
+		reasons := detail.ImportReadiness.ComparisonBlockingReasons
+		if !hasString(reasons, "comparison requires at least two active evidence rows") || hasString(reasons, "payload could not be parsed") {
+			t.Fatalf("empty comparison blockers = %q", reasons)
+		}
+	})
+
 	t.Run("malformed payload warns", func(t *testing.T) {
 		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{"{bad payload"}, nil)
 		var evidenceID int64
