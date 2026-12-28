@@ -703,37 +703,28 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterInput{}, err
 	}
-	incomingEvidence.SourceIdentityKeys = append([]string(nil), sourceIdentityKeys...)
-	incomingEvidence.ExactIdentityKeys = []string{proposedExactKey}
 	evidence = append(evidence, incomingEvidence)
 
 	canonicalPayload := eventTitleRepairEvidencePayload{
-		Role:               "canonical_existing_event",
-		Provenance:         eventTitleRepairCanonicalProvenance,
-		Source:             eventTitleRepairPayloadSource{Name: strings.TrimSpace(record.Event.SourceName), URL: strings.TrimSpace(record.Event.SourceURL), Authority: string(seedstore.SourceAuthorityAuthoritative)},
-		SourceIdentityKeys: nil,
-		ExactIdentityKey:   canonicalExactKey,
-		OldTitle:           strings.TrimSpace(record.Event.Name),
-		NewTitle:           strings.TrimSpace(incoming.Name),
-		OldSlug:            strings.TrimSpace(record.Event.Slug),
-		NewSlug:            strings.TrimSpace(incoming.Slug),
+		Role:             "canonical_existing_event",
+		Provenance:       eventTitleRepairCanonicalProvenance,
+		Source:           eventTitleRepairPayloadSource{Name: strings.TrimSpace(record.Event.SourceName), URL: strings.TrimSpace(record.Event.SourceURL), Authority: string(seedstore.SourceAuthorityAuthoritative)},
+		ExactIdentityKey: canonicalExactKey,
+		OldTitle:         strings.TrimSpace(record.Event.Name),
+		NewTitle:         strings.TrimSpace(incoming.Name),
+		OldSlug:          strings.TrimSpace(record.Event.Slug),
+		NewSlug:          strings.TrimSpace(incoming.Slug),
 	}
 	canonicalCurrentEvent := eventTitleRepairPayloadEventFromDomainEvent(record.ID, record.Event)
 	canonicalProposedEvent := eventTitleRepairPayloadEventFromDomainEvent(record.ID, incoming)
 	canonicalPayload.CurrentEvent = &canonicalCurrentEvent
 	canonicalPayload.ProposedEvent = &canonicalProposedEvent
 	canonicalPayload.SourceIdentityKeys = repairEventSourceIdentityKeys(record.Event)
-	canonicalSourceID, err = loadTitleRepairEvidenceSourceID(ctx, q, canonicalSourceID, record.Event.SourceName, record.Event.SourceURL)
-	if err != nil {
-		return seedstore.StageRepairEventReviewClusterInput{}, err
-	}
 	canonicalEvidence, err := buildEventTitleRepairEvidenceInput(canonicalSourceID, seedstore.SourceAuthorityAuthoritative, canonicalPayload, record.Event, canonicalExactKey)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterInput{}, err
 	}
 	canonicalEvidence.EventID = int64Ptr(record.ID)
-	canonicalEvidence.SourceIdentityKeys = canonicalPayload.SourceIdentityKeys
-	canonicalEvidence.ExactIdentityKeys = []string{canonicalExactKey}
 	evidence = append(evidence, canonicalEvidence)
 
 	if conflict != nil {
@@ -765,8 +756,6 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 			return seedstore.StageRepairEventReviewClusterInput{}, err
 		}
 		conflictEvidence.EventID = int64Ptr(conflict.ID)
-		conflictEvidence.SourceIdentityKeys = conflictPayload.SourceIdentityKeys
-		conflictEvidence.ExactIdentityKeys = []string{conflictExactKey}
 		evidence = append(evidence, conflictEvidence)
 	}
 
