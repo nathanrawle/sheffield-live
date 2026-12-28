@@ -146,12 +146,14 @@ func TestMixedPagesBadgeItemByItem(t *testing.T) {
 	))
 
 	eventBody := renderPath(t, server, "/events?window=all")
+	assertLabelCount(t, eventBody, `class="origin-badge"`, 2)
 	assertLabelCount(t, eventBody, "Seed data", 0)
 	assertLabelCount(t, eventBody, "Test data", 1)
 	assertLabelCount(t, eventBody, "Development data", 1)
 	assertLabelCount(t, eventBody, "live data", 0)
 
 	venueBody := renderPath(t, server, "/venues")
+	assertLabelCount(t, venueBody, `class="origin-badge"`, 2)
 	assertLabelCount(t, venueBody, "Seed data", 0)
 	assertLabelCount(t, venueBody, "Test data", 1)
 	assertLabelCount(t, venueBody, "Development data", 1)
@@ -206,6 +208,7 @@ func renderPath(t *testing.T, server http.Handler, path string) string {
 func assertNoOriginLabels(t *testing.T, body string) {
 	t.Helper()
 
+	assertLabelCount(t, body, `class="origin-badge"`, 0)
 	for _, label := range []string{"Seed data", "Test data", "Development data"} {
 		if strings.Contains(body, label) {
 			t.Fatalf("unexpected label %q in %q", label, body)
