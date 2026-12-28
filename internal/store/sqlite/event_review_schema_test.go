@@ -405,6 +405,46 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 }
 
 func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
+	t.Run("withheld_history_requires_a_live_successor", func(t *testing.T) {
+		st, db := openEventReviewSchemaStore(t)
+		defer st.Close()
+
+		ctx := context.Background()
+		sourceID := insertStoreTestSource(t, db)
+		venueID := lookupStoreVenueID(t, db, "leadmill")
+		for _, slug := range []string{"original", "replacement", "survivor"} {
+			insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
+		}
+		original := lookupEventIDBySlug(t, db, "original")
+		replacement := lookupEventIDBySlug(t, db, "replacement")
+		survivor := lookupEventIDBySlug(t, db, "survivor")
+		withhold := func(id, target int64) {
+			t.Helper()
+			if _, err := db.Exec(`
+				UPDATE events SET publication_state = 'withheld', withheld_reason = 'duplicate', canonical_event_id = ?
+				WHERE id = ?
+			`, target, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		withhold(original, replacement)
+		withhold(replacement, original)
+		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &original)
+		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
+		if err := st.Validate(ctx); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
+			t.Fatalf("validate cycle = %v, want withheld canonical event error", err)
+		}
+
+		withhold(replacement, survivor)
+		if err := st.Validate(ctx); err != nil {
+			t.Fatalf("validate history after two replacements: %v", err)
+		}
+		insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &original)
+		if err := st.Validate(ctx); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
+			t.Fatalf("validate open review = %v, want withheld canonical event error", err)
+		}
+	})
+
 	t.Run("withheld_canonical_event_rejected", func(t *testing.T) {
 		_, db := openEventReviewSchemaStore(t)
 		defer db.Close()
