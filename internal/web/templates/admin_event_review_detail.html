@@ -1203,6 +1203,19 @@
   </div>
 </section>
 
+{{define "separationEndpoint"}}
+{{if eq .Kind "event"}}
+  {{with .EventID}}event #{{.}}{{else}}{{.Key}}{{end}}{{with .EventSlug}}<br><small>{{.}}</small>{{end}}
+{{else if eq .Kind "evidence"}}
+  {{with .EvidenceID}}evidence #{{.}}{{else}}{{.Key}}{{end}}{{with .EvidenceFingerprint}}<br><small><code>{{.}}</code></small>{{end}}
+{{else if eq .Kind "identity_key"}}
+  {{with .IdentityKeyID}}identity #{{.}}{{else}}{{.Key}}{{end}}{{with .IdentityKeyKind}}<br><small>{{.}}</small>{{end}}{{with .NormalizedKey}}<br><code>{{.}}</code>{{end}}{{with .IdentityKeyHash}}<br><code>{{.}}</code>{{end}}
+{{else}}
+  <code>{{.Key}}</code>
+{{end}}
+{{with .CanonicalEventID}}<br><small>canonical event #{{.}}{{if $.CanonicalEventSlug}} {{$.CanonicalEventSlug}}{{end}}</small>{{end}}
+{{end}}
+
 <section class="section-block">
   <h2>Separations</h2>
   <div class="review-matrix-wrap">
@@ -1219,30 +1232,10 @@
         {{range .EventReviewDetail.Separations}}
         <tr>
           <td>
-            {{$endpointA := .EndpointA}}
-            {{if eq .EndpointA.Kind "event"}}
-              {{with .EndpointA.EventID}}event #{{.}}{{else}}{{.EndpointA.Key}}{{end}}{{with .EndpointA.EventSlug}}<br><small>{{.}}</small>{{end}}
-            {{else if eq .EndpointA.Kind "evidence"}}
-              {{with .EndpointA.EvidenceID}}evidence #{{.}}{{else}}{{.EndpointA.Key}}{{end}}{{with .EndpointA.EvidenceFingerprint}}<br><small><code>{{.}}</code></small>{{end}}
-            {{else if eq .EndpointA.Kind "identity_key"}}
-              {{with .EndpointA.IdentityKeyID}}identity #{{.}}{{else}}{{.EndpointA.Key}}{{end}}{{with .EndpointA.IdentityKeyKind}}<br><small>{{.}}</small>{{end}}{{with .EndpointA.NormalizedKey}}<br><code>{{.}}</code>{{end}}{{with .EndpointA.IdentityKeyHash}}<br><code>{{.}}</code>{{end}}
-            {{else}}
-              <code>{{.EndpointA.Key}}</code>
-            {{end}}
-            {{with .EndpointA.CanonicalEventID}}<br><small>canonical event #{{.}}{{if $endpointA.CanonicalEventSlug}} {{$endpointA.CanonicalEventSlug}}{{end}}</small>{{end}}
+            {{template "separationEndpoint" .EndpointA}}
           </td>
           <td>
-            {{$endpointB := .EndpointB}}
-            {{if eq .EndpointB.Kind "event"}}
-              {{with .EndpointB.EventID}}event #{{.}}{{else}}{{.EndpointB.Key}}{{end}}{{with .EndpointB.EventSlug}}<br><small>{{.}}</small>{{end}}
-            {{else if eq .EndpointB.Kind "evidence"}}
-              {{with .EndpointB.EvidenceID}}evidence #{{.}}{{else}}{{.EndpointB.Key}}{{end}}{{with .EndpointB.EvidenceFingerprint}}<br><small><code>{{.}}</code></small>{{end}}
-            {{else if eq .EndpointB.Kind "identity_key"}}
-              {{with .EndpointB.IdentityKeyID}}identity #{{.}}{{else}}{{.EndpointB.Key}}{{end}}{{with .EndpointB.IdentityKeyKind}}<br><small>{{.}}</small>{{end}}{{with .EndpointB.NormalizedKey}}<br><code>{{.}}</code>{{end}}{{with .EndpointB.IdentityKeyHash}}<br><code>{{.}}</code>{{end}}
-            {{else}}
-              <code>{{.EndpointB.Key}}</code>
-            {{end}}
-            {{with .EndpointB.CanonicalEventID}}<br><small>canonical event #{{.}}{{if $endpointB.CanonicalEventSlug}} {{$endpointB.CanonicalEventSlug}}{{end}}</small>{{end}}
+            {{template "separationEndpoint" .EndpointB}}
           </td>
           <td>{{blankValue .Reason}}</td>
           <td>{{dateShort .UpdatedAt}} {{timeShort .UpdatedAt}}</td>
