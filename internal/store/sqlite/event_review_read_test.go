@@ -670,24 +670,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
 		evidenceID := evidenceIDs[0]
 		exactKey := "no-selected-existing-exact-key"
-		if _, err := db.Exec(`
-			INSERT INTO event_exact_identities (
-				event_id,
-				identity_key,
-				key_version,
-				venue_slug,
-				utc_start_at,
-				clean_title,
-				active,
-				created_at,
-				updated_at,
-				deactivated_at,
-				deactivated_reason,
-				repair_run_id
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, existingEventID, exactKey, exactIdentityKeyVersion, "event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "No Selected Existing Target", 1, "2026-05-12T09:20:00Z", "2026-05-12T09:20:00Z", nil, "", nil); err != nil {
-			t.Fatalf("insert no-selected exact identity: %v", err)
-		}
+		mustInsertActiveExactIdentity(t, db, existingEventID, exactKey,
+			"event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "No Selected Existing Target", "2026-05-12T09:20:00Z")
 		exactKeyID := insertEventReviewIdentityKeyOK(t, db, "no-selected-existing-exact-hash", seedstore.EventReviewIdentityKeyKindExact, exactKey)
 		sourceKeyID := insertEventReviewIdentityKeyOK(t, db, "no-selected-existing-source-hash", seedstore.EventReviewIdentityKeyKindSource, "no-selected-existing-source")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, exactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
@@ -713,24 +697,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "selected-a", true, "selected a", time.Date(2026, time.May, 15, 9, 40, 0, 0, time.UTC))
 		insertEventReviewSourceIdentityChoiceOK(t, db, clusterID, sourceID, "selected-b", true, "selected b", time.Date(2026, time.May, 15, 9, 41, 0, 0, time.UTC))
 		multiSelectedExactKey := "multi-evidence-selected-exact-key"
-		if _, err := db.Exec(`
-			INSERT INTO event_exact_identities (
-				event_id,
-				identity_key,
-				key_version,
-				venue_slug,
-				utc_start_at,
-				clean_title,
-				active,
-				created_at,
-				updated_at,
-				deactivated_at,
-				deactivated_reason,
-				repair_run_id
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, existingEventID, multiSelectedExactKey, exactIdentityKeyVersion, "event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "Selected Choice A", 1, "2026-05-15T09:42:00Z", "2026-05-15T09:42:00Z", nil, "", nil); err != nil {
-			t.Fatalf("insert multi-evidence selected exact identity: %v", err)
-		}
+		mustInsertActiveExactIdentity(t, db, existingEventID, multiSelectedExactKey,
+			"event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "Selected Choice A", "2026-05-15T09:42:00Z")
 		multiSelectedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "multi-evidence-selected-exact-hash", seedstore.EventReviewIdentityKeyKindExact, multiSelectedExactKey)
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], multiSelectedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
 
@@ -1043,24 +1011,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		evidenceID := evidenceIDs[0]
 		malformedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-exact-hash", seedstore.EventReviewIdentityKeyKindExact, "malformed-exact-key")
 		malformedSourceKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-source-hash", seedstore.EventReviewIdentityKeyKindSource, "malformed-source-key")
-		if _, err := db.Exec(`
-			INSERT INTO event_exact_identities (
-				event_id,
-				identity_key,
-				key_version,
-				venue_slug,
-				utc_start_at,
-				clean_title,
-				active,
-				created_at,
-				updated_at,
-				deactivated_at,
-				deactivated_reason,
-				repair_run_id
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, existingEventID, "malformed-exact-key", exactIdentityKeyVersion, "event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "Import Readiness Existing", 1, "2026-05-12T09:10:00Z", "2026-05-12T09:10:00Z", nil, "", nil); err != nil {
-			t.Fatalf("insert malformed linked exact identity: %v", err)
-		}
+		mustInsertActiveExactIdentity(t, db, existingEventID, "malformed-exact-key",
+			"event-review-import-readiness-hall", "2026-05-10T19:00:00Z", "Import Readiness Existing", "2026-05-12T09:10:00Z")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, malformedSourceKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
 		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
@@ -1339,24 +1291,8 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	nonLiveLastChecked := time.Date(2026, time.May, 15, 9, 45, 0, 0, time.UTC)
 	nonLiveEventID := mustInsertExactIdentityEvent(t, db, "exact-non-live-event", "Delta Non Live", venueID, sourceID, nonLiveStart, nonLiveEnd, nonLiveLastChecked, domain.OriginTest)
 	nonLiveKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", nonLiveStart, "Delta Non Live")
-	if _, err := db.Exec(`
-		INSERT INTO event_exact_identities (
-			event_id,
-			identity_key,
-			key_version,
-			venue_slug,
-			utc_start_at,
-			clean_title,
-			active,
-			created_at,
-			updated_at,
-			deactivated_at,
-			deactivated_reason,
-			repair_run_id
-		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, '', NULL)
-	`, nonLiveEventID, nonLiveKey, exactIdentityKeyVersion, "event-review-exact-hall", formatRFC3339UTC(nonLiveStart), "delta non live", formatRFC3339UTC(nonLiveLastChecked), formatRFC3339UTC(nonLiveLastChecked)); err != nil {
-		t.Fatalf("insert non-live exact identity row: %v", err)
-	}
+	mustInsertActiveExactIdentity(t, db, nonLiveEventID, nonLiveKey,
+		"event-review-exact-hall", formatRFC3339UTC(nonLiveStart), "delta non live", formatRFC3339UTC(nonLiveLastChecked))
 
 	clusterOnlyKey := "cluster-only-exact-key"
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
@@ -2235,6 +2171,29 @@ func TestEventReviewReadModelsResolutionSnapshots(t *testing.T) {
 	}
 	if supersededDetail.Resolution.SupersededByClusterID == nil || *supersededDetail.Resolution.SupersededByClusterID != supersedingClusterID {
 		t.Fatalf("superseded resolution superseded-by = %v, want %d", supersededDetail.Resolution.SupersededByClusterID, supersedingClusterID)
+	}
+}
+
+func mustInsertActiveExactIdentity(t *testing.T, db *sql.DB, eventID int64, key, venueSlug, utcStart, cleanTitle, timestamp string) {
+	t.Helper()
+
+	if _, err := db.Exec(`
+		INSERT INTO event_exact_identities (
+			event_id,
+			identity_key,
+			key_version,
+			venue_slug,
+			utc_start_at,
+			clean_title,
+			active,
+			created_at,
+			updated_at,
+			deactivated_at,
+			deactivated_reason,
+			repair_run_id
+		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, '', NULL)
+	`, eventID, key, exactIdentityKeyVersion, venueSlug, utcStart, cleanTitle, timestamp, timestamp); err != nil {
+		t.Fatalf("insert active exact identity %q for event %d: %v", key, eventID, err)
 	}
 }
 
