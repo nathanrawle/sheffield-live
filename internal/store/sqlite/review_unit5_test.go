@@ -88,10 +88,7 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 	conflictID := mustInsertExactIdentityEvent(t, db, conflictSlug, "Ambiguous Target B", venueID, sourceID, start.Add(30*time.Minute), end.Add(30*time.Minute), start.Add(-24*time.Hour), domain.OriginLive)
 	mustActivateExactIdentity(t, db, conflictID, conflictSlug, "Ambiguous Target B", "leadmill", start.Add(30*time.Minute))
 
-	conflictKey, ok := ingest.SourceIdentityKey("conflict-uid")
-	if !ok {
-		t.Fatal("conflict source identity key not derived")
-	}
+	conflictKey := mustSourceIdentityKey(t, "conflict-uid")
 	if _, err := db.Exec(`
 		INSERT INTO event_source_links (
 			event_id,
