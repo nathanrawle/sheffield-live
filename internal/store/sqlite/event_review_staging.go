@@ -888,10 +888,7 @@ func loadTerminalEventReviewClusterForStageInputTx(ctx context.Context, q querye
 	return seedstore.EventReviewCluster{}, false, nil
 }
 
-func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, runRef seedstore.EventReviewRunRef, terminalCluster seedstore.EventReviewCluster, input seedstore.StageEventReviewEvidenceInput, now time.Time) (seedstore.StageEventReviewEvidenceResult, error) {
+func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx execQueryer, runRef seedstore.EventReviewRunRef, terminalCluster seedstore.EventReviewCluster, input seedstore.StageEventReviewEvidenceInput, now time.Time) (seedstore.StageEventReviewEvidenceResult, error) {
 	result := seedstore.StageEventReviewEvidenceResult{
 		ClusterID:     terminalCluster.ID,
 		ClusterStatus: terminalCluster.Status,
@@ -1047,10 +1044,7 @@ func eventReviewObservationScopeForClusterSummary(summary seedstore.EventReviewC
 	return scope
 }
 
-func upsertEventReviewEvidenceTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, input seedstore.StageEventReviewEvidenceInput, now time.Time) (int64, bool, error) {
+func upsertEventReviewEvidenceTx(ctx context.Context, tx execQueryer, input seedstore.StageEventReviewEvidenceInput, now time.Time) (int64, bool, error) {
 	var existingID int64
 	switch err := tx.QueryRowContext(ctx, `
 		SELECT id
@@ -1129,10 +1123,7 @@ type eventReviewIdentityKeyRow struct {
 	kind seedstore.EventReviewIdentityKeyKind
 }
 
-func upsertEventReviewIdentityKeysTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, evidenceID int64, input seedstore.StageEventReviewEvidenceInput, now time.Time) (eventReviewIdentityStageRows, map[int64]string, error) {
+func upsertEventReviewIdentityKeysTx(ctx context.Context, tx execQueryer, evidenceID int64, input seedstore.StageEventReviewEvidenceInput, now time.Time) (eventReviewIdentityStageRows, map[int64]string, error) {
 	var rows eventReviewIdentityStageRows
 	hashes := make(map[int64]string)
 	appendKey := func(kind seedstore.EventReviewIdentityKeyKind, normalizedKey string, role seedstore.EventReviewEvidenceIdentityKeyRole) error {
@@ -1159,10 +1150,7 @@ func upsertEventReviewIdentityKeysTx(ctx context.Context, tx interface {
 	return rows, hashes, nil
 }
 
-func upsertEventReviewIdentityKeyTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, kind seedstore.EventReviewIdentityKeyKind, normalizedKey string, now time.Time) (*eventReviewIdentityKeyRow, error) {
+func upsertEventReviewIdentityKeyTx(ctx context.Context, tx execQueryer, kind seedstore.EventReviewIdentityKeyKind, normalizedKey string, now time.Time) (*eventReviewIdentityKeyRow, error) {
 	if !kind.Valid() {
 		return nil, fmt.Errorf("invalid event review identity key kind %q", kind)
 	}
@@ -1217,10 +1205,7 @@ func upsertEventReviewIdentityKeyTx(ctx context.Context, tx interface {
 	}, nil
 }
 
-func linkEventReviewEvidenceIdentityKeysTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, evidenceID, sourceID int64, rows eventReviewIdentityStageRows) error {
+func linkEventReviewEvidenceIdentityKeysTx(ctx context.Context, tx execQueryer, evidenceID, sourceID int64, rows eventReviewIdentityStageRows) error {
 	terminalLinked := false
 	terminalLinkedLoaded := false
 	for _, row := range rows.rows {
@@ -1536,10 +1521,7 @@ func createOpenEventReviewClusterTx(ctx context.Context, tx execer, stagingKey s
 	return res.LastInsertId()
 }
 
-func linkEventReviewEvidenceToClusterTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID, evidenceID int64, reason string, now time.Time) error {
+func linkEventReviewEvidenceToClusterTx(ctx context.Context, tx execQueryer, clusterID, evidenceID int64, reason string, now time.Time) error {
 	if clusterID <= 0 || evidenceID <= 0 {
 		return errors.New("event review cluster evidence link requires IDs")
 	}
@@ -1560,10 +1542,7 @@ func linkEventReviewEvidenceToClusterTx(ctx context.Context, tx interface {
 	return err
 }
 
-func linkEventReviewIdentityKeysToClusterTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID int64, rows eventReviewIdentityStageRows, now time.Time) error {
+func linkEventReviewIdentityKeysToClusterTx(ctx context.Context, tx execQueryer, clusterID int64, rows eventReviewIdentityStageRows, now time.Time) error {
 	for _, row := range rows.rows {
 		exists, err := clusterHasActiveIdentityKeyTx(ctx, tx, clusterID, row.id)
 		if err != nil {
@@ -1587,10 +1566,7 @@ func linkEventReviewIdentityKeysToClusterTx(ctx context.Context, tx interface {
 	return nil
 }
 
-func linkEventReviewRunToClusterTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, runRef seedstore.EventReviewRunRef, clusterID int64, now time.Time) error {
+func linkEventReviewRunToClusterTx(ctx context.Context, tx execer, runRef seedstore.EventReviewRunRef, clusterID int64, now time.Time) error {
 	if clusterID <= 0 || !runRef.Valid() {
 		return errors.New("event review run link requires a valid run ref and cluster ID")
 	}
@@ -1653,10 +1629,7 @@ func loadEventReviewDecisionTx(ctx context.Context, q queryer, clusterID int64) 
 	return decision, err
 }
 
-func finishOpenEventReviewRestageTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, cluster *seedstore.EventReviewCluster, before string, now time.Time) error {
+func finishOpenEventReviewRestageTx(ctx context.Context, tx execQueryer, cluster *seedstore.EventReviewCluster, before string, now time.Time) error {
 	after, err := loadEventReviewDecisionTx(ctx, tx, cluster.ID)
 	if err != nil {
 		return err
@@ -1686,10 +1659,7 @@ func finishOpenEventReviewRestageTx(ctx context.Context, tx interface {
 	return nil
 }
 
-func fillEventReviewEvidenceEventIDTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, evidenceID int64, eventID *int64, now time.Time) error {
+func fillEventReviewEvidenceEventIDTx(ctx context.Context, tx execQueryer, evidenceID int64, eventID *int64, now time.Time) error {
 	if eventID == nil {
 		return nil
 	}
@@ -1724,10 +1694,7 @@ func fillEventReviewEvidenceEventIDTx(ctx context.Context, tx interface {
 	return err
 }
 
-func setOpenEventReviewClusterLineageTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID int64, version int, resolvedCluster seedstore.EventReviewCluster, now time.Time) error {
+func setOpenEventReviewClusterLineageTx(ctx context.Context, tx execer, clusterID int64, version int, resolvedCluster seedstore.EventReviewCluster, now time.Time) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
 		SET previous_cluster_id = COALESCE(previous_cluster_id, ?),
@@ -1758,10 +1725,7 @@ func setOpenEventReviewClusterLineageTx(ctx context.Context, tx interface {
 	return nil
 }
 
-func backfillOpenEventReviewClusterConflictMetadataTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID int64, version int, conflictType, conflictReason string, now time.Time) error {
+func backfillOpenEventReviewClusterConflictMetadataTx(ctx context.Context, tx execer, clusterID int64, version int, conflictType, conflictReason string, now time.Time) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE event_review_clusters
 		SET conflict_type = CASE
@@ -1790,10 +1754,7 @@ func backfillOpenEventReviewClusterConflictMetadataTx(ctx context.Context, tx in
 	return nil
 }
 
-func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, survivor *seedstore.EventReviewCluster, survivorEndpoints eventReviewClusterEndpointSet, openClusters []seedstore.EventReviewCluster, evidenceEndpoints eventReviewClusterEndpointSet, now time.Time) (bool, []int64, []int64, error) {
+func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx execQueryer, survivor *seedstore.EventReviewCluster, survivorEndpoints eventReviewClusterEndpointSet, openClusters []seedstore.EventReviewCluster, evidenceEndpoints eventReviewClusterEndpointSet, now time.Time) (bool, []int64, []int64, error) {
 	merged := false
 	var supersededIDs []int64
 	var skippedIDs []int64
@@ -1835,10 +1796,7 @@ func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 	return merged, supersededIDs, skippedIDs, nil
 }
 
-func pruneOpenEventReviewClusterChoicesTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID int64) error {
+func pruneOpenEventReviewClusterChoicesTx(ctx context.Context, tx execQueryer, clusterID int64) error {
 	cluster, ok, err := loadEventReviewClusterTx(ctx, tx, clusterID)
 	if err != nil {
 		return err
@@ -1946,10 +1904,7 @@ func eventReviewChoiceIsStillValid(choice seedstore.EventReviewClusterChoiceSumm
 	}
 }
 
-func moveActiveEventReviewEvidenceLinksTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, fromClusterID, toClusterID int64, now time.Time) error {
+func moveActiveEventReviewEvidenceLinksTx(ctx context.Context, tx execQueryer, fromClusterID, toClusterID int64, now time.Time) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, evidence_id, linked_at, link_reason
 		FROM event_review_cluster_evidence
@@ -1991,10 +1946,7 @@ func moveActiveEventReviewEvidenceLinksTx(ctx context.Context, tx interface {
 	return rows.Err()
 }
 
-func moveActiveEventReviewIdentityLinksTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, fromClusterID, toClusterID int64, now time.Time) error {
+func moveActiveEventReviewIdentityLinksTx(ctx context.Context, tx execQueryer, fromClusterID, toClusterID int64, now time.Time) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, identity_key_id, linked_at
 		FROM event_review_cluster_identity_keys
