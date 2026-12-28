@@ -144,3 +144,30 @@ func TestParseJazzAtTheLescarPageIsolatesIncompleteListing(t *testing.T) {
 		t.Fatalf("unexpected listing %#v", got)
 	}
 }
+
+func TestParseJazzAtTheLescarSourcePageStripsListingMarkup(t *testing.T) {
+	result := ParseJazzAtTheLescarSourcePage("https://example.test/", []byte(`
+		<div class="menu">Doors 8pm, music 8:30pm.</div>
+		<div class="art">KO <i>Quartet</i></div>
+		<div class="ttl">16th December <span class=alt>SOLD OUT</span> / The Lescar / £10</div>
+		<div class="dsc">First gig.</div>
+		<div class="art">A &amp; B
+			<b>&lt;Live&gt;</b></div>
+		<div class="ttl">17th December / The <i>Lescar</i> / <span>start 7pm</span></div>
+		<div class="dsc">Second gig.</div>
+		<div class="upd">Page last updated: 14th December 2026</div>
+	`), 10)
+
+	if len(result.Candidates) != 2 || len(result.Errors) != 0 || len(result.Skips) != 0 {
+		t.Fatalf("expected two listings, got %#v", result)
+	}
+	for i, want := range []struct{ title, start string }{
+		{"KO Quartet", "2026-12-16T20:30:00Z"},
+		{"A & B <Live>", "2026-12-17T19:00:00Z"},
+	} {
+		got := result.Candidates[i]
+		if got.Summary != want.title || got.ImageAlt != want.title || got.Location != "The Lescar" || got.StartAt != want.start {
+			t.Errorf("listing %d = %#v, want %q at The Lescar at %s", i, got, want.title, want.start)
+		}
+	}
+}
