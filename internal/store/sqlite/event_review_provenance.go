@@ -356,7 +356,7 @@ func loadOrCreateTerminalSuccessorClusterTx(ctx context.Context, tx interface {
 	}
 
 	previousClusterID := terminalCluster.ID
-	newClusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, &stagingKey, 1, &previousClusterID, terminalCluster.CanonicalEventID, terminalCluster.ConflictType, terminalCluster.ConflictReason, now)
+	newClusterID, err := createOpenEventReviewClusterTx(ctx, tx, stagingKey, 1, &previousClusterID, terminalCluster.CanonicalEventID, terminalCluster.ConflictType, terminalCluster.ConflictReason, now)
 	if err != nil {
 		return seedstore.EventReviewCluster{}, false, err
 	}
