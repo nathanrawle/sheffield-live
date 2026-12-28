@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/genre"
@@ -587,11 +588,26 @@ func stripTrailingLiveAtVenue(title, venueName string) string {
 	if idx < 0 {
 		return title
 	}
-	suffix := strings.TrimSpace(title[idx+len(marker):])
+	// Lowercasing can change byte lengths but not rune counts, so locate the marker by rune.
+	markerRune := utf8.RuneCountInString(lower[:idx])
+	start := runeByteOffset(title, markerRune)
+	end := runeByteOffset(title, markerRune+utf8.RuneCountInString(marker))
+	suffix := strings.TrimSpace(title[end:])
 	if !publicVenueSuffixMatches(suffix, venueName) {
 		return title
 	}
-	return nonEmptyTitlePrefix(title, strings.TrimSpace(title[:idx]))
+	return nonEmptyTitlePrefix(title, strings.TrimSpace(title[:start]))
+}
+
+// runeByteOffset returns the byte offset of the nth rune in value, or len(value) if there is none.
+func runeByteOffset(value string, n int) int {
+	for offset := range value {
+		if n == 0 {
+			return offset
+		}
+		n--
+	}
+	return len(value)
 }
 
 func stripTrailingDelimitedVenue(title, venueName string) string {
