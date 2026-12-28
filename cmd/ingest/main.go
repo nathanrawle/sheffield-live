@@ -166,12 +166,10 @@ func runWithArgsAndLogger(args []string, stdout, stderr io.Writer, logger *slog.
 	summary := newIngestLogSummary(cfg, path)
 	logger.Info("ingest starting", summary.startAttrs()...)
 	defer func() {
-		if summary.Status == "" {
-			if err != nil {
-				summary.Status = "failed"
-			} else {
-				summary.Status = "succeeded"
-			}
+		if err != nil {
+			summary.Status = "failed"
+		} else if summary.Status == "" {
+			summary.Status = "succeeded"
 		}
 		attrs := summary.finishAttrs(time.Since(started))
 		if err != nil {
