@@ -997,10 +997,6 @@ func normalizedImageFocus(x, y int) ingest.ImageFocus {
 	}
 }
 
-func normalizedImageFocusValue(value int) int {
-	return ingest.NormalizeExplicitImageFocusValue(value)
-}
-
 type decoratedEventLinks struct {
 	officialListingURL string
 	calendarURL        string
