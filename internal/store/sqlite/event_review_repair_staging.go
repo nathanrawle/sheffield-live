@@ -321,8 +321,8 @@ func normalizeStageRepairEventReviewClusterInput(input seedstore.StageRepairEven
 		input.Evidence[i].SourceURL = strings.TrimSpace(input.Evidence[i].SourceURL)
 		input.Evidence[i].EvidenceFingerprint = strings.TrimSpace(input.Evidence[i].EvidenceFingerprint)
 		input.Evidence[i].WeakEvidenceReason = strings.TrimSpace(input.Evidence[i].WeakEvidenceReason)
-		input.Evidence[i].SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].SourceIdentityKeys)
-		input.Evidence[i].ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].ExactIdentityKeys)
+		input.Evidence[i].SourceIdentityKeys = uniqueNonEmptyStrings(input.Evidence[i].SourceIdentityKeys)
+		input.Evidence[i].ExactIdentityKeys = uniqueNonEmptyStrings(input.Evidence[i].ExactIdentityKeys)
 	}
 	for i := range input.CanonicalChoices {
 		input.CanonicalChoices[i].FieldName = strings.TrimSpace(input.CanonicalChoices[i].FieldName)
@@ -343,8 +343,8 @@ func normalizeStageRepairEventReviewEvidenceInput(input seedstore.StageRepairEve
 	input.SourceURL = strings.TrimSpace(input.SourceURL)
 	input.EvidenceFingerprint = strings.TrimSpace(input.EvidenceFingerprint)
 	input.WeakEvidenceReason = strings.TrimSpace(input.WeakEvidenceReason)
-	input.SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.SourceIdentityKeys)
-	input.ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.ExactIdentityKeys)
+	input.SourceIdentityKeys = uniqueNonEmptyStrings(input.SourceIdentityKeys)
+	input.ExactIdentityKeys = uniqueNonEmptyStrings(input.ExactIdentityKeys)
 	return input, nil
 }
 
