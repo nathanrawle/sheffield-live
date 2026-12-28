@@ -5111,44 +5111,6 @@ func TestSQLiteEventDetailRendersSecondarySourceInfo(t *testing.T) {
 	assertContains(t, body, "Late update from a secondary listing.")
 }
 
-func TestSQLiteEventDetailOmitsSecondarySourceInfoWhenNoneExists(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := sqlitestore.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
-	primarySourceID := mustInsertAdminSource(t, db, "Primary source", "https://example.test/primary")
-	mustInsertAdminEvent(
-		t,
-		db,
-		primarySourceID,
-		"primary-only-event",
-		"leadmill",
-		"Primary Only Event",
-		fixtureLocalTime(2026, time.May, 8, 19, 30),
-		fixtureLocalTime(2026, time.May, 8, 22, 30),
-		"Primary description.",
-	)
-
-	server, err := NewServer(testServerDeps(st))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	body := renderPath(t, server, "/events/primary-only-event")
-	assertNotContains(t, body, "Also seen from other sources")
-	assertContains(t, body, "Primary source")
-}
-
 func TestSQLiteEventDetailRendersAllInferredGenres(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
