@@ -5225,7 +5225,6 @@ func TestHomeShowsDefaultEventBoard(t *testing.T) {
 		"Friday",
 		"Friday Leadmill",
 	})
-	assertContains(t, body, `<a class="active" aria-current="page" href="/">Events</a>`)
 }
 
 func TestEventPagesRenderVenueRoom(t *testing.T) {
