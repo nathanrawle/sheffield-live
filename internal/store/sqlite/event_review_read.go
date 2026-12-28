@@ -2114,15 +2114,15 @@ func normalizeEventReviewImportExistingEventTargets(targets []seedstore.EventRev
 		key := targetKey{evidenceID: target.EvidenceID, eventID: target.EventID, basis: target.TargetBasis}
 		existing := merged[key]
 		if existing == nil {
-			target.SourceIdentityKeys = normalizedImportReadinessStrings(target.SourceIdentityKeys)
-			target.ExactIdentityKeys = normalizedImportReadinessStrings(target.ExactIdentityKeys)
-			target.BlockingReasons = normalizedImportReadinessStrings(target.BlockingReasons)
+			target.SourceIdentityKeys = uniqueNonEmptyStrings(target.SourceIdentityKeys)
+			target.ExactIdentityKeys = uniqueNonEmptyStrings(target.ExactIdentityKeys)
+			target.BlockingReasons = uniqueNonEmptyStrings(target.BlockingReasons)
 			merged[key] = &target
 			continue
 		}
-		existing.SourceIdentityKeys = normalizedImportReadinessStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
-		existing.ExactIdentityKeys = normalizedImportReadinessStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
-		existing.BlockingReasons = normalizedImportReadinessStrings(append(existing.BlockingReasons, target.BlockingReasons...))
+		existing.SourceIdentityKeys = uniqueNonEmptyStrings(append(existing.SourceIdentityKeys, target.SourceIdentityKeys...))
+		existing.ExactIdentityKeys = uniqueNonEmptyStrings(append(existing.ExactIdentityKeys, target.ExactIdentityKeys...))
+		existing.BlockingReasons = uniqueNonEmptyStrings(append(existing.BlockingReasons, target.BlockingReasons...))
 		if existing.EventSlug == "" {
 			existing.EventSlug = target.EventSlug
 		}
@@ -2601,24 +2601,6 @@ func eventReviewImportTargetSuppressesNearTitle(target seedstore.EventReviewImpo
 		return false
 	}
 	return true
-}
-
-func normalizedImportReadinessStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func buildEventReviewCandidateIdentityStatuses(

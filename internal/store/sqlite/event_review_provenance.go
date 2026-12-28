@@ -483,10 +483,10 @@ func eventReviewEvidenceMaterialMatchesInput(material eventReviewEvidenceMateria
 	if material.Payload != input.Payload {
 		return false
 	}
-	if !stringSlicesEqual(material.SourceIdentityKeys, input.SourceIdentityKeys) {
+	if !slices.Equal(material.SourceIdentityKeys, input.SourceIdentityKeys) {
 		return false
 	}
-	if !stringSlicesEqual(material.ExactIdentityKeys, input.ExactIdentityKeys) {
+	if !slices.Equal(material.ExactIdentityKeys, input.ExactIdentityKeys) {
 		return false
 	}
 	return true
@@ -567,18 +567,6 @@ func eventReviewOptionalInt64Equal(a, b *int64) bool {
 	default:
 		return *a == *b
 	}
-}
-
-func stringSlicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func eventReviewEvidenceRevisionFingerprint(originalFingerprint string, input seedstore.StageEventReviewEvidenceInput) string {
