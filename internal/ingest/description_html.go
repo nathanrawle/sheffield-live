@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var (
@@ -84,31 +85,14 @@ func semanticInlineBoundarySpaces(value string) (string, string) {
 	value = descriptionTagPattern.ReplaceAllString(value, " ")
 	value = html.UnescapeString(value)
 	prefix := ""
-	if first, ok := firstRune(value); ok && unicode.IsSpace(first) {
+	if first, _ := utf8.DecodeRuneInString(value); unicode.IsSpace(first) {
 		prefix = " "
 	}
 	suffix := ""
-	if last, ok := lastRune(value); ok && unicode.IsSpace(last) {
+	if last, _ := utf8.DecodeLastRuneInString(value); unicode.IsSpace(last) {
 		suffix = " "
 	}
 	return prefix, suffix
-}
-
-func firstRune(value string) (rune, bool) {
-	for _, r := range value {
-		return r, true
-	}
-	return 0, false
-}
-
-func lastRune(value string) (rune, bool) {
-	var last rune
-	ok := false
-	for _, r := range value {
-		last = r
-		ok = true
-	}
-	return last, ok
 }
 
 func semanticInlineText(value string) string {
