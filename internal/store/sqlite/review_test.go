@@ -130,22 +130,28 @@ func TestAuthoritativeDescriptionUsablePolicy(t *testing.T) {
 	}
 }
 
-func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+func openRepairTestStore(t *testing.T, sourceMetadata ...ingest.SourceMetadataLookup) (*Store, *sql.DB) {
+	t.Helper()
 
-	st, err := Open(path)
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := Open(path, sourceMetadata...)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
 			t.Fatalf("close store: %v", err)
 		}
-	}()
+	})
 
 	db := mustRawDB(t, path)
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
+	return st, db
+}
+
+func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *testing.T) {
+	ctx := context.Background()
+	st, db := openRepairTestStore(t)
 
 	blankSlug := mustPromoteCafeNo9Event(t, st, "blank-eligible", "Blank Eligible", "2026-05-10T18:30:00Z", "")
 	generatedSlug := mustPromoteCafeNo9Event(t, st, "generated-eligible", "Generated Eligible", "2026-05-11T18:30:00Z", "#block-d4b153a9777175667262 { --tweak-text-block-radius: 0px; } @media screen {}")
@@ -201,20 +207,7 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 
 func TestRepairEventDescriptionsFromReportDryRunDoesNotMutate(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	slug := mustPromoteCafeNo9Event(t, st, "dry-run-eligible", "Dry Run Eligible", "2026-05-10T18:30:00Z", "")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
@@ -247,20 +240,7 @@ func TestRepairEventDescriptionsFromReportDryRunDoesNotMutate(t *testing.T) {
 
 func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "cross-source-slug"
@@ -295,20 +275,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 
 func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSource(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "cross-source-fingerprint"
@@ -342,20 +309,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 
 func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLink(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		uid     = "same-source-legacy"
@@ -393,20 +347,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 
 func TestRepairEventTitlesFromReportDryRunDoesNotMutateAuthoritativeEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -454,20 +395,7 @@ func TestRepairEventTitlesFromReportDryRunDoesNotMutateAuthoritativeEvent(t *tes
 
 func TestRepairEventTitlesFromReportDryRunDoesNotStageSupportingReview(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -510,20 +438,7 @@ func TestRepairEventTitlesFromReportDryRunDoesNotStageSupportingReview(t *testin
 
 func TestRepairEventTitlesFromReportAppliesAuthoritativeLegacyEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -577,20 +492,7 @@ func TestRepairEventTitlesFromReportAppliesAuthoritativeLegacyEvent(t *testing.T
 
 func TestTitleRepairMatchersIgnoreWithheldRows(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -633,20 +535,7 @@ func TestTitleRepairMatchersIgnoreWithheldRows(t *testing.T) {
 
 func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -738,20 +627,7 @@ func TestRepairEventTitlesFromReportUsesAuthoritativeSourceForLinkedICS(t *testi
 
 func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -841,20 +717,7 @@ func TestRepairEventTitlesFromReportSkipsWhenAuthoritativeSourceLinkIsAmbiguous(
 
 func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -962,20 +825,7 @@ func TestRepairEventTitlesFromReportStagesSupportingReview(t *testing.T) {
 
 func TestRepairEventTitlesFromReportJSONUsesEventReviewClusterFields(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1040,20 +890,7 @@ func TestRepairEventTitlesFromReportJSONUsesEventReviewClusterFields(t *testing.
 
 func TestRepairEventTitlesFromReportStagesSupportingReviewWhenCleanDuplicateExists(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1140,20 +977,7 @@ func TestRepairEventTitlesFromReportStagesSupportingReviewWhenCleanDuplicateExis
 
 func TestRepairEventTitlesFromReportSkipsSeparatedSupportingSlugConflict(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt      = "2026-05-10T18:30:00Z"
@@ -1206,20 +1030,7 @@ func TestRepairEventTitlesFromReportSkipsSeparatedSupportingSlugConflict(t *test
 
 func TestRepairEventTitlesFromReportSharesOneRepairRunAcrossMultipleStages(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAtA = "2026-05-10T18:30:00Z"
@@ -1265,20 +1076,7 @@ func TestRepairEventTitlesFromReportSharesOneRepairRunAcrossMultipleStages(t *te
 
 func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateExists(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt   = "2026-05-10T18:30:00Z"
@@ -1348,20 +1146,7 @@ func TestRepairEventTitlesFromReportStagesAuthoritativeReviewWhenCleanDuplicateE
 
 func TestRepairEventTitlesFromReportReusesTerminalEventReviewClusterWithoutMutation(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
@@ -1449,20 +1234,7 @@ func TestRepairEventTitlesFromReportReusesTerminalEventReviewClusterWithoutMutat
 
 func TestRepairEventTitlesFromReportSkipsAuthoritativeConflictWithDifferentIdentity(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t)
 
 	const (
 		startAt       = "2026-05-10T18:30:00Z"
@@ -1501,20 +1273,7 @@ func TestRepairEventTitlesFromReportSkipsAuthoritativeConflictWithDifferentIdent
 
 func TestRepairEventTitlesFromReportDoesNotStageSupportingReviewForAuthoritativeEvent(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path, testSupportingSourceMetadata{})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close store: %v", err)
-		}
-	}()
-
-	db := mustRawDB(t, path)
-	defer db.Close()
+	st, db := openRepairTestStore(t, testSupportingSourceMetadata{})
 
 	const (
 		startAt = "2026-05-10T18:30:00Z"
