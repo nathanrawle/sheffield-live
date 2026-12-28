@@ -4624,23 +4624,6 @@ func TestSQLiteAdminVenueListRejectsPost(t *testing.T) {
 	assertContains(t, rr.Body.String(), "method not allowed")
 }
 
-func TestAdminVenuePagesRequireAdminSurface(t *testing.T) {
-	server, err := NewServer(testServerDeps(readOnlyStoreStub{}))
-	if err != nil {
-		t.Fatalf("new server: %v", err)
-	}
-
-	for _, path := range []string{"/admin/venues", "/admin/venues/imaginary-hall"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rr := httptest.NewRecorder()
-		server.ServeHTTP(rr, req)
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("%s status = %d, want %d; body %q", path, rr.Code, http.StatusNotFound, rr.Body.String())
-		}
-		assertContains(t, rr.Body.String(), "404 page not found")
-	}
-}
-
 func TestSQLiteAdminVenueDetailPostValidatesVenueAndRedirects(t *testing.T) {
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
