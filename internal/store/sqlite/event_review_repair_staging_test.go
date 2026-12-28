@@ -165,10 +165,6 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if first.Status != seedstore.EventReviewClusterStatusOpen {
 		t.Fatalf("status = %q, want open", first.Status)
 	}
-	firstVersion := repairClusterVersion(t, db, first.ClusterID)
-	if firstVersion != 1 {
-		t.Fatalf("version = %d, want 1", firstVersion)
-	}
 	firstIDs := activeRepairEvidenceIDs(t, db, runID, first.ClusterID)
 	if len(firstIDs) != 2 {
 		t.Fatalf("active repair evidence IDs = %v, want two", firstIDs)
@@ -198,30 +194,27 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 		t.Fatalf("metadata = (%q, %q), want (%q, %q)", conflictType, conflictReason, input.ConflictType, input.ConflictReason)
 	}
 
-	if got := mustCount(t, db, "event_review_evidence"); got != 2 {
-		t.Fatalf("event_review_evidence rows = %d, want 2", got)
+	assertRowCounts := func(stage string) {
+		t.Helper()
+		for _, check := range []struct {
+			table string
+			want  int
+		}{
+			{"event_review_evidence", 2},
+			{"event_review_identity_keys", 4},
+			{"event_review_evidence_identity_keys", 4},
+			{"event_review_cluster_identity_keys", 4},
+			{"event_review_canonical_choices", 2},
+			{"event_review_draft_choices", 2},
+			{"event_review_live_actions", 2},
+			{"review_groups", 0},
+		} {
+			if got := mustCount(t, db, check.table); got != check.want {
+				t.Fatalf("%s: %s rows = %d, want %d", stage, check.table, got, check.want)
+			}
+		}
 	}
-	if got := mustCount(t, db, "event_review_identity_keys"); got != 4 {
-		t.Fatalf("event_review_identity_keys rows = %d, want 4", got)
-	}
-	if got := mustCount(t, db, "event_review_evidence_identity_keys"); got != 4 {
-		t.Fatalf("event_review_evidence_identity_keys rows = %d, want 4", got)
-	}
-	if got := mustCount(t, db, "event_review_cluster_identity_keys"); got != 4 {
-		t.Fatalf("event_review_cluster_identity_keys rows = %d, want 4", got)
-	}
-	if got := mustCount(t, db, "event_review_canonical_choices"); got != 2 {
-		t.Fatalf("event_review_canonical_choices rows = %d, want 2", got)
-	}
-	if got := mustCount(t, db, "event_review_draft_choices"); got != 2 {
-		t.Fatalf("event_review_draft_choices rows = %d, want 2", got)
-	}
-	if got := mustCount(t, db, "event_review_live_actions"); got != 2 {
-		t.Fatalf("event_review_live_actions rows = %d, want 2", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
+	assertRowCounts("after creation")
 	if got := repairRunLinkCount(t, db, runID, first.ClusterID); got != 1 {
 		t.Fatalf("repair run cluster links = %d, want 1", got)
 	}
@@ -234,8 +227,8 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if second.ClusterID != first.ClusterID {
 		t.Fatalf("cluster id = %d, want %d", second.ClusterID, first.ClusterID)
 	}
-	if v := repairClusterVersion(t, db, second.ClusterID); v != firstVersion {
-		t.Fatalf("unchanged repair version = %d, want %d", v, firstVersion)
+	if v := repairClusterVersion(t, db, second.ClusterID); v != version {
+		t.Fatalf("unchanged repair version = %d, want %d", v, version)
 	}
 	if second.Created || second.TerminalReused {
 		t.Fatalf("second result = %#v, want reused open cluster", second)
@@ -243,43 +236,20 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if got := activeRepairEvidenceIDs(t, db, runID, second.ClusterID); !slices.Equal(got, firstIDs) {
 		t.Fatalf("active repair evidence IDs after reuse = %v, want %v", got, firstIDs)
 	}
-	if got := mustCount(t, db, "event_review_evidence"); got != 2 {
-		t.Fatalf("event_review_evidence rows = %d, want 2 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_identity_keys"); got != 4 {
-		t.Fatalf("event_review_identity_keys rows = %d, want 4 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_evidence_identity_keys"); got != 4 {
-		t.Fatalf("event_review_evidence_identity_keys rows = %d, want 4 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_cluster_identity_keys"); got != 4 {
-		t.Fatalf("event_review_cluster_identity_keys rows = %d, want 4 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_canonical_choices"); got != 2 {
-		t.Fatalf("event_review_canonical_choices rows = %d, want 2 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_draft_choices"); got != 2 {
-		t.Fatalf("event_review_draft_choices rows = %d, want 2 after reuse", got)
-	}
-	if got := mustCount(t, db, "event_review_live_actions"); got != 2 {
-		t.Fatalf("event_review_live_actions rows = %d, want 2 after reuse", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0 after reuse", got)
-	}
+	assertRowCounts("after reuse")
 	if got := repairRunLinkCount(t, db, runID, first.ClusterID); got != 1 {
 		t.Fatalf("repair run cluster links after reuse = %d, want 1", got)
 	}
 
 	input.DraftChoices[0].Value = "Updated draft"
 	edited, err := st.StageRepairEventReviewCluster(ctx, input)
-	if err != nil || repairClusterVersion(t, db, edited.ClusterID) != firstVersion+1 {
-		t.Fatalf("draft edit version = %d, want %d, err = %v", repairClusterVersion(t, db, edited.ClusterID), firstVersion+1, err)
+	if err != nil || repairClusterVersion(t, db, edited.ClusterID) != version+1 {
+		t.Fatalf("draft edit version = %d, want %d, err = %v", repairClusterVersion(t, db, edited.ClusterID), version+1, err)
 	}
 	input.LiveActions = input.LiveActions[:1]
 	removed, err := st.StageRepairEventReviewCluster(ctx, input)
-	if err != nil || repairClusterVersion(t, db, removed.ClusterID) != firstVersion+2 {
-		t.Fatalf("action removal version = %d, want %d, err = %v", repairClusterVersion(t, db, removed.ClusterID), firstVersion+2, err)
+	if err != nil || repairClusterVersion(t, db, removed.ClusterID) != version+2 {
+		t.Fatalf("action removal version = %d, want %d, err = %v", repairClusterVersion(t, db, removed.ClusterID), version+2, err)
 	}
 }
 

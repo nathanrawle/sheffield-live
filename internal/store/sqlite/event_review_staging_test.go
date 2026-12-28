@@ -2347,7 +2347,7 @@ func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t
 			var eventID *int64
 			if successor {
 				insertLegacyEvent(t, db, "different-event", lookupStoreVenueID(t, db, "leadmill"), sourceID, domain.OriginLive)
-				eventID = int64Ptr(lookupEventIDBySlug(t, db, "different-event"))
+				eventID = int64Ptr(mustEventIDBySlug(t, db, "different-event"))
 			}
 			runID := mustCreateImportRun(t, st, name)
 			result, err := st.StageEventReviewEvidence(context.Background(), seedstore.StageEventReviewEvidenceInput{
@@ -2377,16 +2377,15 @@ func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t
 			}
 			if successor {
 				want = seedstore.StageEventReviewEvidenceResult{
-					EvidenceID:        result.EvidenceID,
-					ClusterID:         result.ClusterID,
-					ClusterStatus:     seedstore.EventReviewClusterStatusOpen,
-					Version:           1,
-					Created:           true,
-					Attached:          true,
-					ClusterCreated:    true,
-					PreviousClusterID: int64Ptr(terminalCluster),
+					EvidenceID:     result.EvidenceID,
+					ClusterID:      result.ClusterID,
+					ClusterStatus:  seedstore.EventReviewClusterStatusOpen,
+					Version:        1,
+					Created:        true,
+					Attached:       true,
+					ClusterCreated: true,
 				}
-				if result.ClusterID == terminalCluster {
+				if result.ClusterID == terminalCluster || mustCountWhere(t, db, "event_review_clusters", "id = ? AND previous_cluster_id = ?", result.ClusterID, terminalCluster) != 1 {
 					t.Fatalf("cluster id = %d, want a new successor", result.ClusterID)
 				}
 			}
