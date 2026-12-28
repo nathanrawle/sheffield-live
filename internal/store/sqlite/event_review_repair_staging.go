@@ -157,8 +157,8 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 
 	var before string
 	if !ok {
-		clusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen,
-			&normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, nil, normalizedInput.CanonicalEventID,
+		clusterID, err := createOpenEventReviewClusterTx(ctx, tx,
+			normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, nil, normalizedInput.CanonicalEventID,
 			normalizedInput.ConflictType, normalizedInput.ConflictReason, now)
 		if err != nil {
 			return result, err

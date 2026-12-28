@@ -69,25 +69,17 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	now := time.Now().UTC()
 	scope := eventReviewObservationScopeForRunRef(stageInput.RunRef)
 	result := seedstore.StageEventReviewEvidenceResult{ClusterStatus: seedstore.EventReviewClusterStatusOpen}
-	var evidenceID int64
-	var evidenceCreated bool
 	var stagingCluster *seedstore.EventReviewCluster
-	if stageInput.StagingKey != "" {
-		cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, stageInput.StagingKey, stageInput.StagingKeyVersion)
-		if err != nil {
-			return result, err
-		}
-		if ok {
-			stagingCluster = &cluster
-		}
+	if cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, stageInput.StagingKey, stageInput.StagingKeyVersion); err != nil {
+		return result, err
+	} else if ok {
+		stagingCluster = &cluster
 	}
 
 	existingEvidence, existingEvidenceFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, stageInput.EvidenceFingerprint)
 	if err != nil {
 		return result, err
 	}
-
-	var terminalCluster *seedstore.EventReviewCluster
 
 	if existingEvidenceFound {
 		if cluster, ok, err := loadTerminalEventReviewClusterForEvidenceTx(ctx, tx, existingEvidence.EvidenceID); err != nil {
@@ -129,8 +121,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		openClusterIDs[activeCluster.ID] = struct{}{}
 	}
 
-	var resolvedCluster *seedstore.EventReviewCluster
-
 	evidenceEndpoints := eventReviewEvidenceEndpointsForInput(stageInput, identityHashes)
 	if conflict, err := hasActiveEventReviewSeparationAmongKeysTx(ctx, tx, evidenceEndpoints); err != nil {
 		return result, err
@@ -150,12 +140,11 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		}
 	}
 
-	if resolvedCluster == nil {
-		if candidate, ok, err := loadResolvedEventReviewClusterByIdentityIDsTx(ctx, tx, identityRows.identityKeyIDs()); err != nil {
-			return result, err
-		} else if ok {
-			resolvedCluster = &candidate
-		}
+	var resolvedCluster *seedstore.EventReviewCluster
+	if candidate, ok, err := loadResolvedEventReviewClusterByIdentityIDsTx(ctx, tx, identityRows.identityKeyIDs()); err != nil {
+		return result, err
+	} else if ok {
+		resolvedCluster = &candidate
 	}
 
 	var survivor *seedstore.EventReviewCluster
@@ -169,8 +158,7 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		}
 	}
 
-	if survivor == nil && len(openClusters) > 0 {
-		sort.Slice(openClusters, func(i, j int) bool { return openClusters[i].ID < openClusters[j].ID })
+	if len(openClusters) > 0 {
 		for i := range openClusters {
 			endpoints, err := loadEventReviewClusterEndpointsTx(ctx, tx, openClusters[i].ID)
 			if err != nil {
@@ -202,7 +190,8 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 			return result, err
 		}
 		movedActiveCluster := false
-		evidenceID := int64(0)
+		var evidenceID int64
+		var evidenceCreated bool
 		if survivor.StagingKey != nil && strings.HasPrefix(*survivor.StagingKey, "terminal-successor:") {
 			terminalSurvivorMaterials, err := loadEventReviewClusterEvidenceMaterialsTx(ctx, tx, survivor.ID)
 			if err != nil {
@@ -293,21 +282,18 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		return result, nil
 	}
 
-	if survivor == nil && hasActiveCluster && activeCluster.Status == seedstore.EventReviewClusterStatusOpen {
-		if len(skipped) > 0 {
-			return result, fmt.Errorf("event review evidence has conflicting proposed endpoints")
-		}
-		return result, fmt.Errorf("event review evidence %d has no safe open cluster candidate", evidenceID)
+	// The active open cluster was a candidate, so no survivor means its endpoints conflicted.
+	if hasActiveCluster && activeCluster.Status == seedstore.EventReviewClusterStatusOpen {
+		return result, fmt.Errorf("event review evidence has conflicting proposed endpoints")
 	}
 
-	if terminalCluster == nil {
-		if stagingCluster != nil && stagingCluster.Status != seedstore.EventReviewClusterStatusOpen {
-			terminalCluster = stagingCluster
-		} else if cluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, stageInput, existingEvidence, existingEvidenceFound); err != nil {
-			return result, err
-		} else if ok {
-			terminalCluster = &cluster
-		}
+	var terminalCluster *seedstore.EventReviewCluster
+	if stagingCluster != nil && stagingCluster.Status != seedstore.EventReviewClusterStatusOpen {
+		terminalCluster = stagingCluster
+	} else if cluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, stageInput, existingEvidence, existingEvidenceFound); err != nil {
+		return result, err
+	} else if ok {
+		terminalCluster = &cluster
 	}
 	if terminalCluster != nil {
 		terminalEvidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, stageInput.RunRef, *terminalCluster, stageInput, now)
@@ -344,15 +330,13 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	if !ok {
 		return result, fmt.Errorf("event review cluster %d not found after create", clusterID)
 	}
-	if evidenceID == 0 {
-		evidenceID, evidenceCreated, err = upsertEventReviewEvidenceTx(ctx, tx, stageInput, now)
-		if err != nil {
-			return result, err
-		}
-		result.EvidenceID = evidenceID
-		result.Created = evidenceCreated
-		result.Reused = !evidenceCreated
+	evidenceID, evidenceCreated, err := upsertEventReviewEvidenceTx(ctx, tx, stageInput, now)
+	if err != nil {
+		return result, err
 	}
+	result.EvidenceID = evidenceID
+	result.Created = evidenceCreated
+	result.Reused = !evidenceCreated
 	if err := linkEventReviewEvidenceIdentityKeysTx(ctx, tx, evidenceID, stageInput.SourceID, identityRows); err != nil {
 		return result, err
 	}
@@ -937,13 +921,8 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 	existingMaterialMatches := existingFound && terminalEventReviewEvidenceMaterialMatchesInput(existingEvidence, input, terminalCluster, terminalResolution)
 	exactReplay := existingMaterialMatches && terminalOutcomeMatches
 	compatibleFresh := !existingFound && terminalOutcomeMatches
-	successorRequired := !terminalOutcomeMatches || (existingFound && !existingMaterialMatches)
 
 	stageInput := input
-	if successorRequired && existingFound {
-		stageInput.EvidenceFingerprint = eventReviewEvidenceRevisionFingerprint(existingEvidence.EvidenceFingerprint, input)
-	}
-
 	if exactReplay || compatibleFresh {
 		if exactReplay {
 			result.EvidenceID = existingEvidence.EvidenceID
@@ -1007,11 +986,7 @@ func stageTerminalEventReviewEvidenceTx(ctx context.Context, tx interface {
 			return result, err
 		}
 	}
-	originalFingerprint := input.EvidenceFingerprint
-	if existingFound {
-		originalFingerprint = existingEvidence.EvidenceFingerprint
-	}
-	stageInput.EvidenceFingerprint = eventReviewEvidenceRevisionFingerprint(originalFingerprint, input)
+	stageInput.EvidenceFingerprint = eventReviewEvidenceRevisionFingerprint(input.EvidenceFingerprint, input)
 	evidenceID, evidenceCreated, err := upsertEventReviewEvidenceTx(ctx, tx, stageInput, now)
 	if err != nil {
 		return result, err
@@ -1819,9 +1794,6 @@ func mergeEventReviewClustersIfNeededTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, survivor *seedstore.EventReviewCluster, survivorEndpoints eventReviewClusterEndpointSet, openClusters []seedstore.EventReviewCluster, evidenceEndpoints eventReviewClusterEndpointSet, now time.Time) (bool, []int64, []int64, error) {
-	if survivor == nil {
-		return false, nil, nil, nil
-	}
 	merged := false
 	var supersededIDs []int64
 	var skippedIDs []int64
