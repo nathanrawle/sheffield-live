@@ -344,6 +344,7 @@ func validateDanglingObservationRows(ctx context.Context, q queryer) error {
 			FROM event_source_attribute_observations o
 			LEFT JOIN sources s ON s.id = o.source_id
 			LEFT JOIN events e ON e.id = o.event_id
+			LEFT JOIN review_groups g ON g.id = o.review_group_id
 			LEFT JOIN event_review_clusters c ON c.id = o.event_review_cluster_id
 			WHERE s.id IS NULL
 				OR (
@@ -360,6 +361,7 @@ func validateDanglingObservationRows(ctx context.Context, q queryer) error {
 					AND (
 						o.review_group_id IS NULL
 						OR o.event_id IS NOT NULL
+						OR g.id IS NULL
 						OR o.event_review_cluster_id IS NOT NULL
 					)
 				)
@@ -390,6 +392,7 @@ func validateDanglingObservationRows(ctx context.Context, q queryer) error {
 			FROM event_source_attribute_observations o
 			LEFT JOIN sources s ON s.id = o.source_id
 			LEFT JOIN events e ON e.id = o.event_id
+			LEFT JOIN review_groups g ON g.id = o.review_group_id
 			WHERE s.id IS NULL
 				OR (
 					o.target_kind = ?
@@ -404,6 +407,7 @@ func validateDanglingObservationRows(ctx context.Context, q queryer) error {
 					AND (
 						o.review_group_id IS NULL
 						OR o.event_id IS NOT NULL
+						OR g.id IS NULL
 					)
 				)
 				OR o.target_kind NOT IN (?, ?)

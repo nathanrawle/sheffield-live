@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,6 +111,52 @@ func TestValidateDanglingObservationRowsWorksBeforeEventReviewClusterTargetExist
 
 	if err := validateDanglingObservationRows(context.Background(), db); err != nil {
 		t.Fatalf("validate dangling observations: %v", err)
+	}
+}
+
+func TestValidateDanglingObservationRowsReviewGroup(t *testing.T) {
+	for _, version := range []int{schemaVersionV25, schemaVersionV29} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			db := mustRawDB(t, filepath.Join(t.TempDir(), "sheffield-live.db"))
+			defer db.Close()
+			applyMigrationsThrough(t, db, version)
+			sourceID := insertStoreTestSource(t, db)
+			const now = "2026-05-12T09:10:00Z"
+			if _, err := db.Exec(`
+				INSERT INTO review_groups (id, title, source_name, source_url, status, notes, created_at, updated_at)
+				VALUES (7, 'Group', 'Source', 'https://example.test', 'open', '', ?, ?)
+			`, now, now); err != nil {
+				t.Fatalf("insert review group: %v", err)
+			}
+			if _, err := db.Exec(`
+				INSERT INTO event_source_attribute_observations (
+					id, run_scope, source_id, source_identity_key, source_authority,
+					target_kind, review_group_id, field_name, created_at, updated_at
+				) VALUES (42, 'import:1', ?, 'group-title', 'supporting', 'review_group', 7, 'title', ?, ?)
+			`, sourceID, now, now); err != nil {
+				t.Fatalf("insert observation: %v", err)
+			}
+			ctx := context.Background()
+			if err := validateDanglingObservationRows(ctx, db); err != nil {
+				t.Fatalf("valid review group: %v", err)
+			}
+
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.Exec(`
+				PRAGMA defer_foreign_keys = ON;
+				UPDATE event_source_attribute_observations SET review_group_id = 999999 WHERE id = 42
+			`); err != nil {
+				t.Fatalf("create dangling observation: %v", err)
+			}
+			const want = "event source attribute observation 42 has invalid target or source reference"
+			if err := validateDanglingObservationRows(ctx, tx); err == nil || err.Error() != want {
+				t.Fatalf("missing review group: got %v, want %q", err, want)
+			}
+		})
 	}
 }
 
