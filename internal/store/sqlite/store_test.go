@@ -922,19 +922,8 @@ func TestOpenMigratesVersion1Database(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV1, formatRFC3339UTC(time.Date(2026, time.April, 19, 10, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v1 migration row: %v", err)
-	}
+	applyMigrationsThrough(t, db, schemaVersionV1)
+	insertMigrationRowsThrough(t, db, schemaVersionV1, time.Date(2026, time.April, 19, 9, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
@@ -966,32 +955,8 @@ func TestOpenMigratesVersion2DatabasePreservesReviewDataAndAddsStagingKey(t *tes
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	reviewSQL, err := readMigration("migrations/0002_review.sql")
-	if err != nil {
-		t.Fatalf("read v2 migration: %v", err)
-	}
-	if _, err := db.Exec(reviewSQL); err != nil {
-		t.Fatalf("apply v2 migration: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV1, formatRFC3339UTC(time.Date(2026, time.April, 19, 9, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v1 migration row: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV2, formatRFC3339UTC(time.Date(2026, time.April, 19, 10, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v2 migration row: %v", err)
-	}
+	applyMigrationsThrough(t, db, schemaVersionV2)
+	insertMigrationRowsThrough(t, db, schemaVersionV2, time.Date(2026, time.April, 19, 8, 0, 0, 0, time.UTC))
 	groupRes, err := db.Exec(`
 		INSERT INTO review_groups (
 			title,
@@ -1168,35 +1133,8 @@ func TestOpenMigratesVersion3DatabaseAddsEventSourceLinks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	reviewSQL, err := readMigration("migrations/0002_review.sql")
-	if err != nil {
-		t.Fatalf("read v2 migration: %v", err)
-	}
-	if _, err := db.Exec(reviewSQL); err != nil {
-		t.Fatalf("apply v2 migration: %v", err)
-	}
-	stagingSQL, err := readMigration("migrations/0003_review_staging_idempotency.sql")
-	if err != nil {
-		t.Fatalf("read v3 migration: %v", err)
-	}
-	if _, err := db.Exec(stagingSQL); err != nil {
-		t.Fatalf("apply v3 migration: %v", err)
-	}
-	for version := schemaVersionV1; version <= schemaVersionV3; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 19, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV3)
+	insertMigrationRowsThrough(t, db, schemaVersionV3, time.Date(2026, time.April, 19, 8, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
@@ -1247,34 +1185,8 @@ func TestOpenMigratesVersion4DatabaseAddsReviewGroupAuthoritativeLinkColumns(t *
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	for _, path := range []string{
-		"migrations/0002_review.sql",
-		"migrations/0003_review_staging_idempotency.sql",
-		"migrations/0004_event_source_links.sql",
-	} {
-		migrationSQL, err := readMigration(path)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", path, err)
-		}
-		if _, err := db.Exec(migrationSQL); err != nil {
-			t.Fatalf("apply migration %s: %v", path, err)
-		}
-	}
-	for version := schemaVersionV1; version <= schemaVersionV4; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 20, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV4)
+	insertMigrationRowsThrough(t, db, schemaVersionV4, time.Date(2026, time.April, 20, 8, 0, 0, 0, time.UTC))
 	openGroupID := mustInsertReviewGroupRow(t, db, `
 		INSERT INTO review_groups (
 			title,
@@ -1415,29 +1327,8 @@ func TestOpenMigratesVersion5DatabaseAddsEventSecondarySourceInfoTable(t *testin
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	for _, migrationPath := range []string{
-		"migrations/0001_init.sql",
-		"migrations/0002_review.sql",
-		"migrations/0003_review_staging_idempotency.sql",
-		"migrations/0004_event_source_links.sql",
-		"migrations/0005_review_group_authoritative_link.sql",
-	} {
-		migrationSQL, err := readMigration(migrationPath)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", migrationPath, err)
-		}
-		if _, err := db.Exec(migrationSQL); err != nil {
-			t.Fatalf("apply migration %s: %v", migrationPath, err)
-		}
-	}
-	for version := schemaVersionV1; version <= schemaVersionV5; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 21, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV5)
+	insertMigrationRowsThrough(t, db, schemaVersionV5, time.Date(2026, time.April, 21, 8, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
