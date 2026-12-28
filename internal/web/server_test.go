@@ -4010,8 +4010,20 @@ func TestAdminLandingPageLinksAvailableAdminTools(t *testing.T) {
 	assertContains(t, body, "Event review history")
 	assertContains(t, body, `href="/admin/import-runs"`)
 	assertContains(t, body, `href="/admin/venues"`)
+	assertContains(t, body, `href="/admin/configuration"`)
 	assertContains(t, body, "Review event-review clusters, inspect ingest runs, and validate provisional venues and rooms.")
 	assertNotContains(t, body, "Resolve duplicate groups and accept or reject new listings.")
+}
+
+func TestAdminLandingPageLinksGenreConfigurationWhenOnlyTool(t *testing.T) {
+	server, err := NewServer(testServerDeps(failingGenreConfigurationStore{}))
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	body := renderPath(t, server, "/admin")
+	assertContains(t, body, `href="/admin/configuration"`)
+	assertContains(t, body, "Genre configuration")
 }
 
 func TestAdminLandingPageOmitsUnsupportedAdminTools(t *testing.T) {
@@ -4025,6 +4037,7 @@ func TestAdminLandingPageOmitsUnsupportedAdminTools(t *testing.T) {
 	assertContains(t, body, `href="/admin/venues"`)
 	assertNotContains(t, body, `href="/admin/review"`)
 	assertNotContains(t, body, `href="/admin/event-review/history"`)
+	assertNotContains(t, body, `href="/admin/configuration"`)
 }
 
 func TestAdminLandingPageRejectsPost(t *testing.T) {
