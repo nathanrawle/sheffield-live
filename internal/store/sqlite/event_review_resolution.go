@@ -1097,40 +1097,10 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		}
 	}
 
-	candidate := review.Candidate{
-		ExternalID:                        candidateInput.ExternalID,
-		ExternalIDSourceIdentityDisabled:  candidateInput.ExternalIDSourceIdentityDisabled,
-		Name:                              candidateInput.Name,
-		VenueSlug:                         candidateInput.VenueSlug,
-		VenueText:                         candidateInput.VenueText,
-		RoomText:                          candidateInput.RoomText,
-		Rooms:                             append([]domain.VenueRoom(nil), candidateInput.Rooms...),
-		StartAt:                           candidateInput.StartAt,
-		EndAt:                             candidateInput.EndAt,
-		Genre:                             candidateInput.Genre,
-		Status:                            candidateInput.Status,
-		Description:                       candidateInput.Description,
-		StartAtInferred:                   candidateInput.StartAtInferred,
-		StartAtBasis:                      candidateInput.StartAtBasis,
-		ImageURL:                          candidateInput.ImageURL,
-		ImageSourceURL:                    candidateInput.ImageSourceURL,
-		ImageAlt:                          candidateInput.ImageAlt,
-		ImageWidth:                        candidateInput.ImageWidth,
-		ImageHeight:                       candidateInput.ImageHeight,
-		ImageFocusX:                       candidateInput.ImageFocusX,
-		ImageFocusY:                       candidateInput.ImageFocusY,
-		SourceName:                        candidateInput.SourceName,
-		SourceURL:                         candidateInput.SourceURL,
-		SourceURLSourceIdentityDisabled:   candidateInput.SourceURLSourceIdentityDisabled,
-		CalendarURL:                       candidateInput.CalendarURL,
-		CalendarURLSourceIdentityDisabled: candidateInput.CalendarURLSourceIdentityDisabled,
-		Provenance:                        candidateInput.Provenance,
-	}
-
 	return importReviewCandidateMaterial{
 		Parsed:          parsed,
 		CandidateInput:  candidateInput,
-		Candidate:       candidate,
+		Candidate:       reviewCandidateFromInput(candidateInput),
 		Event:           event,
 		Venue:           venue,
 		VenueID:         venueID,

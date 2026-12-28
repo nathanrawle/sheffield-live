@@ -77,38 +77,7 @@ type Candidate struct {
 	Provenance                        string
 }
 
-type CandidateInput struct {
-	CanonicalEventID                  int64
-	ExistingEventID                   int64
-	ExternalID                        string
-	ExternalIDSourceIdentityDisabled  bool
-	Name                              string
-	VenueSlug                         string
-	VenueText                         string `json:"-"`
-	VenueLocationRaw                  string `json:"-"`
-	RoomText                          string `json:"-"`
-	Rooms                             []domain.VenueRoom
-	StartAt                           string
-	EndAt                             string
-	Genre                             string
-	Status                            string
-	Description                       string
-	StartAtInferred                   bool
-	StartAtBasis                      string
-	ImageURL                          string
-	ImageSourceURL                    string
-	ImageAlt                          string
-	ImageWidth                        int
-	ImageHeight                       int
-	ImageFocusX                       int
-	ImageFocusY                       int
-	SourceName                        string
-	SourceURL                         string
-	SourceURLSourceIdentityDisabled   bool
-	CalendarURL                       string
-	CalendarURLSourceIdentityDisabled bool
-	Provenance                        string
-}
+type CandidateInput = Candidate
 
 func ParseOriginImportRunID(notes string) (int64, bool) {
 	for _, phrase := range []string{"manual ingest run ", "import run "} {
