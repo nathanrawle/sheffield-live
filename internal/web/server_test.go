@@ -2830,7 +2830,7 @@ func TestAdminEventReviewDetailShowsSupersededByClusterLink(t *testing.T) {
 	}
 
 	body := renderPath(t, server, "/admin/event-review/62")
-	assertContains(t, body, "cluster #99")
+	assertContains(t, body, `<a href="/admin/event-review/99">cluster #99</a>`)
 	assertContains(t, body, "Resolution")
 	assertContains(t, body, "superseded")
 }
