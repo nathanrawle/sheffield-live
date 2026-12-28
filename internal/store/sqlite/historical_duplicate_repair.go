@@ -19,8 +19,6 @@ import (
 	seedstore "sheffield-live/internal/store"
 )
 
-const historicalDuplicateRepairMaxWindow = 75 * time.Minute
-
 const (
 	historicalDuplicateRepairSourceName        = "Historical duplicate repair"
 	historicalDuplicateRepairSourceURL         = "sqlite:historical-duplicate-repair"
@@ -62,8 +60,7 @@ var historicalDuplicateRepairRepeatMarkerPatterns = []*regexp.Regexp{
 }
 
 type HistoricalDuplicateRepairOptions struct {
-	Apply      bool
-	NearWindow time.Duration
+	Apply bool
 }
 
 type HistoricalDuplicateRepairReport struct {
@@ -155,13 +152,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 	if s == nil || s.db == nil {
 		return report, errors.New("sqlite store is not open")
 	}
-	window := opts.NearWindow
-	if window <= 0 {
-		window = historicalDuplicateRepairMaxWindow
-	}
-	if window > historicalDuplicateRepairMaxWindow {
-		return report, fmt.Errorf("historical duplicate near window must not exceed %s", historicalDuplicateRepairMaxWindow)
-	}
+	const window = 75 * time.Minute
 	report.WindowMinutes = int(window / time.Minute)
 
 	var err error
