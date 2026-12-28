@@ -119,6 +119,44 @@ func TestExtractSidneyAndMatildaRoomEvidence(t *testing.T) {
 	assertRoomEvidence(t, got["url:https://www.sidneyandmatilda.com/events/new-space"], "COURTYARD STAGE", []RoomCandidate{{Slug: "courtyard-stage", Name: "Courtyard Stage"}})
 }
 
+func TestSidneyRoomEvidenceExcerptSelection(t *testing.T) {
+	factory := RoomCandidate{Slug: "factory", Name: "Factory"}
+	gallery := RoomCandidate{Slug: "gallery", Name: "Gallery"}
+	basement := RoomCandidate{Slug: "basement", Name: "Basement"}
+	courtyard := RoomCandidate{Slug: "courtyard-stage", Name: "Courtyard Stage"}
+	for _, tc := range []struct {
+		excerpt string
+		text    string
+		rooms   []RoomCandidate
+	}{
+		{"<p>Live music</p>", "", nil},
+		{"<p>Doors 7pm</p>", "", nil},
+		{"<p>Drum and bass</p>", "", nil},
+		{"<p>Join us tonight</p>", "", nil},
+		{"<p>Live music</p><p>FACTORY</p>", "FACTORY", []RoomCandidate{factory}},
+		{"<p>Doors 7pm</p><p>Drum and bass</p><p>Gallery</p>", "Gallery", []RoomCandidate{gallery}},
+		{"<p>Across the whole venue</p><p>factory</p>", "factory", []RoomCandidate{factory}},
+		{"<p>Whole Venue</p>", "Whole Venue", nil},
+		{"<p>gallery And Basement</p>", "gallery And Basement", []RoomCandidate{gallery, basement}},
+		{"<p>Factory &amp; COURTYARD STAGE</p>", "Factory & COURTYARD STAGE", []RoomCandidate{factory, courtyard}},
+		{"<p>TICKETS</p><p>FREE ENTRY</p><p>SOLD OUT</p><p>HTTP</p>", "", nil},
+	} {
+		t.Run(tc.excerpt, func(t *testing.T) {
+			body := []byte(`<article class="eventlist-event"><a href="/events/show">Show</a>
+				<div class="eventlist-excerpt">` + tc.excerpt + `</div></article>`)
+			got := ExtractSidneyAndMatildaRoomEvidence("https://www.sidneyandmatilda.com/events/", body)
+			if tc.text == "" {
+				if len(got) != 0 {
+					t.Fatalf("unexpected room evidence: %#v", got)
+				}
+				return
+			}
+			assertRoomEvidence(t, got["url:https://www.sidneyandmatilda.com/events/show"], tc.text, tc.rooms)
+			assertRoomEvidence(t, got[roomEvidenceTitleKey("Show")], tc.text, tc.rooms)
+		})
+	}
+}
+
 func TestSidneyRoomEvidenceSuppressesAmbiguousTitleFallback(t *testing.T) {
 	body := []byte(`
 		<article class="eventlist-event">
