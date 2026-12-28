@@ -85,7 +85,6 @@ type RoomAdminStore interface {
 	UpdateProvisionalVenueRoom(ctx context.Context, input store.RoomUpdateInput) error
 }
 
-const adminReviewHistoryLimit = 50
 const adminEventReviewHistoryLimit = 50
 
 type ImportRunEventReviewClusterStore interface {
@@ -925,23 +924,6 @@ func (s *Server) routeHTTP(w http.ResponseWriter, r *http.Request) {
 func methodNotAllowedAllowGet(w http.ResponseWriter) {
 	w.Header().Set("Allow", http.MethodGet)
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-}
-
-func parsePositivePathID(rawID string) (int64, bool) {
-	rawID = strings.TrimSpace(rawID)
-	if rawID == "" {
-		return 0, false
-	}
-	for _, r := range rawID {
-		if r < '0' || r > '9' {
-			return 0, false
-		}
-	}
-	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, false
-	}
-	return id, true
 }
 
 type responseLogWriter struct {
