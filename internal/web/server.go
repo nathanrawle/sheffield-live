@@ -1766,8 +1766,8 @@ func (s *Server) postAdminRoomDecision(w http.ResponseWriter, r *http.Request, v
 
 func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) (store.RoomUpdateInput, error) {
 	input := store.RoomUpdateInput{
-		VenueSlug: strings.TrimSpace(venueSlug),
-		Slug:      strings.TrimSpace(roomSlug),
+		VenueSlug: venueSlug,
+		Slug:      roomSlug,
 		Name:      strings.TrimSpace(form.Get("name")),
 	}
 	if rawSortOrder := strings.TrimSpace(form.Get("sort_order")); rawSortOrder != "" {
@@ -1777,12 +1777,6 @@ func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) 
 		}
 		input.SortOrder = sortOrder
 	}
-	if input.VenueSlug == "" {
-		return store.RoomUpdateInput{}, fmt.Errorf("room venue slug is required")
-	}
-	if input.Slug == "" {
-		return store.RoomUpdateInput{}, fmt.Errorf("room slug is required")
-	}
 	if input.Name == "" {
 		return store.RoomUpdateInput{}, fmt.Errorf("room name is required")
 	}
@@ -1791,7 +1785,7 @@ func provisionalRoomUpdateFromForm(venueSlug, roomSlug string, form url.Values) 
 
 func provisionalVenueUpdateFromForm(slug string, form url.Values) (store.VenueUpdateInput, error) {
 	input := store.VenueUpdateInput{
-		Slug:          strings.TrimSpace(slug),
+		Slug:          slug,
 		Name:          strings.TrimSpace(form.Get("name")),
 		Address:       strings.TrimSpace(form.Get("address")),
 		Neighbourhood: strings.TrimSpace(form.Get("neighbourhood")),
@@ -1806,9 +1800,6 @@ func provisionalVenueUpdateFromForm(slug string, form url.Values) (store.VenueUp
 		input.CoverageKind = domain.CoverageKindProgram
 	default:
 		return store.VenueUpdateInput{}, fmt.Errorf("invalid coverage kind")
-	}
-	if input.Slug == "" {
-		return store.VenueUpdateInput{}, fmt.Errorf("venue slug is required")
 	}
 	return input, nil
 }
