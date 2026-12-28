@@ -46,14 +46,14 @@ func TestImportSourceTargetChoicesAreScopedToLinkedEvent(t *testing.T) {
 			shared := mustImportExistingTarget(t, targets, 1, event, seedstore.EventReviewImportTargetBasisSourceIdentity)
 			separate := mustImportExistingTarget(t, targets, 1, other, seedstore.EventReviewImportTargetBasisSourceIdentity)
 			const unselected = "source identity is not selected"
-			if !slices.Equal(shared.SourceIdentityKeys, tc.wantKeys) || hasString(shared.BlockingReasons, unselected) != tc.blocked {
+			if !slices.Equal(shared.SourceIdentityKeys, tc.wantKeys) || slices.Contains(shared.BlockingReasons, unselected) != tc.blocked {
 				t.Fatalf("shared target = %+v", shared)
 			}
-			if !slices.Equal(separate.SourceIdentityKeys, []string{"c"}) || hasString(separate.BlockingReasons, unselected) != (tc.choices != nil) {
+			if !slices.Equal(separate.SourceIdentityKeys, []string{"c"}) || slices.Contains(separate.BlockingReasons, unselected) != (tc.choices != nil) {
 				t.Fatalf("separate target = %+v", separate)
 			}
 			for _, target := range targets {
-				if !hasString(target.BlockingReasons, "hard target signals disagree") {
+				if !slices.Contains(target.BlockingReasons, "hard target signals disagree") {
 					t.Fatalf("missing disagreement blocker on %+v", target)
 				}
 			}
@@ -367,7 +367,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 		t.Fatalf("insert title repair separation: %v", err)
 	}
 	separatedConflictDetail := mustLoadEventReviewCluster(t, st, conflictClusterID)
-	if got := separatedConflictDetail.TitleRepairReadiness; got == nil || got.SlugConflictResolutionAvailable || !hasString(got.BlockingReasons, "target slug conflict is already marked separate") {
+	if got := separatedConflictDetail.TitleRepairReadiness; got == nil || got.SlugConflictResolutionAvailable || !slices.Contains(got.BlockingReasons, "target slug conflict is already marked separate") {
 		t.Fatalf("separated slug conflict readiness = %#v", got)
 	}
 
@@ -434,7 +434,7 @@ func TestEventReviewReadModelsHistoricalDuplicateReadiness(t *testing.T) {
 	if readiness.CanResolveLiveActions {
 		t.Fatalf("can resolve live actions = true, want blocked; blockers=%#v", readiness.LiveActionBlockingReasons)
 	}
-	if !hasString(readiness.LiveActionBlockingReasons, "slug alias already points to a different event") {
+	if !slices.Contains(readiness.LiveActionBlockingReasons, "slug alias already points to a different event") {
 		t.Fatalf("live action blockers = %#v, want slug alias blocker", readiness.LiveActionBlockingReasons)
 	}
 	if !readiness.CanKeepAllSeparate || len(readiness.KeepSeparateBlockingReasons) != 0 {
@@ -598,7 +598,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if detail.ImportReadiness.CandidateCount != 2 || detail.ImportReadiness.NewListingScope {
 			t.Fatalf("multi evidence readiness = %#v", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.BlockingReasons, "multiple active evidence rows are present") {
+		if !slices.Contains(detail.ImportReadiness.BlockingReasons, "multiple active evidence rows are present") {
 			t.Fatalf("multi evidence blockers = %#v", detail.ImportReadiness.BlockingReasons)
 		}
 	})
@@ -660,7 +660,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if selectedReadiness.Eligible {
 			t.Fatalf("selected candidate readiness = %#v, want blocked", selectedReadiness)
 		}
-		if !hasString(selectedReadiness.BlockingReasons, "no selected source identity choices") {
+		if !slices.Contains(selectedReadiness.BlockingReasons, "no selected source identity choices") {
 			t.Fatalf("selected candidate readiness blockers = %#v", selectedReadiness.BlockingReasons)
 		}
 	})
@@ -680,7 +680,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, evidenceID, existingEventID, seedstore.EventReviewImportTargetBasisExactIdentity)
-		if !hasString(target.BlockingReasons, "no selected source identity choices") {
+		if !slices.Contains(target.BlockingReasons, "no selected source identity choices") {
 			t.Fatalf("no-selected exact target blockers = %#v, want source-choice blocker", target.BlockingReasons)
 		}
 	})
@@ -710,14 +710,14 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if selectedReadiness.Eligible {
 			t.Fatalf("selected candidate readiness = %#v, want blocked", selectedReadiness)
 		}
-		if !hasString(selectedReadiness.BlockingReasons, "selected source identity choices span multiple candidates") {
+		if !slices.Contains(selectedReadiness.BlockingReasons, "selected source identity choices span multiple candidates") {
 			t.Fatalf("selected candidate readiness blockers = %#v", selectedReadiness.BlockingReasons)
 		}
 		if len(selectedReadiness.SelectedSourceKeys) != 2 {
 			t.Fatalf("selected candidate selected source keys = %#v, want 2", selectedReadiness.SelectedSourceKeys)
 		}
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, evidenceIDs[0], existingEventID, seedstore.EventReviewImportTargetBasisExactIdentity)
-		if !hasString(target.BlockingReasons, "selected source identity choices span multiple candidates") {
+		if !slices.Contains(target.BlockingReasons, "selected source identity choices span multiple candidates") {
 			t.Fatalf("multi-selected target blockers = %#v, want multi-selected blocker", target.BlockingReasons)
 		}
 	})
@@ -830,7 +830,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if selectedReadiness.Eligible {
 			t.Fatalf("malformed selected candidate readiness = %#v, want blocked", selectedReadiness)
 		}
-		if !hasString(selectedReadiness.BlockingReasons, "selected candidate payload could not be parsed") {
+		if !slices.Contains(selectedReadiness.BlockingReasons, "selected candidate payload could not be parsed") {
 			t.Fatalf("malformed selected candidate blockers = %#v", selectedReadiness.BlockingReasons)
 		}
 		if selectedReadiness.EvidenceID != evidenceID || selectedReadiness.EvidenceFingerprint == "" || len(selectedReadiness.SelectedSourceKeys) != 1 || len(selectedReadiness.SourceKeys) != 1 {
@@ -983,7 +983,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if selectedReadiness.Eligible {
 			t.Fatalf("selected candidate readiness = %#v, want blocked", selectedReadiness)
 		}
-		if !hasString(selectedReadiness.BlockingReasons, "selected candidate exact identity already links to live event") || !hasString(selectedReadiness.BlockingReasons, "selected candidate source identity already links to live event") {
+		if !slices.Contains(selectedReadiness.BlockingReasons, "selected candidate exact identity already links to live event") || !slices.Contains(selectedReadiness.BlockingReasons, "selected candidate source identity already links to live event") {
 			t.Fatalf("selected candidate readiness blockers = %#v", selectedReadiness.BlockingReasons)
 		}
 		if len(selectedReadiness.SelectedSourceKeys) != 1 {
@@ -1001,7 +1001,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("load empty import cluster: ok=%v, err=%v", ok, err)
 		}
 		reasons := detail.ImportReadiness.ComparisonBlockingReasons
-		if !hasString(reasons, "comparison requires at least two active evidence rows") || hasString(reasons, "payload could not be parsed") {
+		if !slices.Contains(reasons, "comparison requires at least two active evidence rows") || slices.Contains(reasons, "payload could not be parsed") {
 			t.Fatalf("empty comparison blockers = %q", reasons)
 		}
 	})
@@ -1019,13 +1019,13 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("malformed import readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if len(detail.ImportReadiness.PayloadWarnings) == 0 || !hasString(detail.ImportReadiness.BlockingReasons, "payload could not be parsed") {
+		if len(detail.ImportReadiness.PayloadWarnings) == 0 || !slices.Contains(detail.ImportReadiness.BlockingReasons, "payload could not be parsed") {
 			t.Fatalf("malformed readiness = %#v", detail.ImportReadiness)
 		}
 		if detail.ImportReadiness.CandidateComparisonScope {
 			t.Fatalf("malformed comparison readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.ComparisonBlockingReasons, "payload could not be parsed") {
+		if !slices.Contains(detail.ImportReadiness.ComparisonBlockingReasons, "payload could not be parsed") {
 			t.Fatalf("malformed comparison blockers = %#v", detail.ImportReadiness.ComparisonBlockingReasons)
 		}
 		if len(detail.ImportReadiness.CandidateIdentityStatuses) != 1 {
@@ -1042,7 +1042,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("malformed source key = %#v", status.SourceKeys[0])
 		}
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, evidenceID, existingEventID, seedstore.EventReviewImportTargetBasisExactIdentity)
-		if !hasString(target.BlockingReasons, "candidate payload could not be materialized") {
+		if !slices.Contains(target.BlockingReasons, "candidate payload could not be materialized") {
 			t.Fatalf("malformed exact target blockers = %#v, want materialization blocker", target.BlockingReasons)
 		}
 	})
@@ -1054,7 +1054,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("terminal readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.BlockingReasons, "cluster is not open") {
+		if !slices.Contains(detail.ImportReadiness.BlockingReasons, "cluster is not open") {
 			t.Fatalf("terminal blockers = %#v", detail.ImportReadiness.BlockingReasons)
 		}
 	})
@@ -1066,13 +1066,13 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if detail.ImportReadiness.NewListingScope {
 			t.Fatalf("blocked readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.BlockingReasons, "canonical event is already set") || !hasString(detail.ImportReadiness.BlockingReasons, "evidence already references existing event") {
+		if !slices.Contains(detail.ImportReadiness.BlockingReasons, "canonical event is already set") || !slices.Contains(detail.ImportReadiness.BlockingReasons, "evidence already references existing event") {
 			t.Fatalf("blocked readiness blockers = %#v", detail.ImportReadiness.BlockingReasons)
 		}
 		if detail.ImportReadiness.CandidateComparisonScope {
 			t.Fatalf("blocked comparison readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.ComparisonBlockingReasons, "canonical event is already set") || !hasString(detail.ImportReadiness.ComparisonBlockingReasons, "evidence already references existing event") {
+		if !slices.Contains(detail.ImportReadiness.ComparisonBlockingReasons, "canonical event is already set") || !slices.Contains(detail.ImportReadiness.ComparisonBlockingReasons, "evidence already references existing event") {
 			t.Fatalf("blocked comparison blockers = %#v", detail.ImportReadiness.ComparisonBlockingReasons)
 		}
 	})
@@ -1093,11 +1093,11 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &withheldEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&withheldEventID})
 		detail := mustLoadEventReviewClusterWithImportReadiness(t, st, clusterID)
 		target := mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, detail.Evidence[0].EvidenceID, withheldEventID, seedstore.EventReviewImportTargetBasisCanonicalEvent)
-		if !hasString(target.BlockingReasons, "target event is not live/non-withheld") {
+		if !slices.Contains(target.BlockingReasons, "target event is not live/non-withheld") {
 			t.Fatalf("withheld canonical target blockers = %#v, want target state blocker", target.BlockingReasons)
 		}
 		target = mustImportExistingTarget(t, detail.ImportReadiness.ExistingEventTargets, detail.Evidence[0].EvidenceID, withheldEventID, seedstore.EventReviewImportTargetBasisEvidenceEvent)
-		if !hasString(target.BlockingReasons, "target event is not live/non-withheld") {
+		if !slices.Contains(target.BlockingReasons, "target event is not live/non-withheld") {
 			t.Fatalf("withheld evidence target blockers = %#v, want target state blocker", target.BlockingReasons)
 		}
 	})
@@ -1152,7 +1152,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			if detail.ImportReadiness.NewListingScope {
 				t.Fatalf("blocked readiness = %#v, want blocked", detail.ImportReadiness)
 			}
-			if !hasString(detail.ImportReadiness.BlockingReasons, tc.wantBlock) {
+			if !slices.Contains(detail.ImportReadiness.BlockingReasons, tc.wantBlock) {
 				t.Fatalf("blocked readiness blockers = %#v, want %q", detail.ImportReadiness.BlockingReasons, tc.wantBlock)
 			}
 			if tc.name == "invalid start" && countString(detail.ImportReadiness.BlockingReasons, tc.wantBlock) != 1 {
@@ -2164,15 +2164,6 @@ func insertEventReviewClusterAt(t *testing.T, db *sql.DB, status string, staging
 		t.Fatalf("insert event review cluster: %v", err)
 	}
 	return clusterID
-}
-
-func hasString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
 
 func countString(values []string, want string) int {
