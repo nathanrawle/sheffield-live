@@ -718,23 +718,13 @@
     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
     <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
     <input type="hidden" name="action" value="resolve_title_slug_conflict">
-    <input type="hidden" name="mode" value="merge_duplicate">
     <input type="hidden" name="original_canonical_event_id" value="{{.CanonicalEventID}}">
     <input type="hidden" name="slug_conflict_event_id" value="{{.SlugConflictEventID}}">
     <input type="hidden" name="draft_title" value="{{.DraftTitle}}">
     <input type="hidden" name="draft_slug" value="{{.DraftSlug}}">
-    <button type="submit" class="button">Merge duplicate and apply title</button>
-  </form>
-  <form method="post" class="review-form">
-    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-    <input type="hidden" name="expected_version" value="{{$.EventReviewDetail.Summary.Version}}">
-    <input type="hidden" name="action" value="resolve_title_slug_conflict">
-    <input type="hidden" name="mode" value="keep_separate_no_change">
-    <input type="hidden" name="original_canonical_event_id" value="{{.CanonicalEventID}}">
-    <input type="hidden" name="slug_conflict_event_id" value="{{.SlugConflictEventID}}">
-    <input type="hidden" name="draft_title" value="{{.DraftTitle}}">
-    <input type="hidden" name="draft_slug" value="{{.DraftSlug}}">
-    <button type="submit" class="button">Keep separate without title change</button>
+    <button type="submit" class="button" name="mode" value="merge_duplicate">Merge duplicate and apply title</button>
+    <br>
+    <button type="submit" class="button" name="mode" value="keep_separate_no_change">Keep separate without title change</button>
   </form>
   {{end}}
 </section>
