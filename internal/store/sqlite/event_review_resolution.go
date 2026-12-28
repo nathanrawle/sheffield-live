@@ -237,7 +237,11 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 			return err
 		}
 
-		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, &repairRunID, nil, nil, nil, nil, nil, nil, appliedActions, now)
+		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+			TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+			RepairRunID:        &repairRunID,
+			AppliedLiveActions: appliedActions,
+		})
 		if err != nil {
 			return err
 		}
@@ -308,7 +312,10 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err := updateEventTitleTx(ctx, tx, readiness.CanonicalEventID, readiness.DraftSlug, readiness.DraftTitle, now); err != nil {
 			return err
 		}
-		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, nil, nil, nil, &applied, nil, now)
+		snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+			TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+			AppliedTitleRepair: &applied,
+		})
 		if err != nil {
 			return err
 		}
@@ -499,7 +506,12 @@ func (s *Store) ResolveHistoricalDuplicateWithActions(ctx context.Context, input
 	}
 	snapshotCluster := cluster
 	snapshotCluster.CanonicalEventID = &input.CanonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, &repairRunID, nil, nil, nil, nil, appliedSeparations, nil, appliedActions, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:       seedstore.EventReviewResolutionStatusResolved,
+		RepairRunID:        &repairRunID,
+		AppliedSeparations: appliedSeparations,
+		AppliedLiveActions: appliedActions,
+	})
 	if err != nil {
 		return err
 	}
@@ -551,7 +563,11 @@ func resolveHistoricalDuplicateKeepSeparateTx(ctx context.Context, tx interface 
 		})
 	}
 	applied := &eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot{KeptEvents: keptEvents}
-	snapshot, err := marshalEventReviewHistoricalDuplicateKeepSeparateResolutionSnapshot(cluster, appliedSeparations, applied, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:                  seedstore.EventReviewResolutionStatusResolved,
+		AppliedSeparations:            appliedSeparations,
+		AppliedHistoricalKeepSeparate: applied,
+	})
 	if err != nil {
 		return err
 	}
@@ -821,7 +837,11 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 
 	snapshotCluster := cluster
 	snapshotCluster.CanonicalEventID = &resolvedCanonicalEventID
-	snapshot, err := marshalEventReviewTitleSlugConflictResolutionSnapshot(snapshotCluster, appliedSeparations, &applied, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:             seedstore.EventReviewResolutionStatusResolved,
+		AppliedSeparations:       appliedSeparations,
+		AppliedTitleSlugConflict: &applied,
+	})
 	if err != nil {
 		return err
 	}
@@ -1252,7 +1272,10 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 		SourceURL:  candidateInput.SourceURL,
 		EvidenceID: evidence.EvidenceID,
 	}
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, &applied, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:         seedstore.EventReviewResolutionStatusResolved,
+		AppliedImportListing: &applied,
+	})
 	if err != nil {
 		return err
 	}
@@ -1463,7 +1486,10 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	snapshotCluster := cluster
 	canonicalEventID := targetRecord.ID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, &applied, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:            seedstore.EventReviewResolutionStatusResolved,
+		AppliedSupportingSource: &applied,
+	})
 	if err != nil {
 		return err
 	}
@@ -2003,7 +2029,11 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	snapshotCluster := cluster
 	canonicalEventID := eventID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, &appliedListing, nil, nil, appliedSeparations, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:         seedstore.EventReviewResolutionStatusResolved,
+		AppliedImportListing: &appliedListing,
+		AppliedSeparations:   appliedSeparations,
+	})
 	if err != nil {
 		return err
 	}
@@ -2291,7 +2321,10 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 	snapshotCluster := cluster
 	canonicalEventID := record.ID
 	snapshotCluster.CanonicalEventID = &canonicalEventID
-	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, seedstore.EventReviewResolutionStatusResolved, "", nil, nil, nil, nil, nil, &appliedSnapshot, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(snapshotCluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:               seedstore.EventReviewResolutionStatusResolved,
+		AppliedAuthoritativeImport: &appliedSnapshot,
+	})
 	if err != nil {
 		return err
 	}
@@ -2486,7 +2519,10 @@ func (s *Store) DiscardEventReviewCluster(ctx context.Context, input seedstore.E
 	}
 
 	now := time.Now().UTC()
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusDiscarded, reason, nil, nil, nil, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:  seedstore.EventReviewResolutionStatusDiscarded,
+		DiscardReason: reason,
+	})
 	if err != nil {
 		return err
 	}
@@ -2664,7 +2700,10 @@ func loadEventReviewClusterTx(ctx context.Context, q queryer, clusterID int64) (
 }
 
 func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seedstore.EventReviewCluster, supersededByClusterID int64, now time.Time) error {
-	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, seedstore.EventReviewResolutionStatusSuperseded, "", &supersededByClusterID, nil, nil, nil, nil, nil, nil, nil, nil, now)
+	snapshot, err := marshalEventReviewResolutionSnapshot(cluster, now, eventReviewResolutionSnapshot{
+		TargetStatus:          seedstore.EventReviewResolutionStatusSuperseded,
+		SupersededByClusterID: supersededByClusterID,
+	})
 	if err != nil {
 		return err
 	}
@@ -2691,66 +2730,14 @@ func supersedeEventReviewClusterTx(ctx context.Context, tx execer, cluster seeds
 	return nil
 }
 
-func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, targetStatus seedstore.EventReviewResolutionStatus, discardReason string, supersededByClusterID *int64, repairRunID *int64, appliedAutoResolution *eventReviewResolutionAppliedAutoResolutionSnapshot, appliedImportListing *eventReviewResolutionAppliedImportListingSnapshot, appliedSupportingSource *eventReviewResolutionAppliedSupportingSourceSnapshot, appliedAuthoritativeImport *eventReviewResolutionAppliedAuthoritativeImportSnapshot, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedTitleRepair *eventReviewResolutionAppliedTitleRepairSnapshot, appliedLiveActions []eventReviewResolutionAppliedLiveActionSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                  cluster.ID,
-		ExpectedVersion:            cluster.Version,
-		CurrentVersion:             cluster.Version,
-		CurrentStatus:              cluster.Status,
-		TargetStatus:               targetStatus,
-		DiscardReason:              strings.TrimSpace(discardReason),
-		CanonicalEventID:           cluster.CanonicalEventID,
-		RepairRunID:                repairRunID,
-		AppliedAutoResolution:      appliedAutoResolution,
-		AppliedImportListing:       appliedImportListing,
-		AppliedSupportingSource:    appliedSupportingSource,
-		AppliedAuthoritativeImport: appliedAuthoritativeImport,
-		AppliedSeparations:         appliedSeparations,
-		AppliedTitleRepair:         appliedTitleRepair,
-		AppliedLiveActions:         appliedLiveActions,
-		RecordedAt:                 formatRFC3339UTC(now),
-	}
-	if supersededByClusterID != nil {
-		snapshot.SupersededByClusterID = *supersededByClusterID
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-func marshalEventReviewTitleSlugConflictResolutionSnapshot(cluster seedstore.EventReviewCluster, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedTitleSlugConflict *eventReviewResolutionAppliedTitleSlugConflictSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                cluster.ID,
-		ExpectedVersion:          cluster.Version,
-		CurrentVersion:           cluster.Version,
-		CurrentStatus:            cluster.Status,
-		TargetStatus:             seedstore.EventReviewResolutionStatusResolved,
-		CanonicalEventID:         cluster.CanonicalEventID,
-		AppliedSeparations:       appliedSeparations,
-		AppliedTitleSlugConflict: appliedTitleSlugConflict,
-		RecordedAt:               formatRFC3339UTC(now),
-	}
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-func marshalEventReviewHistoricalDuplicateKeepSeparateResolutionSnapshot(cluster seedstore.EventReviewCluster, appliedSeparations []eventReviewResolutionAppliedSeparationSnapshot, appliedHistoricalKeepSeparate *eventReviewResolutionAppliedHistoricalKeepSeparateSnapshot, now time.Time) (string, error) {
-	snapshot := eventReviewResolutionSnapshot{
-		ClusterID:                     cluster.ID,
-		ExpectedVersion:               cluster.Version,
-		CurrentVersion:                cluster.Version,
-		CurrentStatus:                 cluster.Status,
-		TargetStatus:                  seedstore.EventReviewResolutionStatusResolved,
-		CanonicalEventID:              cluster.CanonicalEventID,
-		AppliedSeparations:            appliedSeparations,
-		AppliedHistoricalKeepSeparate: appliedHistoricalKeepSeparate,
-		RecordedAt:                    formatRFC3339UTC(now),
-	}
+func marshalEventReviewResolutionSnapshot(cluster seedstore.EventReviewCluster, now time.Time, snapshot eventReviewResolutionSnapshot) (string, error) {
+	snapshot.ClusterID = cluster.ID
+	snapshot.ExpectedVersion = cluster.Version
+	snapshot.CurrentVersion = cluster.Version
+	snapshot.CurrentStatus = cluster.Status
+	snapshot.CanonicalEventID = cluster.CanonicalEventID
+	snapshot.DiscardReason = strings.TrimSpace(snapshot.DiscardReason)
+	snapshot.RecordedAt = formatRFC3339UTC(now)
 	data, err := json.Marshal(snapshot)
 	if err != nil {
 		return "", err
