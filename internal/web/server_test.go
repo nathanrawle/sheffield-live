@@ -1929,10 +1929,7 @@ func TestAdminEventReviewDetailAcceptsSelectedImportCandidate(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/92", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/92", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2005,10 +2002,7 @@ func TestAdminEventReviewDetailRejectsIneligibleSelectedImportCandidateResolutio
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
 
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/93", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/93", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
@@ -2188,10 +2182,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNewListing(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/73", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/73", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2266,10 +2257,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewSupportingSource(t *testing.T)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/74", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/74", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2353,10 +2341,7 @@ func TestAdminEventReviewDetailAcceptsImportReviewNearTitleSeparate(t *testing.T
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/76", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/76", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2429,10 +2414,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImport(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/77", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/77", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2500,10 +2482,7 @@ func TestAdminEventReviewDetailAppliesAuthoritativeImportWithExpectedTarget(t *t
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/78", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/78", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2577,10 +2556,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2619,10 +2595,7 @@ func TestAdminEventReviewDetailSavesSourceIdentityChoicesAndRedirects(t *testing
 		t.Fatalf("second source identity choice = %#v", got)
 	}
 
-	redirectReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89?source_identity_choices_saved=1", nil)
-	redirectReq.AddCookie(cookie)
-	redirectRR := httptest.NewRecorder()
-	server.ServeHTTP(redirectRR, redirectReq)
+	redirectRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89?source_identity_choices_saved=1", nil, cookie)
 	if redirectRR.Code != http.StatusOK {
 		t.Fatalf("redirect detail status = %d, want %d", redirectRR.Code, http.StatusOK)
 	}
@@ -2684,10 +2657,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesIgnoresQueryStringSelections(t
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/90", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/90", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -2791,10 +2761,7 @@ func TestAdminEventReviewSaveSourceIdentityChoicesRejectsInvalidFormsAndStoreErr
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
 
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/89", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/89", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
@@ -3091,10 +3058,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3124,10 +3088,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 		t.Fatalf("discard input = %#v", store.discardInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_discarded=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_discarded=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3159,10 +3120,7 @@ func TestAdminEventReviewDiscardRejectsInvalidForms(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
@@ -3241,10 +3199,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3274,10 +3229,7 @@ func TestAdminEventReviewSupersedePostsAndRedirects(t *testing.T) {
 		t.Fatalf("supersede input = %#v", store.supersedeInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_superseded=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_superseded=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3318,10 +3270,7 @@ func TestAdminEventReviewSupersedeRejectsInvalidFormsAndCSRF(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
@@ -3391,10 +3340,7 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
 
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3460,10 +3406,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3492,10 +3435,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 		t.Fatalf("resolve input = %#v", store.resolveInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_resolved=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_resolved=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3530,10 +3470,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateKeepSeparatePostsAndRedirects
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3599,10 +3536,7 @@ func TestAdminEventReviewResolveHistoricalDuplicateActionsPostsAndRedirects(t *t
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3682,10 +3616,7 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3714,10 +3645,7 @@ func TestAdminEventReviewResolveTitleRepairPostsAndRedirects(t *testing.T) {
 		t.Fatalf("resolve input = %#v", store.resolveInput)
 	}
 
-	queueReq := httptest.NewRequest(http.MethodGet, "/admin/review?event_review_resolved=1", nil)
-	queueReq.AddCookie(cookie)
-	queueRR := httptest.NewRecorder()
-	server.ServeHTTP(queueRR, queueReq)
+	queueRR := requestPath(t, server, http.MethodGet, "/admin/review?event_review_resolved=1", nil, cookie)
 	if queueRR.Code != http.StatusOK {
 		t.Fatalf("queue status = %d, want %d", queueRR.Code, http.StatusOK)
 	}
@@ -3765,10 +3693,7 @@ func TestAdminEventReviewResolveTitleSlugConflictPostsAndRedirects(t *testing.T)
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/42", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/42", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3840,10 +3765,7 @@ func TestAdminEventReviewResolveLiveActionsRejectsTitleRepairCluster(t *testing.
 		t.Fatalf("new server: %v", err)
 	}
 	cookie, _ := loginAdmin(t, server, "/admin/review")
-	getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-	getReq.AddCookie(cookie)
-	getRR := httptest.NewRecorder()
-	server.ServeHTTP(getRR, getReq)
+	getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 	if getRR.Code != http.StatusOK {
 		t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 	}
@@ -3911,10 +3833,7 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 				t.Fatalf("new server: %v", err)
 			}
 			cookie, _ := loginAdmin(t, server, "/admin/review")
-			getReq := httptest.NewRequest(http.MethodGet, "/admin/event-review/41", nil)
-			getReq.AddCookie(cookie)
-			getRR := httptest.NewRecorder()
-			server.ServeHTTP(getRR, getReq)
+			getRR := requestPath(t, server, http.MethodGet, "/admin/event-review/41", nil, cookie)
 			if getRR.Code != http.StatusOK {
 				t.Fatalf("detail status = %d, want %d", getRR.Code, http.StatusOK)
 			}
