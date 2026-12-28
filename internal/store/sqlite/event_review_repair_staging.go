@@ -41,11 +41,8 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		return result, err
 	}
 	if ok && cluster.Status != seedstore.EventReviewClusterStatusOpen {
-		evidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
-		seenEvidenceIDs := make(map[int64]struct{}, len(normalizedInput.Evidence))
 		effectiveClusterID := cluster.ID
 		effectiveClusterStatus := cluster.Status
-		effectiveClusterVersion := cluster.Version
 		for _, stageInput := range normalizedInput.Evidence {
 			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, runRef, cluster, legacyInput, now)
@@ -55,32 +52,23 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			if evidenceResult.ClusterID != 0 {
 				effectiveClusterID = evidenceResult.ClusterID
 				effectiveClusterStatus = evidenceResult.ClusterStatus
-				effectiveClusterVersion = evidenceResult.Version
-			}
-			if _, ok := seenEvidenceIDs[evidenceResult.EvidenceID]; !ok {
-				seenEvidenceIDs[evidenceResult.EvidenceID] = struct{}{}
-				evidenceIDs = append(evidenceIDs, evidenceResult.EvidenceID)
 			}
 		}
 		if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, effectiveClusterID, now); err != nil {
 			return result, err
 		}
 		result.ClusterID = effectiveClusterID
-		result.Version = effectiveClusterVersion
 		result.Status = effectiveClusterStatus
 		result.TerminalReused = true
-		result.EvidenceIDs = evidenceIDs
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
 		return result, nil
 	}
 
-	terminalEvidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
 	terminalEvidenceFingerprints := make(map[string]struct{}, len(normalizedInput.Evidence))
 	terminalClusterID := int64(0)
 	terminalClusterStatus := seedstore.EventReviewClusterStatusOpen
-	terminalClusterVersion := 0
 	allTerminalEvidence := len(normalizedInput.Evidence) > 0
 	for _, stageInput := range normalizedInput.Evidence {
 		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
@@ -95,14 +83,10 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			if err != nil {
 				return result, err
 			}
-			if _, seen := terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint]; !seen {
-				terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint] = struct{}{}
-				terminalEvidenceIDs = append(terminalEvidenceIDs, evidenceResult.EvidenceID)
-			}
+			terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint] = struct{}{}
 			if evidenceResult.ClusterID != 0 {
 				terminalClusterID = evidenceResult.ClusterID
 				terminalClusterStatus = evidenceResult.ClusterStatus
-				terminalClusterVersion = evidenceResult.Version
 			}
 			continue
 		}
@@ -117,10 +101,8 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			return result, err
 		}
 		result.ClusterID = terminalClusterID
-		result.Version = terminalClusterVersion
 		result.Status = terminalClusterStatus
 		result.TerminalReused = true
-		result.EvidenceIDs = terminalEvidenceIDs
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
@@ -145,7 +127,6 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if err := updateRepairEventReviewClusterMetadataTx(ctx, tx, cluster.ID, normalizedInput, now); err != nil {
 			return result, err
 		}
-		result.Reused = true
 	}
 
 	evidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
@@ -234,16 +215,14 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, cluster.ID, now); err != nil {
 		return result, err
 	}
-	if result.Reused {
+	if !result.Created {
 		if err := finishOpenEventReviewRestageTx(ctx, tx, &cluster, before, now); err != nil {
 			return result, err
 		}
 	}
 
 	result.ClusterID = cluster.ID
-	result.Version = cluster.Version
 	result.Status = cluster.Status
-	result.EvidenceIDs = evidenceIDs
 	if err := tx.Commit(); err != nil {
 		return result, err
 	}
