@@ -259,7 +259,7 @@ type EventReviewLiveActionInput struct {
 }
 
 type StageRepairEventReviewClusterInput struct {
-	RunRef            EventReviewRunRef
+	RepairRunID       int64
 	StagingKey        string
 	StagingKeyVersion int
 	ConflictType      string

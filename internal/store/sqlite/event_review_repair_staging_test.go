@@ -119,10 +119,7 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	secondEventID := lookupOrInsertTestEvent(t, db, "repair-cluster-second-action")
 
 	input := seedstore.StageRepairEventReviewClusterInput{
-		RunRef: seedstore.EventReviewRunRef{
-			Kind: seedstore.EventReviewRunKindRepair,
-			ID:   runID,
-		},
+		RepairRunID:       runID,
 		StagingKey:        "repair-cluster-key",
 		StagingKeyVersion: 1,
 		ConflictType:      "duplicate_event",
@@ -309,7 +306,7 @@ func TestStageRepairEventReviewClusterRestageReplacesOmittedRows(t *testing.T) {
 	secondEventID := lookupOrInsertTestEvent(t, db, "repair-restage-second")
 
 	first, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-		RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
+		RepairRunID:       runID,
 		StagingKey:        "repair-restage-key",
 		StagingKeyVersion: 1,
 		ConflictType:      "duplicate_event",
@@ -343,7 +340,7 @@ func TestStageRepairEventReviewClusterRestageReplacesOmittedRows(t *testing.T) {
 	}
 
 	second, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-		RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
+		RepairRunID:       runID,
 		StagingKey:        "repair-restage-key",
 		StagingKeyVersion: 1,
 		ConflictType:      "duplicate_event",
@@ -469,14 +466,14 @@ func TestStageRepairEventReviewClusterSameKeyDifferentVersionCreatesDistinctClus
 	}
 
 	firstInput := input
-	firstInput.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runOne}
+	firstInput.RepairRunID = runOne
 	firstInput.StagingKeyVersion = 1
 	first, err := st.StageRepairEventReviewCluster(ctx, firstInput)
 	if err != nil {
 		t.Fatalf("stage version 1 cluster: %v", err)
 	}
 	secondInput := input
-	secondInput.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runTwo}
+	secondInput.RepairRunID = runTwo
 	secondInput.StagingKeyVersion = 2
 	secondInput.Evidence[0].RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runTwo}
 	second, err := st.StageRepairEventReviewCluster(ctx, secondInput)
@@ -567,7 +564,7 @@ func TestStageRepairEventReviewClusterTerminalExactReuseLinksTerminalCluster(t *
 			beforeEvidence := mustCount(t, db, "event_review_evidence")
 
 			result, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-				RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
+				RepairRunID:       runID,
 				StagingKey:        repairKey,
 				StagingKeyVersion: 1,
 				ConflictType:      "new-conflict-type",
@@ -710,7 +707,7 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 			beforeRepairProvenance := mustCount(t, db, "repair_run_event_review_evidence")
 
 			result, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-				RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: runID},
+				RepairRunID:       runID,
 				StagingKey:        repairKey,
 				StagingKeyVersion: 1,
 				ConflictType:      "new-conflict-type",
@@ -874,7 +871,7 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 	}
 }
 
-func TestStageRepairEventReviewClusterRejectsImportRunRef(t *testing.T) {
+func TestStageRepairEventReviewClusterRejectsInvalidRepairRunID(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
@@ -884,21 +881,11 @@ func TestStageRepairEventReviewClusterRejectsImportRunRef(t *testing.T) {
 		}
 	}()
 
-	sourceID := insertStoreTestSource(t, db)
-	runID := mustCreateImportRun(t, st, "import run ref rejection")
-	_, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{
-		RunRef:            seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
-		StagingKey:        "repair-import-reject",
-		StagingKeyVersion: 1,
-		Evidence: []seedstore.StageRepairEventReviewEvidenceInput{
-			{
-				SourceID:            sourceID,
-				EvidenceFingerprint: "repair-import-reject-fingerprint",
-			},
-		},
-	})
-	if err == nil || !strings.Contains(err.Error(), "repair run ref") {
-		t.Fatalf("stage repair cluster error = %v, want repair run ref rejection", err)
+	for _, id := range []int64{0, -1} {
+		_, err := st.StageRepairEventReviewCluster(ctx, seedstore.StageRepairEventReviewClusterInput{RepairRunID: id})
+		if err == nil || err.Error() != "repair run ID is required" {
+			t.Fatalf("repair run ID %d: got %v, want repair run ID is required", id, err)
+		}
 	}
 }
 
