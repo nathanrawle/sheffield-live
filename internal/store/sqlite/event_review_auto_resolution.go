@@ -345,7 +345,7 @@ func autoResolveEventReviewClusterCanonicalExactMatchTx(ctx context.Context, tx 
 		mode = reviewSourceIdentityAuthoritative
 		authority = seedstore.SourceAuthorityAuthoritative
 	}
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, selected.SourceName, selected.SourceURL, "", "", "", selected.CandidateInput, "event_review_canonical_exact_match")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, selected.SourceName, selected.SourceURL, "", "", "", selected.CandidateInput)
 
 	targetRecord, ok, err := loadEventRecordByIDTx(ctx, tx, *cluster.CanonicalEventID)
 	if err != nil {
@@ -467,7 +467,7 @@ func applyCanonicalExactAutoResolutionProvenanceTx(ctx context.Context, tx inter
 			continue
 		}
 		matchingCandidates = append(matchingCandidates, candidate.Candidate)
-		sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, candidate.SourceName, candidate.SourceURL, "", "", "", candidate.CandidateInput, "event_review_canonical_exact_match")
+		sourceCtx := reviewSourceIdentityContextForCandidateInput(reviewSourceIdentitySupporting, candidate.SourceName, candidate.SourceURL, "", "", "", candidate.CandidateInput)
 		resolvedID, found, ambiguous, err := resolveLiveEventIDBySourceIdentitiesTx(ctx, tx, candidate.SourceID, sourceCtx.Identities)
 		if err != nil {
 			return eventRecord{}, false, err
@@ -588,7 +588,7 @@ func autoResolveEventReviewClusterUnanimousDuplicateTx(ctx context.Context, tx i
 		mode = reviewSourceIdentityAuthoritative
 		authority = seedstore.SourceAuthorityAuthoritative
 	}
-	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, selected.SourceName, selected.SourceURL, "", "", "", selected.CandidateInput, "event_review_unanimous_duplicate")
+	sourceCtx := reviewSourceIdentityContextForCandidateInput(mode, selected.SourceName, selected.SourceURL, "", "", "", selected.CandidateInput)
 
 	var record eventRecord
 	var applied bool
