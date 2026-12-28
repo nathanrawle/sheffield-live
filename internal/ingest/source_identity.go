@@ -172,10 +172,6 @@ func SourceIdentityLookupKeys(keys []string) []string {
 	return lookupKeys
 }
 
-func NormalizeDetailURL(raw string) (string, bool) {
-	return normalizeSourceURL(raw, false)
-}
-
 func NormalizeEventIdentityURL(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
