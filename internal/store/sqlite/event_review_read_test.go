@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -297,7 +298,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	if missingSlugDetail.TitleRepairReadiness == nil {
 		t.Fatal("missing slug readiness is nil")
 	}
-	if got := missingSlugDetail.TitleRepairReadiness; got.Eligible || len(got.BlockingReasons) == 0 || got.DraftSlug != "" {
+	if got := missingSlugDetail.TitleRepairReadiness; got.Eligible || !slices.Equal(got.BlockingReasons, []string{"draft slug is required"}) || got.DraftSlug != "" {
 		t.Fatalf("missing slug readiness = %#v", got)
 	}
 
@@ -315,7 +316,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	if withheldDetail.TitleRepairReadiness == nil {
 		t.Fatal("withheld readiness is nil")
 	}
-	if got := withheldDetail.TitleRepairReadiness; got.CurrentEventLive || got.Eligible || len(got.BlockingReasons) == 0 {
+	if got := withheldDetail.TitleRepairReadiness; got.CurrentEventLive || got.Eligible || !slices.Equal(got.BlockingReasons, []string{"current event is not live/non-withheld"}) {
 		t.Fatalf("withheld readiness = %#v", got)
 	}
 
@@ -396,7 +397,7 @@ func TestEventReviewReadModelsTitleRepairReadiness(t *testing.T) {
 	if nilCanonicalDetail.TitleRepairReadiness == nil {
 		t.Fatal("missing canonical readiness is nil")
 	}
-	if got := nilCanonicalDetail.TitleRepairReadiness; got.CanonicalEventID != 0 || got.Eligible || len(got.BlockingReasons) == 0 {
+	if got := nilCanonicalDetail.TitleRepairReadiness; got.CanonicalEventID != 0 || got.Eligible || !slices.Equal(got.BlockingReasons, []string{"canonical event is missing"}) {
 		t.Fatalf("missing canonical readiness = %#v", got)
 	}
 
@@ -2378,7 +2379,9 @@ func TestEventReviewReadModelsClosedListOrdersAndLimits(t *testing.T) {
 	`, discardedClusterID, string(seedstore.EventReviewResolutionStatusDiscarded), `{"cluster":"discarded"}`, "duplicate cluster", "2026-05-15T09:05:00Z", "2026-05-15T09:05:00Z"); err != nil {
 		t.Fatalf("insert discarded resolution: %v", err)
 	}
-	if _, err := db.Exec(`
+	resolutionCreatedAt := time.Date(2026, time.May, 15, 9, 5, 0, 0, time.UTC)
+	resolutionUpdatedAt := resolutionCreatedAt.Add(30 * time.Second)
+	result, err := db.Exec(`
 		INSERT INTO event_review_resolutions (
 			cluster_id,
 			status,
@@ -2387,8 +2390,13 @@ func TestEventReviewReadModelsClosedListOrdersAndLimits(t *testing.T) {
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?)
-	`, supersededClusterID, string(seedstore.EventReviewResolutionStatusSuperseded), `{"cluster":"superseded"}`, "", "2026-05-15T09:05:00Z", "2026-05-15T09:05:00Z"); err != nil {
+	`, supersededClusterID, string(seedstore.EventReviewResolutionStatusSuperseded), `{"cluster":"superseded"}`, "", resolutionCreatedAt.Format(time.RFC3339), resolutionUpdatedAt.Format(time.RFC3339))
+	if err != nil {
 		t.Fatalf("insert superseded resolution: %v", err)
+	}
+	resolutionID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatalf("get superseded resolution id: %v", err)
 	}
 
 	if _, err := db.Exec(`
@@ -2420,11 +2428,11 @@ func TestEventReviewReadModelsClosedListOrdersAndLimits(t *testing.T) {
 	if closed[1].DiscardReason != "duplicate cluster" {
 		t.Fatalf("discard reason = %q, want duplicate cluster", closed[1].DiscardReason)
 	}
-	if closed[0].ResolutionID == 0 {
-		t.Fatal("history resolution id is zero")
+	if got := closed[0].ResolutionID; got != resolutionID {
+		t.Fatalf("history resolution id = %d, want %d", got, resolutionID)
 	}
-	if closed[0].ResolutionCreatedAt.IsZero() {
-		t.Fatal("history resolution created at is zero")
+	if got := closed[0].ResolutionCreatedAt; !got.Equal(resolutionCreatedAt) {
+		t.Fatalf("history resolution created at = %v, want %v", got, resolutionCreatedAt)
 	}
 	if closed[0].LatestImportRunID == nil || *closed[0].LatestImportRunID != importRunID {
 		t.Fatalf("history import run id = %v, want %d", closed[0].LatestImportRunID, importRunID)
@@ -2444,8 +2452,8 @@ func TestEventReviewReadModelsClosedListOrdersAndLimits(t *testing.T) {
 	if closed[0].ResolutionStatus != seedstore.EventReviewResolutionStatusSuperseded {
 		t.Fatalf("resolution status = %q, want superseded", closed[0].ResolutionStatus)
 	}
-	if closed[0].ResolvedAt.IsZero() {
-		t.Fatal("resolved at is zero")
+	if got := closed[0].ResolvedAt; !got.Equal(resolutionUpdatedAt) {
+		t.Fatalf("resolved at = %v, want %v", got, resolutionUpdatedAt)
 	}
 	if closed[0].CanonicalEventID == nil || *closed[0].CanonicalEventID != supersededEventID {
 		t.Fatalf("canonical event id = %v, want %d", closed[0].CanonicalEventID, supersededEventID)
@@ -2485,6 +2493,9 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 
 	fallbackOneID := mustEventIDBySlug(t, db, "fallback-one")
 	fallbackTwoID := mustEventIDBySlug(t, db, "fallback-two")
+	if _, err := db.Exec(`UPDATE events SET name = 'Show ' || slug WHERE id IN (?, ?)`, fallbackOneID, fallbackTwoID); err != nil {
+		t.Fatalf("set distinct fallback titles: %v", err)
+	}
 
 	emptyClusterID := insertEventReviewClusterAt(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, 0, nil, "fallback-empty", "fallback-empty-reason", time.Date(2026, time.May, 15, 15, 0, 0, 0, time.UTC))
 	emptyLoaded, ok, err := st.LoadEventReviewCluster(context.Background(), emptyClusterID)
@@ -2511,7 +2522,7 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 	if !ok {
 		t.Fatal("load fallback cluster ok=false")
 	}
-	if loaded.Summary.DisplayTitle != "Legacy Event" || loaded.Summary.DisplayVenueSlug != "event-review-fallback-hall" || loaded.Summary.DisplayVenueName != "Event Review Fallback Hall" {
+	if loaded.Summary.DisplayTitle != "Show fallback-one" || loaded.Summary.DisplayVenueSlug != "event-review-fallback-hall" || loaded.Summary.DisplayVenueName != "Event Review Fallback Hall" {
 		t.Fatalf("fallback display fields = %#v", loaded.Summary)
 	}
 	if loaded.Summary.DisplayStartAt == nil || !loaded.Summary.DisplayStartAt.Equal(time.Date(2026, time.May, 10, 19, 0, 0, 0, time.UTC)) {
@@ -2528,8 +2539,8 @@ func TestEventReviewReadModelsDisplayFallbacks(t *testing.T) {
 	if listed[0].ID != fallbackClusterID {
 		t.Fatalf("listed first cluster id = %d, want %d", listed[0].ID, fallbackClusterID)
 	}
-	if listed[0].DisplayTitle != "Legacy Event" {
-		t.Fatalf("listed first cluster display title = %q, want Legacy Event", listed[0].DisplayTitle)
+	if listed[0].DisplayTitle != "Show fallback-one" {
+		t.Fatalf("listed first cluster display title = %q, want Show fallback-one", listed[0].DisplayTitle)
 	}
 }
 
