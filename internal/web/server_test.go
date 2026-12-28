@@ -820,6 +820,54 @@ func TestAdminReviewRendersTitleRepairReadiness(t *testing.T) {
 	}
 }
 
+func TestAdminReviewNavigation(t *testing.T) {
+	const (
+		queue   = `<a href="/admin/review">Review queue</a>`
+		history = `<a href="/admin/event-review/history">Event review history</a>`
+		imports = ` · <a href="/admin/import-runs">Import history</a> · <a href="/admin/venues">Provisional venues</a>`
+		config  = ` · <a href="/admin/configuration">Configuration</a>`
+	)
+	for _, tc := range []struct {
+		name    string
+		imports bool
+		config  bool
+		suffix  string
+	}{
+		{"review only", false, false, ""},
+		{"with configuration", false, true, config},
+		{"with imports", true, false, imports},
+		{"with imports and configuration", true, true, imports + config},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reviews := &eventReviewOnlyStoreStub{}
+			reviews.detail.Summary.ID = 41
+			deps := testServerDeps(reviews)
+			if tc.imports {
+				deps.ImportRunStore = provisionalVenueReadOnlyReviewStoreStub{}
+			}
+			if tc.config {
+				deps.GenreConfigurationStore = failingGenreConfigurationStore{}
+			}
+			server, err := NewServer(deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for path, links := range map[string]string{
+				"/admin/review":               history,
+				"/admin/event-review/history": queue,
+				"/admin/event-review/41":      queue + " · " + history,
+			} {
+				body := renderPath(t, server, path)
+				_, rest, _ := strings.Cut(body, `<p class="review-group-meta">`)
+				nav, _, _ := strings.Cut(rest, "</p>")
+				if got, want := strings.Join(strings.Fields(nav), " "), links+tc.suffix; got != want {
+					t.Errorf("%s navigation = %q, want %q", path, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T) {
 	historyTime := time.Date(2026, time.May, 15, 13, 0, 0, 0, time.UTC)
 	stagingKey := "repair-queue-history"
