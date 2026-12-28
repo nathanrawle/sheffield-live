@@ -594,9 +594,10 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		return string(payload)
 	}
 
-	stageImportCluster := func(t *testing.T, status string, canonicalEventID *int64, conflictReason string, payloads []string, eventIDs []*int64) int64 {
+	stageImportCluster := func(t *testing.T, status string, canonicalEventID *int64, conflictReason string, payloads []string, eventIDs []*int64) (int64, []int64) {
 		t.Helper()
 		clusterID := insertEventReviewClusterAt(t, db, status, nil, 0, canonicalEventID, seedstore.EventReviewConflictTypeImportReview, conflictReason, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC))
+		evidenceIDs := make([]int64, 0, len(payloads))
 		for i, payload := range payloads {
 			var eventID *int64
 			if i < len(eventIDs) {
@@ -604,8 +605,9 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			}
 			evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, eventID, "import-readiness-"+strconv.FormatInt(clusterID, 10)+"-"+strconv.Itoa(i), payload)
 			insertEventReviewClusterEvidenceOK(t, db, clusterID, evidenceID, true, time.Date(2026, time.May, 15, 10, i, 0, 0, time.UTC), nil, "import readiness evidence")
+			evidenceIDs = append(evidenceIDs, evidenceID)
 		}
-		return clusterID
+		return clusterID, evidenceIDs
 	}
 
 	t.Run("non-import nil", func(t *testing.T) {
@@ -645,7 +647,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			"2026-05-10T21:00:00Z",
 			"external-ready",
 		)
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load eligible import cluster: %v", err)
@@ -675,7 +677,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("multiple evidence blocks", func(t *testing.T) {
 		payloadA := importPayload("First Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-a")
 		payloadB := importPayload("Second Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:30:00Z", "2026-05-10T21:30:00Z", "external-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load multi evidence import cluster: %v", err)
@@ -694,7 +696,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("comparison scope", func(t *testing.T) {
 		payloadA := importPayload("Same Show - Leadmill", "", "Leadmill", "2026-05-11T00:00:00.123+05:00", "2026-05-10T21:00:00Z", "external-a")
 		payloadB := importPayload("Same Show", "leadmill", "Leadmill", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load comparison import cluster: %v", err)
@@ -744,7 +746,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("selected candidate readiness requires selected choices", func(t *testing.T) {
 		payloadA := importPayload("Selected Choice A", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "selected-a")
 		payloadB := importPayload("Selected Choice B", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T20:00:00Z", "", "selected-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
@@ -767,19 +769,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("source choices without selection block existing targets", func(t *testing.T) {
 		payload := importPayload("No Selected Existing Target", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "no-selected-existing")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
-		var evidenceID int64
-		if err := db.QueryRow(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-			LIMIT 1
-		`, clusterID).Scan(&evidenceID); err != nil {
-			t.Fatalf("lookup no-selected existing evidence id: %v", err)
-		}
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
+		evidenceID := evidenceIDs[0]
 		exactKey := "no-selected-existing-exact-key"
 		if _, err := db.Exec(`
 			INSERT INTO event_exact_identities (
@@ -821,34 +812,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("selected candidate readiness spans multiple candidates", func(t *testing.T) {
 		payloadA := importPayload("Selected Choice A", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "selected-a")
 		payloadB := importPayload("Selected Choice B", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T20:00:00Z", "", "selected-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
-
-		var evidenceIDs []int64
-		rows, err := db.Query(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-		`, clusterID)
-		if err != nil {
-			t.Fatalf("query selected candidate evidence ids: %v", err)
-		}
-		for rows.Next() {
-			var evidenceID int64
-			if err := rows.Scan(&evidenceID); err != nil {
-				rows.Close()
-				t.Fatalf("scan selected candidate evidence id: %v", err)
-			}
-			evidenceIDs = append(evidenceIDs, evidenceID)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close selected candidate evidence rows: %v", err)
-		}
-		if len(evidenceIDs) != 2 {
-			t.Fatalf("selected candidate evidence ids = %#v, want 2", evidenceIDs)
-		}
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 
 		selectedAKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-a-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-a")
 		selectedBKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-b-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-b")
@@ -906,20 +870,9 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("selected candidate readiness eligible", func(t *testing.T) {
 		payload := importPayload("Eligible Selected Candidate", "event-review-selected-ready", "Event Review Selected Ready", "2026-05-10T19:00:00Z", "", "selected-ready")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
 
-		var evidenceID int64
-		if err := db.QueryRow(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-			LIMIT 1
-		`, clusterID).Scan(&evidenceID); err != nil {
-			t.Fatalf("lookup eligible selected candidate evidence id: %v", err)
-		}
+		evidenceID := evidenceIDs[0]
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-ready-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-ready")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
@@ -985,34 +938,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("selected candidate readiness stays eligible with multiple active evidence rows", func(t *testing.T) {
 		payloadA := importPayload("Primary Selected Candidate", "event-review-multi-selected", "Event Review Multi Selected", "2026-05-10T19:00:00Z", "", "multi-selected-a")
 		payloadB := importPayload("Secondary Candidate", "event-review-multi-selected", "Event Review Multi Selected", "2026-05-10T20:00:00Z", "", "multi-selected-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
-
-		var evidenceIDs []int64
-		rows, err := db.Query(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-		`, clusterID)
-		if err != nil {
-			t.Fatalf("query multi-evidence selected candidate evidence ids: %v", err)
-		}
-		for rows.Next() {
-			var evidenceID int64
-			if err := rows.Scan(&evidenceID); err != nil {
-				rows.Close()
-				t.Fatalf("scan multi-evidence selected candidate evidence id: %v", err)
-			}
-			evidenceIDs = append(evidenceIDs, evidenceID)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close multi-evidence selected candidate rows: %v", err)
-		}
-		if len(evidenceIDs) != 2 {
-			t.Fatalf("multi-evidence selected candidate ids = %#v, want 2", evidenceIDs)
-		}
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "multi-selected-a-hash", seedstore.EventReviewIdentityKeyKindSource, "multi-selected-a")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceIDs[0], selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
@@ -1047,19 +973,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	})
 
 	t.Run("selected candidate readiness blocks malformed payloads", func(t *testing.T) {
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{"{bad payload"}, nil)
-		var evidenceID int64
-		if err := db.QueryRow(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-			LIMIT 1
-		`, clusterID).Scan(&evidenceID); err != nil {
-			t.Fatalf("lookup malformed selected candidate evidence id: %v", err)
-		}
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{"{bad payload"}, nil)
+		evidenceID := evidenceIDs[0]
 
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-selected-hash", seedstore.EventReviewIdentityKeyKindSource, "malformed-selected")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, evidenceID, selectedKeyID, &sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved)
@@ -1116,34 +1031,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 		exactPayload := importPayload("Alpha Candidate", identityVenueSlug, identityVenueText, identityStartA.Format(time.RFC3339), identityEndA.Format(time.RFC3339), "external-alpha")
 		unmatchedPayload := importPayload("Gamma Candidate", identityVenueSlug, identityVenueText, identityStartB.Format(time.RFC3339), identityEndB.Format(time.RFC3339), "external-gamma")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{exactPayload, unmatchedPayload}, nil)
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{exactPayload, unmatchedPayload}, nil)
 
-		var evidenceIDs []int64
-		rows, err := db.Query(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-		`, clusterID)
-		if err != nil {
-			t.Fatalf("query candidate evidence ids: %v", err)
-		}
-		for rows.Next() {
-			var evidenceID int64
-			if err := rows.Scan(&evidenceID); err != nil {
-				rows.Close()
-				t.Fatalf("scan candidate evidence id: %v", err)
-			}
-			evidenceIDs = append(evidenceIDs, evidenceID)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close candidate evidence rows: %v", err)
-		}
-		if len(evidenceIDs) != 2 {
-			t.Fatalf("candidate evidence ids = %#v, want 2", evidenceIDs)
-		}
 		exactEvidenceID := evidenceIDs[0]
 		unmatchedEvidenceID := evidenceIDs[1]
 
@@ -1276,7 +1165,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	})
 
 	t.Run("empty evidence requires rows without a parse warning", func(t *testing.T) {
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, nil, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, nil, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil || !ok || detail.ImportReadiness == nil {
 			t.Fatalf("load empty import cluster: ok=%v, err=%v", ok, err)
@@ -1288,19 +1177,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	})
 
 	t.Run("malformed payload warns", func(t *testing.T) {
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{"{bad payload"}, nil)
-		var evidenceID int64
-		if err := db.QueryRow(`
-			SELECT e.id
-			FROM event_review_evidence e
-			JOIN event_review_cluster_evidence ce ON ce.evidence_id = e.id
-			WHERE ce.cluster_id = ?
-				AND ce.active = 1
-			ORDER BY ce.id
-			LIMIT 1
-		`, clusterID).Scan(&evidenceID); err != nil {
-			t.Fatalf("lookup malformed evidence id: %v", err)
-		}
+		clusterID, evidenceIDs := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{"{bad payload"}, nil)
+		evidenceID := evidenceIDs[0]
 		malformedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-exact-hash", seedstore.EventReviewIdentityKeyKindExact, "malformed-exact-key")
 		malformedSourceKeyID := insertEventReviewIdentityKeyOK(t, db, "malformed-source-hash", seedstore.EventReviewIdentityKeyKindSource, "malformed-source-key")
 		if _, err := db.Exec(`
@@ -1363,7 +1241,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("terminal cluster blocks", func(t *testing.T) {
 		payload := importPayload("Terminal Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-terminal")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusResolved), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusResolved), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load terminal import cluster: %v", err)
@@ -1381,7 +1259,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 
 	t.Run("canonical and existing event block", func(t *testing.T) {
 		payload := importPayload("Existing Event Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-existing")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &existingEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&existingEventID})
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &existingEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&existingEventID})
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load canonical/event-id blocked import cluster: %v", err)
@@ -1416,7 +1294,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 
 		payload := importPayload("Withheld Existing Target", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:00:00Z", "", "external-withheld-existing")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &withheldEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&withheldEventID})
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), &withheldEventID, seedstore.EventReviewConflictReasonIngestCandidate, []string{payload}, []*int64{&withheldEventID})
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load withheld canonical target cluster: %v", err)
@@ -1439,7 +1317,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		payloadB := importPayload("Invalid Start Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:30:00Z", "", "external-invalid-start-b")
 		payloadC := importPayload("Invalid Start Title", "event-review-import-ready", "", "", "", "external-invalid-start-c")
 		payloadD := importPayload("Invalid Start Title", "event-review-import-ready", "", "bad", "", "external-invalid-start-d")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB, payloadC, payloadD}, nil)
+		clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB, payloadC, payloadD}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load invalid start comparison cluster: %v", err)
@@ -1485,7 +1363,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{tc.payload}, nil)
+			clusterID, _ := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{tc.payload}, nil)
 			detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 			if err != nil {
 				t.Fatalf("load blocked import cluster: %v", err)
