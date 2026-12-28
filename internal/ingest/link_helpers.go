@@ -16,7 +16,7 @@ var (
 
 func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func(*url.URL) bool) ([]string, error) {
 	return extractAnchorLinks(baseURL, body, limit, func(base *url.URL, href string) (string, bool) {
-		resolved, ok := resolveSameHostURL(base, html.UnescapeString(href))
+		resolved, ok := resolveSameHostURL(base, href)
 		if !ok {
 			return "", false
 		}

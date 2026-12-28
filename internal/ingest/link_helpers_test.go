@@ -108,3 +108,14 @@ func TestParseLabeledFields(t *testing.T) {
 		t.Fatalf("fields = %#v, want %#v", got, want)
 	}
 }
+
+func TestExtractSameHostLinksPreservesQuery(t *testing.T) {
+	body := []byte(`<a href="/x?e=1&amp;region=uk">Tickets</a>`)
+	got, err := ExtractSameHostLinks("https://venue.test/", body, 1, nil)
+	if err != nil {
+		t.Fatalf("extract links: %v", err)
+	}
+	if want := []string{"https://venue.test/x?e=1&region=uk"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %#v, want %#v", got, want)
+	}
+}
