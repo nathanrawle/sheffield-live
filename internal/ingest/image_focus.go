@@ -594,7 +594,6 @@ type verticalRectangleCandidate struct {
 	right               int
 	score               float64
 	source              verticalRectangleCandidateSource
-	contentScore        float64
 	coverage            float64
 	meanContrast        float64
 	meanBoundarySupport float64
@@ -1317,11 +1316,10 @@ func appendRectangleCandidate(rectangles []verticalRectangleCandidate, left, rig
 	}
 	contentScore := rectangleContentScore(red, green, blue, luma, width, height, left, right)
 	return append(rectangles, verticalRectangleCandidate{
-		left:         left,
-		right:        right,
-		score:        edgeScore * aspectScore * (1 + params.RectangleContentScoreWeight*contentScore),
-		source:       source,
-		contentScore: contentScore,
+		left:   left,
+		right:  right,
+		score:  edgeScore * aspectScore * (1 + params.RectangleContentScoreWeight*contentScore),
+		source: source,
 	})
 }
 
