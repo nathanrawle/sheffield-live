@@ -2,6 +2,7 @@ package logging
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func TestNewLoggerRejectsInvalidConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := NewLogger(ioDiscard{}, tc.cfg)
+			_, err := NewLogger(io.Discard, tc.cfg)
 			if err == nil {
 				t.Fatal("error = nil, want config error")
 			}
@@ -82,10 +83,4 @@ func TestNewLoggerRejectsInvalidConfig(t *testing.T) {
 			}
 		})
 	}
-}
-
-type ioDiscard struct{}
-
-func (ioDiscard) Write(p []byte) (int, error) {
-	return len(p), nil
 }
