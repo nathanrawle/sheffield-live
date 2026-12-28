@@ -1203,7 +1203,7 @@ func applyImportReviewListingEvidenceTx(ctx context.Context, tx interface {
 	if err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, sourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, sourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
@@ -1394,7 +1394,7 @@ func (s *Store) AcceptEventReviewSupportingSource(ctx context.Context, input see
 	if err := updateSupportingMatchedEventTx(ctx, tx, targetRecord, material.Event); err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, targetRecord.ID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
@@ -1944,7 +1944,7 @@ func (s *Store) ResolveEventReviewImportSeparateAndInsert(ctx context.Context, i
 	if err != nil {
 		return err
 	}
-	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now); err != nil {
+	if writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, evidence.SourceID, material.SourceCtx, sourceLinkAuthoritySupporting, now); err != nil {
 		return err
 	} else if writeResult.Ambiguous {
 		return fmt.Errorf("import review event review cluster %d source identity link is ambiguous", cluster.ID)
