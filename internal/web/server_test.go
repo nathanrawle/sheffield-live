@@ -7364,28 +7364,20 @@ type eventReviewOnlyStoreStub struct {
 	sourceIdentityChoicesErr    error
 	discardCalled               bool
 	discardInput                store.EventReviewDiscardInput
-	discardErr                  error
 	resolveCalled               bool
 	resolveInput                store.EventReviewResolutionInput
-	resolveErr                  error
 	keepSeparateCalled          bool
 	keepSeparateInput           store.EventReviewHistoricalDuplicateKeepSeparateInput
-	keepSeparateErr             error
 	overrideActionsCalled       bool
 	overrideActionsInput        store.EventReviewHistoricalDuplicateWithActionsInput
-	overrideActionsErr          error
 	titleSlugConflictCalled     bool
 	titleSlugConflictInput      store.EventReviewTitleRepairSlugConflictInput
-	titleSlugConflictErr        error
 	acceptSupportingCalled      bool
 	acceptSupportingInput       store.EventReviewAcceptSupportingSourceInput
-	acceptSupportingErr         error
 	nearSeparateCalled          bool
 	nearSeparateInput           store.EventReviewImportSeparateAndInsertInput
-	nearSeparateErr             error
 	authoritativeCalled         bool
 	authoritativeInput          store.EventReviewImportAuthoritativeInput
-	authoritativeErr            error
 	supersedeCalled             bool
 	supersedeInput              store.EventReviewSupersedeInput
 	supersedeErr                error
@@ -7409,7 +7401,7 @@ func (s eventReviewOnlyStoreStub) LoadEventReviewCluster(_ context.Context, id i
 func (s *eventReviewOnlyStoreStub) DiscardEventReviewCluster(_ context.Context, input store.EventReviewDiscardInput) error {
 	s.discardCalled = true
 	s.discardInput = input
-	return s.discardErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) SetEventReviewSourceIdentityChoices(_ context.Context, input store.SetEventReviewSourceIdentityChoicesInput) error {
@@ -7457,43 +7449,43 @@ func (s *eventReviewOnlyStoreStub) SetEventReviewSourceIdentityChoices(_ context
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewCluster(_ context.Context, input store.EventReviewResolutionInput) error {
 	s.resolveCalled = true
 	s.resolveInput = input
-	return s.resolveErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveHistoricalDuplicateKeepSeparate(_ context.Context, input store.EventReviewHistoricalDuplicateKeepSeparateInput) error {
 	s.keepSeparateCalled = true
 	s.keepSeparateInput = input
-	return s.keepSeparateErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveHistoricalDuplicateWithActions(_ context.Context, input store.EventReviewHistoricalDuplicateWithActionsInput) error {
 	s.overrideActionsCalled = true
 	s.overrideActionsInput = input
-	return s.overrideActionsErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveTitleRepairSlugConflict(_ context.Context, input store.EventReviewTitleRepairSlugConflictInput) error {
 	s.titleSlugConflictCalled = true
 	s.titleSlugConflictInput = input
-	return s.titleSlugConflictErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) AcceptEventReviewSupportingSource(_ context.Context, input store.EventReviewAcceptSupportingSourceInput) error {
 	s.acceptSupportingCalled = true
 	s.acceptSupportingInput = input
-	return s.acceptSupportingErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewImportSeparateAndInsert(_ context.Context, input store.EventReviewImportSeparateAndInsertInput) error {
 	s.nearSeparateCalled = true
 	s.nearSeparateInput = input
-	return s.nearSeparateErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) ResolveEventReviewImportAuthoritative(_ context.Context, input store.EventReviewImportAuthoritativeInput) error {
 	s.authoritativeCalled = true
 	s.authoritativeInput = input
-	return s.authoritativeErr
+	return nil
 }
 
 func (s *eventReviewOnlyStoreStub) SupersedeEventReviewCluster(_ context.Context, input store.EventReviewSupersedeInput) error {
@@ -7587,9 +7579,7 @@ func (failingReadyChecker) Ready(context.Context) error {
 }
 
 type failingGenreConfigurationStore struct {
-	saveErr      error
-	deleteErr    error
-	recomputeErr error
+	saveErr error
 }
 
 func (failingGenreConfigurationStore) ListGenreRules(context.Context) ([]genre.Rule, error) {
@@ -7601,11 +7591,11 @@ func (s failingGenreConfigurationStore) SaveGenreRule(context.Context, genre.Rul
 }
 
 func (s failingGenreConfigurationStore) DeleteGenreRule(context.Context, int64) error {
-	return s.deleteErr
+	return nil
 }
 
 func (s failingGenreConfigurationStore) RecomputeEventGenres(context.Context) error {
-	return s.recomputeErr
+	return nil
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) ListImportRuns(context.Context, int) ([]ingest.ImportRunSummary, error) {
