@@ -38,11 +38,11 @@ func recordEventObservationsForSourceIdentityContextTx(ctx context.Context, tx i
 func ensureEventSourceLinkForSourceIdentityContextTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID, sourceID int64, sourceCtx reviewSourceIdentityContext, authority sourceLinkAuthority, policy sourceLinkConflictPolicy, now time.Time) (sourceLinkWriteResult, error) {
+}, eventID, sourceID int64, sourceCtx reviewSourceIdentityContext, authority sourceLinkAuthority, now time.Time) (sourceLinkWriteResult, error) {
 	if len(sourceCtx.Identities.Keys()) == 0 {
-		return sourceLinkWriteResult{TargetEventID: eventID, Reason: "no stable source identities"}, nil
+		return sourceLinkWriteResult{Reason: "no stable source identities"}, nil
 	}
-	return ensureEventSourceLinkTx(ctx, tx, eventID, sourceID, sourceCtx.Identities, authority, policy, now)
+	return ensureEventSourceLinkTx(ctx, tx, eventID, sourceID, sourceCtx.Identities, authority, now)
 }
 
 func formatOptionalTime(value time.Time) string {
@@ -875,7 +875,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err := ensureActiveExactIdentityWithConflictTransferTx(ctx, tx, linked.ID, updated, 0, now); err != nil {
 			return eventRecord{}, false, err
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, linked.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, linked.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
@@ -900,7 +900,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err != nil {
 			return eventRecord{}, false, err
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, matched.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, matched.ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
@@ -926,7 +926,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 		if err != nil {
 			return eventRecord{}, false, err
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, near[0].ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, near[0].ID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 		if err != nil {
 			return eventRecord{}, false, err
 		}
@@ -952,7 +952,7 @@ func applyAuthoritativeEventTx(ctx context.Context, tx interface {
 	if err != nil {
 		return eventRecord{}, false, err
 	}
-	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, now)
+	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthorityAuthoritative, now)
 	if err != nil {
 		return eventRecord{}, false, err
 	}
@@ -1186,18 +1186,9 @@ const (
 	sourceLinkAuthorityAuthoritative
 )
 
-type sourceLinkConflictPolicy int
-
-const (
-	sourceLinkConflictPolicyNoMove sourceLinkConflictPolicy = iota
-)
-
 type sourceLinkWriteResult struct {
-	Applied         bool
-	Ambiguous       bool
-	Reason          string
-	ExistingEventID int64
-	TargetEventID   int64
+	Ambiguous bool
+	Reason    string
 }
 
 type sourceLinkRow struct {
@@ -1307,7 +1298,7 @@ func reviewGroupAuthoritativeSourceIdentities(link reviewGroupAuthoritativeLink)
 func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	execer
 	queryer
-}, eventID, sourceID int64, identities ingest.SourceIdentitySet, authority sourceLinkAuthority, policy sourceLinkConflictPolicy, now time.Time) (sourceLinkWriteResult, error) {
+}, eventID, sourceID int64, identities ingest.SourceIdentitySet, authority sourceLinkAuthority, now time.Time) (sourceLinkWriteResult, error) {
 	if eventID <= 0 {
 		return sourceLinkWriteResult{}, errors.New("event source link event ID is required")
 	}
@@ -1316,7 +1307,7 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	}
 	keys := identities.Keys()
 	if len(keys) == 0 {
-		return sourceLinkWriteResult{TargetEventID: eventID, Reason: "no stable source identities"}, nil
+		return sourceLinkWriteResult{Reason: "no stable source identities"}, nil
 	}
 
 	resolvedTargetID, found, ambiguous, err := resolveLiveEventIDBySourceIdentitiesTx(ctx, tx, sourceID, identities)
@@ -1325,23 +1316,18 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 	}
 	if ambiguous {
 		return sourceLinkWriteResult{
-			Ambiguous:       true,
-			Reason:          "source identities resolve ambiguously",
-			ExistingEventID: resolvedTargetID,
-			TargetEventID:   eventID,
+			Ambiguous: true,
+			Reason:    "source identities resolve ambiguously",
 		}, nil
 	}
 	if found && resolvedTargetID != eventID {
 		return sourceLinkWriteResult{
-			Ambiguous:       true,
-			Reason:          "source identity already linked to a different live event",
-			ExistingEventID: resolvedTargetID,
-			TargetEventID:   eventID,
+			Ambiguous: true,
+			Reason:    "source identity already linked to a different live event",
 		}, nil
 	}
 
 	desiredAuthoritative := authority == sourceLinkAuthorityAuthoritative
-	wrote := false
 	nowText := formatRFC3339UTC(now)
 	for _, sourceEventKey := range keys {
 		row, found, ambiguous, err := loadSourceLinkRowByKeyTx(ctx, tx, sourceID, sourceEventKey)
@@ -1350,10 +1336,8 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 		}
 		if ambiguous {
 			return sourceLinkWriteResult{
-				Ambiguous:       true,
-				Reason:          "source identity has no usable live target",
-				TargetEventID:   eventID,
-				ExistingEventID: resolvedTargetID,
+				Ambiguous: true,
+				Reason:    "source identity has no usable live target",
 			}, nil
 		}
 		switch {
@@ -1370,17 +1354,11 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 			`, eventID, sourceID, sourceEventKey, boolInt(desiredAuthoritative), nowText, nowText); err != nil {
 				return sourceLinkWriteResult{}, err
 			}
-			wrote = true
 		case row.resolvedEventID != eventID:
-			if policy == sourceLinkConflictPolicyNoMove {
-				return sourceLinkWriteResult{
-					Ambiguous:       true,
-					Reason:          "source identity already linked to a different live event",
-					ExistingEventID: row.resolvedEventID,
-					TargetEventID:   eventID,
-				}, nil
-			}
-			return sourceLinkWriteResult{}, errors.New("source link conflict policy is not implemented")
+			return sourceLinkWriteResult{
+				Ambiguous: true,
+				Reason:    "source identity already linked to a different live event",
+			}, nil
 		default:
 			if row.eventID != eventID || (desiredAuthoritative && !row.isAuthoritative) {
 				_, err := tx.ExecContext(ctx, `
@@ -1398,15 +1376,10 @@ func ensureEventSourceLinkTx(ctx context.Context, tx interface {
 				if err != nil {
 					return sourceLinkWriteResult{}, err
 				}
-				wrote = true
 			}
 		}
 	}
-	return sourceLinkWriteResult{
-		Applied:         wrote,
-		ExistingEventID: resolvedTargetID,
-		TargetEventID:   eventID,
-	}, nil
+	return sourceLinkWriteResult{}, nil
 }
 
 func loadSourceLinkRowByKeyTx(ctx context.Context, q queryer, sourceID int64, sourceEventKey string) (sourceLinkRow, bool, bool, error) {

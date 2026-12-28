@@ -711,7 +711,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 				return "", false, err
 			}
 		}
-		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, record.ID, sourceID, sourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now)
+		writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, record.ID, sourceID, sourceCtx, sourceLinkAuthoritySupporting, now)
 		if err != nil {
 			return "", false, err
 		}
@@ -758,7 +758,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 	if err != nil {
 		return "", false, err
 	}
-	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthoritySupporting, sourceLinkConflictPolicyNoMove, now)
+	writeResult, err := ensureEventSourceLinkForSourceIdentityContextTx(ctx, tx, eventID, sourceID, sourceCtx, sourceLinkAuthoritySupporting, now)
 	if err != nil {
 		return "", false, err
 	}
