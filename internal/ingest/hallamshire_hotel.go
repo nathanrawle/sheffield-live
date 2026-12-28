@@ -127,11 +127,7 @@ func parseHallamshireHotelOccurrence(properties []icsProperty) (EventCandidate, 
 		skip.Filtered = true
 		return EventCandidate{}, skip
 	}
-	startAt, err := hallamshireHotelFallbackStartAt(startDate)
-	if err != nil {
-		skip.Reason = fmt.Sprintf("fallback start time unavailable: %v", err)
-		return EventCandidate{}, skip
-	}
+	startAt := time.Date(startDate.Year(), startDate.Month(), startDate.Day(), 19, 30, 0, 0, startDate.Location())
 	return EventCandidate{
 		Summary:         summary,
 		Description:     cleanICSValue(firstValue(properties, "DESCRIPTION")),
@@ -205,15 +201,6 @@ func hallamshireHotelICSDate(property icsProperty) (time.Time, bool, error) {
 		return time.Time{}, true, err
 	}
 	return parsed, true, nil
-}
-
-func hallamshireHotelFallbackStartAt(date time.Time) (time.Time, error) {
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return time.Time{}, err
-	}
-	localDate := date.In(loc)
-	return time.Date(localDate.Year(), localDate.Month(), localDate.Day(), 19, 30, 0, 0, loc).UTC(), nil
 }
 
 func hallamshireHotelAllDaySummaryAllowed(summary string) bool {
