@@ -211,7 +211,7 @@ func (s *Store) LatestSuccessfulImport(ctx context.Context) (*ingest.ImportRunSu
 		`+importRunSummaryGroupBy+`
 		ORDER BY ir.finished_at DESC, ir.id DESC
 		LIMIT 1
-	`, ingestStatusSucceeded())
+	`, "succeeded")
 
 	return scanOptionalImportRunSummary(row)
 }
@@ -272,10 +272,6 @@ func scanImportRunSummary(row interface {
 		summary.FinishedAt = &finishedAt
 	}
 	return summary, nil
-}
-
-func ingestStatusSucceeded() string {
-	return "succeeded"
 }
 
 func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, error) {
