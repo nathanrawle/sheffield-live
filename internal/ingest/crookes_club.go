@@ -22,9 +22,18 @@ var (
 	crookesClubDatePattern       = regexp.MustCompile(`(?i)\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day\s*)?(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)(?:\s+(20\d{2}))?\b`)
 	crookesClubTimePattern       = regexp.MustCompile(`(?i)\b(\d{1,2}(?::\d{2})?\s*[ap]m|\d{2}:\d{2})\b`)
 	crookesClubYearPattern       = regexp.MustCompile(`\b(20\d{2})\b`)
-	crookesClubHomepageSkipWords = []string{"england vs", "panama", "comedy", "quiz", "bingo", "snooker", "pool", "bowls", "football"}
 	crookesClubLoungeTimeSupport = regexp.MustCompile(`(?i)live music starts at\s*8:45\s*pm`)
 )
+
+// The first matching rule determines the skip reason, regardless of text order.
+var crookesClubHomepageFilters = []struct {
+	pattern *regexp.Regexp
+	reason  string
+}{
+	{regexp.MustCompile(`(?i)\b(?:england vs|panama)\b`), "non-music social event"},
+	{regexp.MustCompile(`(?i)\bcomedy\b`), "comedy"},
+	{regexp.MustCompile(`(?i)\b(?:quiz|bingo|snooker|pool|bowls|football)\b`), "non-music social event"},
+}
 
 func ParseCrookesClubSourcePage(pageURL string, raw []byte, limit int) ParseResult {
 	page, err := url.Parse(strings.TrimSpace(pageURL))
@@ -272,15 +281,11 @@ func parseCrookesClubLoungePage(pageURL string, raw []byte) ParseResult {
 
 func crookesClubHomepageCandidate(pageURL, title string, lines []string) (EventCandidate, ParseSkip, bool, error) {
 	skip := ParseSkip{Summary: title}
-	combined := strings.ToLower(title + "\n" + strings.Join(lines, "\n"))
-	for _, word := range crookesClubHomepageSkipWords {
-		if strings.Contains(combined, word) {
+	combined := title + "\n" + strings.Join(lines, "\n")
+	for _, filter := range crookesClubHomepageFilters {
+		if filter.pattern.MatchString(combined) {
 			skip.Filtered = true
-			if word == "comedy" {
-				skip.Reason = "comedy"
-			} else {
-				skip.Reason = "non-music social event"
-			}
+			skip.Reason = filter.reason
 			return EventCandidate{}, skip, true, nil
 		}
 	}
