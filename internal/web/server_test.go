@@ -3583,6 +3583,7 @@ func TestAdminEventReviewResolveRejectsInvalidFormsAndCSRF(t *testing.T) {
 		{name: "historical keep separate missing kept events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_keep_separate"}}, want: "at least two kept event ids are required"},
 		{name: "historical override missing events", form: url.Values{"expected_version": {"3"}, "action": {"resolve_historical_duplicate_actions"}}, want: "at least two historical duplicate event ids are required"},
 		{name: "unknown action", form: url.Values{"expected_version": {"3"}, "action": {"resolve"}}, want: "invalid event review action"},
+		{name: "invalid version and unknown action", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve"}}, want: "expected version is required"},
 		{name: "title repair missing version", form: url.Values{"action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair invalid version", form: url.Values{"expected_version": {"not-a-number"}, "action": {"resolve_title_repair"}}, want: "expected version is required"},
 		{name: "title repair wrong cluster", form: url.Values{"expected_version": {"3"}, "action": {"resolve_title_repair"}}, want: "not eligible for title repair resolution"},
