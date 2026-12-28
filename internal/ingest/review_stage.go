@@ -568,16 +568,20 @@ func reviewStageVenueSlugFromValue(catalog *Catalog, source, value string) strin
 }
 
 type reviewStageEventReviewEvidencePayload struct {
-	GroupTitle                                 string                    `json:"group_title"`
-	GroupSourceName                            string                    `json:"group_source_name"`
-	GroupSourceURL                             string                    `json:"group_source_url"`
-	SourceAuthority                            string                    `json:"source_authority"`
-	GroupAuthoritativeSourceName               string                    `json:"group_authoritative_source_name,omitempty"`
-	GroupAuthoritativeSourceURL                string                    `json:"group_authoritative_source_url,omitempty"`
-	GroupAuthoritativeSourceEventKey           string                    `json:"group_authoritative_source_event_key,omitempty"`
-	GroupNotes                                 string                    `json:"group_notes,omitempty"`
-	SourceName                                 string                    `json:"source_name"`
-	SourceURL                                  string                    `json:"source_url,omitempty"`
+	GroupTitle                       string `json:"group_title"`
+	GroupSourceName                  string `json:"group_source_name"`
+	GroupSourceURL                   string `json:"group_source_url"`
+	SourceAuthority                  string `json:"source_authority"`
+	GroupAuthoritativeSourceName     string `json:"group_authoritative_source_name,omitempty"`
+	GroupAuthoritativeSourceURL      string `json:"group_authoritative_source_url,omitempty"`
+	GroupAuthoritativeSourceEventKey string `json:"group_authoritative_source_event_key,omitempty"`
+	GroupNotes                       string `json:"group_notes,omitempty"`
+	SourceName                       string `json:"source_name"`
+	SourceURL                        string `json:"source_url,omitempty"`
+	reviewStageEvidenceCandidate
+}
+
+type reviewStageEvidenceCandidate struct {
 	CalendarURL                                string                    `json:"calendar_url,omitempty"`
 	Provenance                                 string                    `json:"provenance,omitempty"`
 	CandidateExternalID                        string                    `json:"candidate_external_id,omitempty"`
@@ -625,20 +629,10 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 	payloadSourceName := reviewStageFirstNonEmpty(candidate.SourceName, cluster.SourceName)
 	payloadSourceURL := reviewStageFirstNonEmpty(candidate.SourceURL, candidate.CalendarURL, cluster.SourceURL)
 
-	payload := reviewStageEventReviewEvidencePayload{
-		GroupTitle:                       strings.TrimSpace(cluster.Title),
-		GroupSourceName:                  strings.TrimSpace(cluster.SourceName),
-		GroupSourceURL:                   strings.TrimSpace(cluster.SourceURL),
-		SourceAuthority:                  string(sourceAuthority),
-		GroupAuthoritativeSourceName:     strings.TrimSpace(cluster.AuthoritativeSourceName),
-		GroupAuthoritativeSourceURL:      strings.TrimSpace(cluster.AuthoritativeSourceURL),
-		GroupAuthoritativeSourceEventKey: strings.TrimSpace(cluster.AuthoritativeSourceEventKey),
-		GroupNotes:                       strings.TrimSpace(cluster.Notes),
-		SourceName:                       payloadSourceName,
-		SourceURL:                        payloadSourceURL,
-		CalendarURL:                      strings.TrimSpace(candidate.CalendarURL),
-		Provenance:                       strings.TrimSpace(candidate.Provenance),
-		CandidateExternalID:              strings.TrimSpace(candidate.ExternalID),
+	evidenceCandidate := reviewStageEvidenceCandidate{
+		CalendarURL:         strings.TrimSpace(candidate.CalendarURL),
+		Provenance:          strings.TrimSpace(candidate.Provenance),
+		CandidateExternalID: strings.TrimSpace(candidate.ExternalID),
 		CandidateExternalIDSourceIdentityDisabled: candidate.ExternalIDSourceIdentityDisabled,
 		CandidateTitle:                             strings.TrimSpace(candidate.Name),
 		CandidateVenueSlug:                         strings.TrimSpace(candidate.VenueSlug),
@@ -663,40 +657,30 @@ func reviewStageClusterEventReviewEvidenceInput(cluster ReviewStageClusterInput,
 		CandidateSourceURLSourceIdentityDisabled:   candidate.SourceURLSourceIdentityDisabled,
 		CandidateCalendarURLSourceIdentityDisabled: candidate.CalendarURLSourceIdentityDisabled,
 	}
+	payload := reviewStageEventReviewEvidencePayload{
+		GroupTitle:                       strings.TrimSpace(cluster.Title),
+		GroupSourceName:                  strings.TrimSpace(cluster.SourceName),
+		GroupSourceURL:                   strings.TrimSpace(cluster.SourceURL),
+		SourceAuthority:                  string(sourceAuthority),
+		GroupAuthoritativeSourceName:     strings.TrimSpace(cluster.AuthoritativeSourceName),
+		GroupAuthoritativeSourceURL:      strings.TrimSpace(cluster.AuthoritativeSourceURL),
+		GroupAuthoritativeSourceEventKey: strings.TrimSpace(cluster.AuthoritativeSourceEventKey),
+		GroupNotes:                       strings.TrimSpace(cluster.Notes),
+		SourceName:                       payloadSourceName,
+		SourceURL:                        payloadSourceURL,
+		reviewStageEvidenceCandidate:     evidenceCandidate,
+	}
 	payloadBytes, _ := json.Marshal(payload)
 
 	sourceIdentityKeys, exactIdentityKeys, weakEvidence, weakReason := reviewStageClusterEvidenceIdentityKeys(cluster, candidate)
+	fingerprintCandidate := evidenceCandidate
+	fingerprintCandidate.CandidateTitle = normalizeReviewStageDisplay(candidate.Name)
 	fingerprintMaterialBytes, _ := json.Marshal(reviewStageEventReviewEvidenceFingerprintMaterial{
-		SourceAuthority:     string(sourceAuthority),
-		SourceURL:           sourceURL,
-		CalendarURL:         strings.TrimSpace(candidate.CalendarURL),
-		Provenance:          strings.TrimSpace(candidate.Provenance),
-		CandidateExternalID: strings.TrimSpace(candidate.ExternalID),
-		CandidateExternalIDSourceIdentityDisabled: candidate.ExternalIDSourceIdentityDisabled,
-		CandidateTitle:                             normalizeReviewStageDisplay(candidate.Name),
-		CandidateVenueSlug:                         strings.TrimSpace(candidate.VenueSlug),
-		CandidateVenueText:                         strings.TrimSpace(candidate.VenueText),
-		CandidateVenueLocationRaw:                  strings.TrimSpace(candidate.VenueLocationRaw),
-		CandidateRoomText:                          strings.TrimSpace(candidate.RoomText),
-		CandidateRooms:                             reviewStageEvidenceRooms(candidate.Rooms),
-		CandidateStartAt:                           strings.TrimSpace(candidate.StartAt),
-		CandidateEndAt:                             strings.TrimSpace(candidate.EndAt),
-		CandidateStartAtInferred:                   candidate.StartAtInferred,
-		CandidateStartAtBasis:                      strings.TrimSpace(candidate.StartAtBasis),
-		CandidateGenre:                             strings.TrimSpace(candidate.Genre),
-		CandidateStatus:                            strings.TrimSpace(candidate.Status),
-		CandidateDescription:                       strings.TrimSpace(candidate.Description),
-		CandidateImageURL:                          strings.TrimSpace(candidate.ImageURL),
-		CandidateImageSourceURL:                    strings.TrimSpace(candidate.ImageSourceURL),
-		CandidateImageAlt:                          strings.TrimSpace(candidate.ImageAlt),
-		CandidateImageWidth:                        candidate.ImageWidth,
-		CandidateImageHeight:                       candidate.ImageHeight,
-		CandidateImageFocusX:                       candidate.ImageFocusX,
-		CandidateImageFocusY:                       candidate.ImageFocusY,
-		CandidateSourceURLSourceIdentityDisabled:   candidate.SourceURLSourceIdentityDisabled,
-		CandidateCalendarURLSourceIdentityDisabled: candidate.CalendarURLSourceIdentityDisabled,
-		SourceIdentityKeys:                         reviewStageUniqueSortedKeys(sourceIdentityKeys),
-		ExactIdentityKeys:                          reviewStageUniqueSortedKeys(exactIdentityKeys),
+		SourceAuthority:              string(sourceAuthority),
+		SourceURL:                    sourceURL,
+		reviewStageEvidenceCandidate: fingerprintCandidate,
+		SourceIdentityKeys:           reviewStageUniqueSortedKeys(sourceIdentityKeys),
+		ExactIdentityKeys:            reviewStageUniqueSortedKeys(exactIdentityKeys),
 	})
 
 	return seedstore.StageEventReviewEvidenceInput{
@@ -781,36 +765,11 @@ func reviewStageExactIdentityKeys(candidate review.CandidateInput) []string {
 }
 
 type reviewStageEventReviewEvidenceFingerprintMaterial struct {
-	SourceAuthority                            string                    `json:"source_authority,omitempty"`
-	SourceURL                                  string                    `json:"source_url,omitempty"`
-	CalendarURL                                string                    `json:"calendar_url,omitempty"`
-	Provenance                                 string                    `json:"provenance,omitempty"`
-	CandidateExternalID                        string                    `json:"candidate_external_id,omitempty"`
-	CandidateExternalIDSourceIdentityDisabled  bool                      `json:"candidate_external_id_source_identity_disabled,omitempty"`
-	CandidateTitle                             string                    `json:"candidate_title,omitempty"`
-	CandidateVenueSlug                         string                    `json:"candidate_venue_slug,omitempty"`
-	CandidateVenueText                         string                    `json:"candidate_venue_text,omitempty"`
-	CandidateVenueLocationRaw                  string                    `json:"candidate_venue_location_raw,omitempty"`
-	CandidateRoomText                          string                    `json:"candidate_room_text,omitempty"`
-	CandidateRooms                             []reviewStageEvidenceRoom `json:"candidate_rooms,omitempty"`
-	CandidateStartAt                           string                    `json:"candidate_start_at,omitempty"`
-	CandidateEndAt                             string                    `json:"candidate_end_at,omitempty"`
-	CandidateStartAtInferred                   bool                      `json:"candidate_start_at_inferred,omitempty"`
-	CandidateStartAtBasis                      string                    `json:"candidate_start_at_basis,omitempty"`
-	CandidateGenre                             string                    `json:"candidate_genre,omitempty"`
-	CandidateStatus                            string                    `json:"candidate_status,omitempty"`
-	CandidateDescription                       string                    `json:"candidate_description,omitempty"`
-	CandidateImageURL                          string                    `json:"candidate_image_url,omitempty"`
-	CandidateImageSourceURL                    string                    `json:"candidate_image_source_url,omitempty"`
-	CandidateImageAlt                          string                    `json:"candidate_image_alt,omitempty"`
-	CandidateImageWidth                        int                       `json:"candidate_image_width,omitempty"`
-	CandidateImageHeight                       int                       `json:"candidate_image_height,omitempty"`
-	CandidateImageFocusX                       int                       `json:"candidate_image_focus_x,omitempty"`
-	CandidateImageFocusY                       int                       `json:"candidate_image_focus_y,omitempty"`
-	CandidateSourceURLSourceIdentityDisabled   bool                      `json:"candidate_source_url_source_identity_disabled,omitempty"`
-	CandidateCalendarURLSourceIdentityDisabled bool                      `json:"candidate_calendar_url_source_identity_disabled,omitempty"`
-	SourceIdentityKeys                         []string                  `json:"source_identity_keys,omitempty"`
-	ExactIdentityKeys                          []string                  `json:"exact_identity_keys,omitempty"`
+	SourceAuthority string `json:"source_authority,omitempty"`
+	SourceURL       string `json:"source_url,omitempty"`
+	reviewStageEvidenceCandidate
+	SourceIdentityKeys []string `json:"source_identity_keys,omitempty"`
+	ExactIdentityKeys  []string `json:"exact_identity_keys,omitempty"`
 }
 
 func reviewStageEventReviewEvidenceFingerprint(material []byte) string {
