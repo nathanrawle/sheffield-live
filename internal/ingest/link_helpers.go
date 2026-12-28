@@ -56,27 +56,15 @@ func extractAnchorLinks(baseURL string, body []byte, limit int, resolve func(*ur
 }
 
 func extractSameHostLinksWithoutQuery(baseURL string, body []byte, limit int, predicate func(*url.URL) bool) ([]string, error) {
-	links, err := ExtractSameHostLinks(baseURL, body, limit, predicate)
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
+	return ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+		if predicate != nil && !predicate(u) {
+			return false
 		}
-		parsed.RawQuery = ""
-		normalized := parsed.String()
-		if seen[normalized] {
-			continue
-		}
-		seen[normalized] = true
-		stable = append(stable, normalized)
-	}
-	return stable, nil
+		// Normalize before the traversal counts distinct links against the limit.
+		u.RawQuery = ""
+		u.ForceQuery = false
+		return true
+	})
 }
 
 func resolveSameHostURL(base *url.URL, raw string) (*url.URL, bool) {

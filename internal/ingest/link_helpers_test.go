@@ -46,6 +46,56 @@ func TestExtractSameHostLinksHonorsLimit(t *testing.T) {
 	}
 }
 
+func TestDetailLinksWithoutQueryCountUniqueLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, base string
+		extract    func(string, []byte, int) ([]string, error)
+	}{
+		{"Network", "https://example.test/event/", network_sheffield_detail_links},
+		{"University", "https://example.test/our-events/", university_performance_venues_detail_links},
+		{"Hagglers", "https://example.test/", hagglers_corner_detail_links},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`<a href="a">A</a><a href="a?utm=x">A again</a><a href="b?">B</a><a href="c">C</a>`)
+			got, err := tc.extract(tc.base, body, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{tc.base + "a", tc.base + "b"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("links = %q, want %q", got, want)
+			}
+			if got, err := tc.extract("https://%", body, 0); err != nil || len(got) != 0 {
+				t.Errorf("zero limit returned %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestExtractSameHostLinksWithoutQueryFiltersBeforeStripping(t *testing.T) {
+	body := []byte(`<a href="/a?skip">Skip</a><a href="/b?keep">Keep</a>`)
+	got, err := extractSameHostLinksWithoutQuery("https://example.test/", body, 1, func(u *url.URL) bool {
+		return u.RawQuery == "keep"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"https://example.test/b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %q, want %q", got, want)
+	}
+}
+
+func TestExtractSameHostLinksKeepsQueryVariants(t *testing.T) {
+	body := []byte(`<a href="/a">A</a><a href="/a?utm=x">A again</a><a href="/b">B</a>`)
+	got, err := ExtractSameHostLinks("https://example.test/", body, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://example.test/a", "https://example.test/a?utm=x"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %q, want %q", got, want)
+	}
+}
+
 func TestExtractHiddenCalendarLinks(t *testing.T) {
 	body := []byte(`
 		<link rel="alternate" href="https://calendar.google.com/calendar/ical/venue%40example.com/public/basic.ics">
