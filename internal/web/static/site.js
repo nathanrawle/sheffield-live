@@ -163,6 +163,5 @@
 
     show(active);
     controls.hidden = false;
-    carousel.classList.add("is-ready");
   });
 })();
