@@ -3,11 +3,9 @@
   <h1>Event review history</h1>
   <p class="lede">Read-only history of terminal event review clusters.</p>
   <p class="review-group-meta">
-    {{if .HasEventReviewStorage}}<a href="/admin/review">Review queue</a>{{end}}
-    {{if and .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    {{if .HasImportHistory}}<a href="/admin/import-runs">Import history</a>{{end}}
-    {{if or .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    <a href="/admin/venues">Provisional venues</a>
+    <a href="/admin/review">Review queue</a>
+    {{if .HasImportHistory}} · <a href="/admin/import-runs">Import history</a>{{end}}
+    · <a href="/admin/venues">Provisional venues</a>
     {{if .HasGenreConfiguration}} · <a href="/admin/configuration">Configuration</a>{{end}}
   </p>
 </section>

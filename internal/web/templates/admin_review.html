@@ -3,11 +3,9 @@
   <h1>Review queue</h1>
   <p class="lede">Open event-review clusters only.</p>
   <p class="review-group-meta">
-    {{if .HasEventReviewStorage}}<a href="/admin/event-review/history">Event review history</a>{{end}}
-    {{if and .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    {{if .HasImportHistory}}<a href="/admin/import-runs">Import history</a>{{end}}
-    {{if or .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    <a href="/admin/venues">Provisional venues</a>
+    <a href="/admin/event-review/history">Event review history</a>
+    {{if .HasImportHistory}} · <a href="/admin/import-runs">Import history</a>{{end}}
+    · <a href="/admin/venues">Provisional venues</a>
     {{if .HasGenreConfiguration}} · <a href="/admin/configuration">Configuration</a>{{end}}
   </p>
   {{with .LatestImport}}
@@ -21,7 +19,6 @@
 </section>
 {{end}}
 
-{{if .HasEventReviewStorage}}
 <section class="section-block">
   <h2>Event review clusters</h2>
   <div class="review-list">
@@ -50,4 +47,3 @@
     {{end}}
   </div>
 </section>
-{{end}}
