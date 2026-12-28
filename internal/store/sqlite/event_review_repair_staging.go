@@ -366,17 +366,10 @@ func repairEventReviewEvidenceFingerprint(stagingKey string, stagingKeyVersion i
 		string(input.SourceAuthority),
 		strings.TrimSpace(input.SourceName),
 		strings.TrimSpace(input.SourceURL),
-		eventReviewRepairOptionalInt64(input.EventID),
+		eventReviewOptionalInt64String(input.EventID),
 		strings.TrimSpace(input.EvidenceFingerprint),
 	}, "\x1f")))
 	return "repair-event-review-evidence:v1:" + hex.EncodeToString(sum[:])
-}
-
-func eventReviewRepairOptionalInt64(value *int64) string {
-	if value == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *value)
 }
 
 func createRepairEventReviewClusterTx(ctx context.Context, tx execer, input seedstore.StageRepairEventReviewClusterInput, now time.Time) (int64, error) {
