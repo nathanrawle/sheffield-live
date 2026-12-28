@@ -3,7 +3,7 @@ package ingest
 import "testing"
 
 func TestParseJazzAtTheLescarPage(t *testing.T) {
-	result := ParseJazzAtTheLescarPage(readFixture(t, "jazz_at_the_lescar.html"))
+	result := parseJazzAtTheLescarPage("", readFixture(t, "jazz_at_the_lescar.html"))
 
 	if len(result.Errors) != 0 {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -73,7 +73,7 @@ func TestParseJazzAtTheLescarSourcePageAppliesLimit(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPagePreservesDescriptionBreaks(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`
+	result := parseJazzAtTheLescarPage("", []byte(`
 		<div class="menu">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
 		<div class="art">KO Quartet</div>
 		<div class="ttl">15th April / The Lescar / £10</div>
@@ -91,7 +91,7 @@ func TestParseJazzAtTheLescarPagePreservesDescriptionBreaks(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPageFailsWithoutMetadata(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`<div class="art">KO Quartet</div><div class="ttl">15th April / The Lescar / £10</div><div class="dsc">Desc</div>`))
+	result := parseJazzAtTheLescarPage("", []byte(`<div class="art">KO Quartet</div><div class="ttl">15th April / The Lescar / £10</div><div class="dsc">Desc</div>`))
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -102,7 +102,7 @@ func TestParseJazzAtTheLescarPageFailsWithoutMetadata(t *testing.T) {
 }
 
 func TestParseJazzAtTheLescarPageRejectsCommentedOutProgramme(t *testing.T) {
-	result := ParseJazzAtTheLescarPage([]byte(`
+	result := parseJazzAtTheLescarPage("", []byte(`
 		<div id="menuDoors">Doors 8pm, music 8:30pm (unless otherwise stated).</div>
 		<!--
 		<div class="art">KO Quartet</div>

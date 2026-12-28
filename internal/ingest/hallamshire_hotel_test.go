@@ -66,7 +66,7 @@ func TestHallamshireHotelStructuredDescriptionSuppliesMissingSummary(t *testing.
 	raw := []byte("BEGIN:VEVENT\nUID:notitle@google.com\nDTSTART:20270111T193000Z\n" +
 		"DESCRIPTION:TITLE: The Band<br>DESCRIPTION:&nbsp;<br>HERO_IMAGE:<br>" +
 		"TICKET_LINK: <a href=\"https://www.fatsoma.com/e/band\">Buy</a><br>PRICE: £8\nEND:VEVENT\n")
-	result := ParseHallamshireHotelICS(raw)
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 	if len(result.Candidates) != 1 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -80,7 +80,7 @@ func TestHallamshireHotelStructuredDescriptionFiltersNonListings(t *testing.T) {
 	for _, title := range []string{"TEST", "241 Wednesdays", "FREE ENTRY QUIZ: The Simpsons", "FREE ENTRY THE OFFICE (US) QUIZ"} {
 		raw := "BEGIN:VEVENT\nUID:other@google.com\nDTSTART:20270111T193000Z\nSUMMARY:Other\n" +
 			"DESCRIPTION:TITLE: " + title + "<br>DESCRIPTION:<br>HERO_IMAGE:<br>TICKET_LINK:\nEND:VEVENT\n"
-		result := ParseHallamshireHotelICS([]byte(raw))
+		result := parseHallamshireHotelICSAt([]byte(raw), time.Time{})
 		if len(result.Candidates) != 0 || len(result.Skips) != 1 || !result.Skips[0].Filtered {
 			t.Errorf("%q: unexpected result %+v", title, result)
 		}
@@ -90,7 +90,7 @@ func TestHallamshireHotelStructuredDescriptionFiltersNonListings(t *testing.T) {
 func TestHallamshireHotelMissingTimeIsNotAnIntentionalFilter(t *testing.T) {
 	raw := []byte("BEGIN:VEVENT\nUID:broken@google.com\nSUMMARY:Other\n" +
 		"DESCRIPTION:TITLE: Band<br>DESCRIPTION:<br>HERO_IMAGE:<br>TICKET_LINK:\nEND:VEVENT\n")
-	result := ParseHallamshireHotelICS(raw)
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 	if len(result.Skips) != 1 || result.Skips[0].Filtered || result.Skips[0].Reason != "missing DTSTART" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -183,7 +183,7 @@ func TestRunManualHallamshireHotelDiscoversAndParsesICS(t *testing.T) {
 }
 
 func TestParseHallamshireHotelICSKeepsAllDayMusicWithFallback(t *testing.T) {
-	result := ParseHallamshireHotelICS([]byte("BEGIN:VCALENDAR\n" +
+	raw := []byte("BEGIN:VCALENDAR\n" +
 		"BEGIN:VEVENT\n" +
 		"DTSTART;VALUE=DATE:20261205\n" +
 		"DTEND;VALUE=DATE:20261206\n" +
@@ -200,7 +200,8 @@ func TestParseHallamshireHotelICSKeepsAllDayMusicWithFallback(t *testing.T) {
 		"DESCRIPTION:https://www.wegottickets.com/event/700001\n" +
 		"LOCATION:Hallamshire Hotel\n" +
 		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
+		"END:VCALENDAR\n")
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 
 	if len(result.Errors) != 0 {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -242,7 +243,7 @@ func TestParseHallamshireHotelICSKeepsAllDayMusicWithFallback(t *testing.T) {
 }
 
 func TestParseHallamshireHotelICSSkipsMultiDayAndNonMusicAllDayRows(t *testing.T) {
-	result := ParseHallamshireHotelICS([]byte("BEGIN:VCALENDAR\n" +
+	raw := []byte("BEGIN:VCALENDAR\n" +
 		"BEGIN:VEVENT\n" +
 		"DTSTART;VALUE=DATE:20260724\n" +
 		"DTEND;VALUE=DATE:20260726\n" +
@@ -261,7 +262,8 @@ func TestParseHallamshireHotelICSSkipsMultiDayAndNonMusicAllDayRows(t *testing.T
 		"UID:fringe@google.com\n" +
 		"SUMMARY:TRAMLINES FRINGE\n" +
 		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
+		"END:VCALENDAR\n")
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 
 	if got, want := len(result.Candidates), 0; got != want {
 		t.Fatalf("candidates = %d, want %d", got, want)
@@ -280,7 +282,7 @@ func TestParseHallamshireHotelICSSkipsMultiDayAndNonMusicAllDayRows(t *testing.T
 }
 
 func TestParseHallamshireHotelICSLeavesTimedRowsUninferred(t *testing.T) {
-	result := ParseHallamshireHotelICS([]byte("BEGIN:VCALENDAR\n" +
+	raw := []byte("BEGIN:VCALENDAR\n" +
 		"BEGIN:VEVENT\n" +
 		"DTSTART;TZID=Europe/London:20260605T193000\n" +
 		"DTEND;TZID=Europe/London:20260605T223000\n" +
@@ -289,7 +291,8 @@ func TestParseHallamshireHotelICSLeavesTimedRowsUninferred(t *testing.T) {
 		"DESCRIPTION:https://leadmill.co.uk/event/timed-band/\n" +
 		"LOCATION:Hallamshire Hotel\n" +
 		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
+		"END:VCALENDAR\n")
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 
 	if len(result.Errors) != 0 {
 		t.Fatalf("errors = %#v, want none", result.Errors)
@@ -319,7 +322,7 @@ func TestParseHallamshireHotelICSLeavesTimedRowsUninferred(t *testing.T) {
 }
 
 func TestParseHallamshireHotelICSIgnoresUntrustedDetailURLs(t *testing.T) {
-	result := ParseHallamshireHotelICS([]byte("BEGIN:VCALENDAR\n" +
+	raw := []byte("BEGIN:VCALENDAR\n" +
 		"BEGIN:VEVENT\n" +
 		"DTSTART;VALUE=DATE:20261205\n" +
 		"DTEND;VALUE=DATE:20261206\n" +
@@ -337,7 +340,8 @@ func TestParseHallamshireHotelICSIgnoresUntrustedDetailURLs(t *testing.T) {
 		"URL:https://tickets.example.test/untrusted-timed\n" +
 		"LOCATION:Hallamshire Hotel\n" +
 		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
+		"END:VCALENDAR\n")
+	result := parseHallamshireHotelICSAt(raw, time.Time{})
 
 	if len(result.Errors) != 0 {
 		t.Fatalf("errors = %#v, want none", result.Errors)
