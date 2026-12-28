@@ -38,8 +38,6 @@ type AdminAuthConfig struct {
 
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
-	FailureWindow          time.Duration
-	FailureLockout         time.Duration
 	MaxFailures            int
 }
 
@@ -54,10 +52,7 @@ type adminAuthenticator struct {
 }
 
 type adminSessionSnapshot struct {
-	TokenHash string
 	CSRFToken string
-	CreatedAt time.Time
-	LastSeen  time.Time
 }
 
 type adminSession struct {
@@ -113,14 +108,6 @@ func newAdminAuthenticator(config AdminAuthConfig) (*adminAuthenticator, error) 
 		absoluteExpiry = defaultAdminSessionAbsoluteTimeout
 	}
 
-	failureWindow := config.FailureWindow
-	if failureWindow <= 0 {
-		failureWindow = defaultAdminFailureWindow
-	}
-	failureLockout := config.FailureLockout
-	if failureLockout <= 0 {
-		failureLockout = defaultAdminFailureLockout
-	}
 	maxFailures := config.MaxFailures
 	if maxFailures <= 0 {
 		maxFailures = defaultAdminMaxFailures
@@ -132,7 +119,7 @@ func newAdminAuthenticator(config AdminAuthConfig) (*adminAuthenticator, error) 
 		idleTimeout:    idleTimeout,
 		absoluteExpiry: absoluteExpiry,
 		sessions:       newAdminSessionStore(),
-		failures:       newAdminFailureStore(failureWindow, failureLockout, maxFailures),
+		failures:       newAdminFailureStore(defaultAdminFailureWindow, defaultAdminFailureLockout, maxFailures),
 	}, nil
 }
 
@@ -231,10 +218,7 @@ func (s *adminSessionStore) get(token string, now time.Time, idleTimeout, absolu
 	session.LastSeen = now
 	s.sessions[tokenHash] = session
 	return adminSessionSnapshot{
-		TokenHash: tokenHash,
 		CSRFToken: session.CSRFToken,
-		CreatedAt: session.CreatedAt,
-		LastSeen:  session.LastSeen,
 	}, true
 }
 

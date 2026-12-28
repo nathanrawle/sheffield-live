@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"sheffield-live/internal/domain"
+	"sheffield-live/internal/ingest"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 )
@@ -305,14 +307,17 @@ func TestUpsertEventSecondarySourceInfoPreservesIndependentSourceImages(t *testi
 	}
 }
 
-func TestOpenBackfillsEventSourceImagesFromResolvedClusterCanonicalEvent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-
+func sourceImageMigrationDB(t *testing.T, path string, version int) *sql.DB {
+	t.Helper()
 	db := mustRawDB(t, path)
+	applyMigrationsThrough(t, db, version)
+	insertMigrationRowsThrough(t, db, version, time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC))
+	insertLegacyVenue(t, db, "leadmill", "The Leadmill", domain.OriginSeed)
+	return db
+}
+
+func insertResolvedImageEvidence(t *testing.T, db *sql.DB) int64 {
+	t.Helper()
 	canonicalSourceID := insertMediaCleanupSource(t, db, "Primary source", "https://example.test/primary-backfill")
 	eventID := insertEventSourceImageTestEventWithSource(t, db, "source-image-backfill", canonicalSourceID)
 	sourceID := insertMediaCleanupSource(t, db, "Supporting source", "https://example.test/support-backfill")
@@ -322,14 +327,75 @@ func TestOpenBackfillsEventSourceImagesFromResolvedClusterCanonicalEvent(t *test
 	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "source-image-backfill-evidence", payload)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, evidenceID, true, when, nil, "test")
 	insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, "{}", "")
+	return eventID
+}
+
+func TestOpenPreservesEventSourceImageEdits(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	db := sourceImageMigrationDB(t, path, schemaVersionV29)
+	eventID := insertResolvedImageEvidence(t, db)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := backfillEventSourceImagesTx(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	st := &Store{db: db}
+	defer func() { st.Close() }()
+	reopen := func() []seedstore.EventImage {
+		t.Helper()
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		st, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		images, err := st.EventSourceImagesByEventSlug(ctx, "source-image-backfill")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return images
+	}
+
+	if err := st.UpdateImageAssetFocus(ctx, "https://images.example.test/backfill.jpg", ingest.ImageFocus{X: 40, Y: 60}); err != nil {
+		t.Fatal(err)
+	}
+	if images := reopen(); len(images) != 1 || images[0].FocusX != 40 || images[0].FocusY != 60 {
+		t.Errorf("want corrected focus 40,60 after reopen, got %+v", images)
+	}
+
+	if _, err := st.db.Exec(`UPDATE event_source_images SET image_url = '/media/events/new.jpg' WHERE event_id = ?`, eventID); err != nil {
+		t.Fatal(err)
+	}
+	if images := reopen(); len(images) != 1 || images[0].ImageURL != "/media/events/new.jpg" {
+		t.Errorf("want replacement image after reopen, got %+v", images)
+	}
+
+	if err := replaceEventSecondarySourceInfoTx(ctx, st.db, eventID, reviewGroupAuthoritativeLink{}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if images := reopen(); len(images) != 0 {
+		t.Errorf("deleted image restored on reopen: %+v", images)
+	}
+}
+
+func TestOpenBackfillsEventSourceImagesFromResolvedClusterCanonicalEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	db := sourceImageMigrationDB(t, path, schemaVersionV28)
+	insertResolvedImageEvidence(t, db)
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
 
-	st, err = Open(path)
+	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("reopen sqlite store: %v", err)
 	}
@@ -349,12 +415,7 @@ func TestOpenBackfillsEventSourceImagesFromResolvedClusterCanonicalEvent(t *test
 
 func TestOpenBackfillsEventSourceImagesOnlyFromResolvedReviewCandidates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-
-	db := mustRawDB(t, path)
+	db := sourceImageMigrationDB(t, path, schemaVersionV28)
 	canonicalSourceID := insertMediaCleanupSource(t, db, "Primary candidate source", "https://example.test/primary-candidate-backfill")
 	eventID := insertEventSourceImageTestEventWithSource(t, db, "source-image-candidate-backfill", canonicalSourceID)
 	openGroupID := insertReviewGroupForEventSourceImageBackfill(t, db, "Open candidate backfill", review.StatusOpen)
@@ -366,11 +427,8 @@ func TestOpenBackfillsEventSourceImagesOnlyFromResolvedReviewCandidates(t *testi
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
 
-	st, err = Open(path)
+	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("reopen sqlite store: %v", err)
 	}
@@ -403,12 +461,7 @@ func TestOpenBackfillsEventSourceImagesOnlyFromResolvedReviewCandidates(t *testi
 
 func TestOpenSkipsEventSourceImageBackfillForPassedEvents(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-
-	db := mustRawDB(t, path)
+	db := sourceImageMigrationDB(t, path, schemaVersionV28)
 	canonicalSourceID := insertMediaCleanupSource(t, db, "Primary passed source", "https://example.test/primary-passed-backfill")
 	eventID := insertEventSourceImageTestEventWithSource(t, db, "source-image-passed-backfill", canonicalSourceID)
 	setEventSourceImageTestEventTimes(t, db, eventID, time.Date(2000, time.May, 10, 19, 0, 0, 0, time.UTC), time.Date(2000, time.May, 10, 22, 0, 0, 0, time.UTC))
@@ -424,11 +477,8 @@ func TestOpenSkipsEventSourceImageBackfillForPassedEvents(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
 
-	st, err = Open(path)
+	st, err := Open(path)
 	if err != nil {
 		t.Fatalf("reopen sqlite store: %v", err)
 	}

@@ -23,7 +23,7 @@ var greystonesParagraphPattern = regexp.MustCompile(`(?is)<p\b[^>]*>(.*?)</p>`)
 var greystonesPageYearPattern = regexp.MustCompile(`(?i)\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b`)
 var greystonesTagPattern = regexp.MustCompile(`(?is)<[^>]+>`)
 var greystonesSpacePattern = regexp.MustCompile(`\s+`)
-var greystonesOrdinalPattern = regexp.MustCompile(`\b(\d{1,2})(st|nd|rd|th)\b`)
+var dayOrdinalPattern = regexp.MustCompile(`\b(\d{1,2})(st|nd|rd|th)\b`)
 
 func ExtractTheGreystonesMonthLinks(baseURL string, body []byte, limit int) ([]string, error) {
 	if limit <= 0 {
@@ -111,7 +111,7 @@ func greystonesMonthURL(base *url.URL, raw string) (string, bool) {
 		return "", false
 	}
 	resolved := base.ResolveReference(parsed)
-	if normalizeCorporationHost(resolved.Host) != normalizeCorporationHost(base.Host) {
+	if sameHostKey(resolved.Host) != sameHostKey(base.Host) {
 		return "", false
 	}
 	if !greystonesMonthPathPattern.MatchString(strings.ToLower(resolved.EscapedPath())) {
@@ -195,9 +195,6 @@ func greystonesSectionStartAt(section []byte, year int) (time.Time, bool, error)
 
 func greystonesStartAt(meta string, year int) (time.Time, error) {
 	parts := strings.Split(meta, "/")
-	if len(parts) < 2 {
-		return time.Time{}, fmt.Errorf("expected date / time / price")
-	}
 	datePart := strings.TrimSpace(parts[0])
 	timePart := strings.TrimSpace(parts[1])
 	if greystonesMultipleTimes.MatchString(timePart) {
@@ -222,7 +219,7 @@ func greystonesStartAt(meta string, year int) (time.Time, error) {
 
 func greystonesDatePart(value string, year int) string {
 	value = strings.TrimSpace(value)
-	value = greystonesOrdinalPattern.ReplaceAllString(value, "$1")
+	value = dayOrdinalPattern.ReplaceAllString(value, "$1")
 	return value + fmt.Sprintf(" %d", year)
 }
 
@@ -230,10 +227,7 @@ func greystonesDescription(section []byte) string {
 	matches := greystonesParagraphPattern.FindAllSubmatch(section, -1)
 	parts := make([]string, 0, len(matches))
 	for _, match := range matches {
-		text := ""
-		if len(match) >= 2 {
-			text = semanticDescriptionText(string(match[1]))
-		}
+		text := semanticDescriptionText(string(match[1]))
 		if text == "" {
 			continue
 		}
@@ -254,7 +248,7 @@ func greystonesSectionURL(pageURL string, section []byte) string {
 			if href == "" || strings.HasPrefix(href, "#") {
 				continue
 			}
-			u, err := base.Parse(html.UnescapeString(href))
+			u, err := base.Parse(href)
 			if err != nil || !isAbsoluteHTTPURL(u.String()) {
 				continue
 			}
@@ -291,7 +285,7 @@ func greystonesMatchText(match [][]byte) string {
 }
 
 func greystonesText(match []byte) string {
-	text := html.UnescapeString(string(match))
-	text = greystonesTagPattern.ReplaceAllString(text, " ")
+	text := greystonesTagPattern.ReplaceAllString(string(match), " ")
+	text = html.UnescapeString(text)
 	return greystonesSpacePattern.ReplaceAllString(strings.TrimSpace(text), " ")
 }

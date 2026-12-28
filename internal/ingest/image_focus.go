@@ -59,23 +59,6 @@ func DefaultImageFocus() ImageFocus {
 	return ImageFocus{X: DefaultImageFocusX, Y: DefaultImageFocusY}
 }
 
-func NormalizeImageFocus(x, y int) ImageFocus {
-	if x == 0 && y == 0 {
-		return DefaultImageFocus()
-	}
-	return ImageFocus{
-		X: NormalizeExplicitImageFocusValue(x),
-		Y: NormalizeExplicitImageFocusValue(y),
-	}
-}
-
-func NormalizeImageFocusValue(value int) int {
-	if value == 0 {
-		return DefaultImageFocusX
-	}
-	return NormalizeExplicitImageFocusValue(value)
-}
-
 func NormalizeExplicitImageFocusValue(value int) int {
 	if value < 0 {
 		return 0
@@ -158,11 +141,11 @@ func estimateDecodedImageFocusWithDetector(img image.Image, detector facePriorDe
 				saturation[idx] = (maxChannel - minChannel) / maxChannel
 			}
 			chromaticSkinTone[idx] = chromaticSkinToneScore(sample.red[idx], sample.green[idx], sample.blue[idx], hue, maxChannel, minChannel)
-			skinTone[idx] = maxFloat(chromaticSkinTone[idx], monochromeSkinToneScore(sample.luma[idx], saturation[idx], toneProfile))
-			left := sample.luma[y*sample.width+maxInt(0, x-1)]
-			right := sample.luma[y*sample.width+minInt(sample.width-1, x+1)]
-			up := sample.luma[maxInt(0, y-1)*sample.width+x]
-			down := sample.luma[minInt(sample.height-1, y+1)*sample.width+x]
+			skinTone[idx] = max(chromaticSkinTone[idx], monochromeSkinToneScore(sample.luma[idx], saturation[idx], toneProfile))
+			left := sample.luma[y*sample.width+max(0, x-1)]
+			right := sample.luma[y*sample.width+min(sample.width-1, x+1)]
+			up := sample.luma[max(0, y-1)*sample.width+x]
+			down := sample.luma[min(sample.height-1, y+1)*sample.width+x]
 			contrast := math.Hypot(right-left, down-up)
 			if contrast > 0 {
 				base := contrast * (1 + 0.7*saturation[idx])
@@ -239,9 +222,9 @@ func sampleImageFocus(img image.Image) imageFocusSample {
 	}
 
 	for y := 0; y < sampleHeight; y++ {
-		srcY := bounds.Min.Y + minInt(height-1, y*height/sampleHeight)
+		srcY := bounds.Min.Y + min(height-1, y*height/sampleHeight)
 		for x := 0; x < sampleWidth; x++ {
-			srcX := bounds.Min.X + minInt(width-1, x*width/sampleWidth)
+			srcX := bounds.Min.X + min(width-1, x*width/sampleWidth)
 			c := color.NRGBAModel.Convert(img.At(srcX, srcY)).(color.NRGBA)
 			idx := y*sampleWidth + x
 			r := float64(c.R) / 255
@@ -294,13 +277,10 @@ func (detector *pigoFacePriorDetector) Detect(sample imageFocusSample) ([]pigo.D
 		return nil, nil
 	}
 
-	minSize := maxInt(facePriorMinSampleSize, minInt(sample.width, sample.height)/6)
-	maxSize := minInt(sample.width, sample.height)
+	minSize := max(facePriorMinSampleSize, min(sample.width, sample.height)/6)
+	maxSize := min(sample.width, sample.height)
 	if minSize > maxSize {
 		minSize = maxSize
-	}
-	if maxSize < 1 || minSize < 1 {
-		return nil, nil
 	}
 
 	detections := detector.classifier.RunCascade(pigo.CascadeParams{
@@ -319,7 +299,6 @@ func (detector *pigoFacePriorDetector) Detect(sample imageFocusSample) ([]pigo.D
 		return nil, nil
 	}
 	detections = detector.classifier.ClusterDetections(detections, facePriorClusterIoU)
-	detections = filterFacePriorDetections(detections, sample.width, sample.height)
 	return detections, nil
 }
 
@@ -328,12 +307,9 @@ func filterFacePriorDetections(detections []pigo.Detection, width, height int) [
 		return nil
 	}
 
-	minSize := maxInt(facePriorMinSampleSize, minInt(width, height)/6)
-	maxSize := minInt(width, height)
-	fullImageLimit := maxSize
-	if facePriorMaxScaleFraction > 0 && facePriorMaxScaleFraction < 1 {
-		fullImageLimit = maxInt(1, int(math.Round(float64(maxSize)*facePriorMaxScaleFraction)))
-	}
+	minSize := max(facePriorMinSampleSize, min(width, height)/6)
+	maxSize := min(width, height)
+	fullImageLimit := max(1, int(math.Round(float64(maxSize)*facePriorMaxScaleFraction)))
 	accepted := make([]pigo.Detection, 0, len(detections))
 	for _, det := range detections {
 		if det.Q < facePriorMinScore {
@@ -363,10 +339,6 @@ func filterFacePriorDetections(detections []pigo.Detection, width, height int) [
 }
 
 func applyFacePriorBoost(saliency []float64, width, height int, detections []pigo.Detection) []float64 {
-	if len(saliency) == 0 || width <= 0 || height <= 0 || len(detections) == 0 {
-		return saliency
-	}
-
 	boosted := append([]float64(nil), saliency...)
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
@@ -395,9 +367,6 @@ func applyFacePriorBoost(saliency []float64, width, height int, detections []pig
 
 func facePriorBoostFactor(x, y float64, det pigo.Detection) float64 {
 	radius := float64(det.Scale)
-	if radius <= 0 {
-		return 0
-	}
 	dx := math.Abs(x - float64(det.Col))
 	dy := math.Abs(y - float64(det.Row))
 	if dx > radius || dy > radius {
@@ -495,8 +464,8 @@ func facePriorDetectionClusters(detections []pigo.Detection, width, height int) 
 
 func facePriorDetectionsClusterTogether(a, b pigo.Detection, width, height int) bool {
 	distance := math.Hypot(float64(a.Col-b.Col), float64(a.Row-b.Row))
-	largerScale := maxInt(a.Scale, b.Scale)
-	threshold := maxFloat(float64(largerScale)*facePriorClusterDistance, float64(minInt(width, height))*facePriorClusterImageFrac)
+	largerScale := max(a.Scale, b.Scale)
+	threshold := max(float64(largerScale)*facePriorClusterDistance, float64(min(width, height))*facePriorClusterImageFrac)
 	return distance <= threshold
 }
 
@@ -552,7 +521,7 @@ func facePriorClusterTarget(cluster facePriorDetectionCluster, width, height int
 	var totalWeight, weightedX, weightedY float64
 	maxQuality := math.Inf(-1)
 	for _, det := range cluster.detections {
-		scale := maxFloat(float64(det.Scale), 1)
+		scale := max(float64(det.Scale), 1)
 		quality := clampFloat((float64(det.Q)-facePriorMinScore)/2.0, 0, 1)
 		weight := scale * scale * (1 + facePriorQualityWeight*quality)
 		totalWeight += weight
@@ -594,7 +563,6 @@ type verticalRectangleCandidate struct {
 	right               int
 	score               float64
 	source              verticalRectangleCandidateSource
-	contentScore        float64
 	coverage            float64
 	meanContrast        float64
 	meanBoundarySupport float64
@@ -800,20 +768,7 @@ func detectVerticalRectangleFromCandidates(candidates []verticalEdgeCandidate, r
 	}
 
 	rectangles := verticalRectangleCandidates(candidates, red, green, blue, luma, width, height, params, source)
-	result.RectangleCandidateCount += len(rectangles)
-	if len(rectangles) == 0 {
-		return false
-	}
-	sort.Slice(rectangles, func(i, j int) bool {
-		return rectangles[i].score > rectangles[j].score
-	})
-
-	best := rectangles[0]
-	centerX := (float64(best.left) + float64(best.right)) / 2 / float64(width)
-	result.Focus = normalizeEstimatedImageFocus(int(math.Round(centerX*100)), DefaultImageFocusY)
-	result.Candidate = best
-	result.Detected = true
-	return true
+	return detectVerticalRectangleFromRectangles(rectangles, width, result)
 }
 
 func detectVerticalRectangleFromRectangles(rectangles []verticalRectangleCandidate, width int, result *verticalRectangleDetection) bool {
@@ -919,7 +874,7 @@ func verticalEdgeCandidates(edges []float64, width, height int, threshold float6
 }
 
 func verticalEdgeStrengthAt(edges []float64, boundaryCount, x, y int, params verticalRectangleParams) float64 {
-	radius := maxInt(0, params.EdgePoolRadius)
+	radius := max(0, params.EdgePoolRadius)
 	strength := 0.0
 	for offset := -radius; offset <= radius; offset++ {
 		edgeX := x + offset
@@ -956,13 +911,13 @@ func verticalEdgeThreshold(edges []float64, params verticalRectangleParams) floa
 		return 0
 	}
 	mean := sum / float64(len(edges))
-	return maxFloat(params.EdgeThresholdFloor, maxFloat(maxStrength*params.EdgeThresholdMaxRatio, mean*params.EdgeThresholdMeanRatio))
+	return max(params.EdgeThresholdFloor, max(maxStrength*params.EdgeThresholdMaxRatio, mean*params.EdgeThresholdMeanRatio))
 }
 
 func verticalRegionBoundaryCandidates(red, green, blue, luma []float64, width, height int, params verticalRectangleParams) ([]verticalEdgeCandidate, float64) {
 	stripWidth := params.RegionBoundaryStripWidth
 	if stripWidth <= 0 {
-		stripWidth = maxInt(2, minInt(8, width/24))
+		stripWidth = max(2, min(8, width/24))
 	}
 	if stripWidth < 1 || width < stripWidth*2+1 {
 		return nil, 0
@@ -1051,9 +1006,6 @@ func verticalRegionBoundaryStrength(red, green, blue, luma []float64, width, x, 
 	}
 
 	count := float64((y1 - y0) * stripWidth)
-	if count <= 0 {
-		return 0
-	}
 	leftRed /= count
 	leftGreen /= count
 	leftBlue /= count
@@ -1087,18 +1039,18 @@ func verticalRegionBoundaryThreshold(strengths []float64, params verticalRectang
 		return 0
 	}
 	mean := sum / float64(len(strengths))
-	return maxFloat(params.RegionBoundaryThresholdFloor, maxFloat(maxStrength*params.RegionBoundaryThresholdMaxRatio, mean*params.RegionBoundaryThresholdMeanRatio))
+	return max(params.RegionBoundaryThresholdFloor, max(maxStrength*params.RegionBoundaryThresholdMaxRatio, mean*params.RegionBoundaryThresholdMeanRatio))
 }
 
 func panelRegionRectangleCandidates(red, green, blue, luma []float64, width, height int, params verticalRectangleParams) ([]verticalRectangleCandidate, verticalRectangleCandidate, bool) {
 	if width < params.MinSampleDimension || height < params.MinSampleDimension {
 		return nil, verticalRectangleCandidate{}, false
 	}
-	step := maxInt(1, params.PanelRegionStep)
-	widthStep := maxInt(1, params.PanelRegionWidthStep)
+	step := max(1, params.PanelRegionStep)
+	widthStep := max(1, params.PanelRegionWidthStep)
 	gutterWidth := params.PanelRegionGutterWidth
 	if gutterWidth <= 0 {
-		gutterWidth = maxInt(2, width/18)
+		gutterWidth = max(2, width/18)
 	}
 	bandCount := params.PanelRegionBandCount
 	if bandCount <= 0 || bandCount > height {
@@ -1108,8 +1060,8 @@ func panelRegionRectangleCandidates(red, green, blue, luma []float64, width, hei
 		return nil, verticalRectangleCandidate{}, false
 	}
 
-	minPanelWidth := maxInt(1, int(math.Ceil(params.AspectMin*float64(height))))
-	maxPanelWidth := minInt(width-1, int(math.Floor(params.AspectMax*float64(height))))
+	minPanelWidth := max(1, int(math.Ceil(params.AspectMin*float64(height))))
+	maxPanelWidth := min(width-1, int(math.Floor(params.AspectMax*float64(height))))
 	if maxPanelWidth < minPanelWidth {
 		return nil, verticalRectangleCandidate{}, false
 	}
@@ -1186,14 +1138,14 @@ func scorePanelRegionCandidate(red, green, blue, luma []float64, width, height, 
 		case hasLeftGutter && hasRightGutter:
 			leftGutter := panelRegionMean(red, green, blue, luma, width, left-gutterWidth, left, y0, y1)
 			rightGutter := panelRegionMean(red, green, blue, luma, width, right, right+gutterWidth, y0, y1)
-			leftInsideEdge := panelRegionMean(red, green, blue, luma, width, left, minInt(right, left+gutterWidth), y0, y1)
-			rightInsideEdge := panelRegionMean(red, green, blue, luma, width, maxInt(left, right-gutterWidth), right, y0, y1)
+			leftInsideEdge := panelRegionMean(red, green, blue, luma, width, left, min(right, left+gutterWidth), y0, y1)
+			rightInsideEdge := panelRegionMean(red, green, blue, luma, width, max(left, right-gutterWidth), right, y0, y1)
 			leftContrast := panelRegionContrast(inside, leftGutter, params)
 			rightContrast := panelRegionContrast(inside, rightGutter, params)
 			contrast = (leftContrast + rightContrast) / 2
 			boundarySupport = (panelRegionContrast(leftInsideEdge, leftGutter, params) + panelRegionContrast(rightInsideEdge, rightGutter, params)) / 2
 			if leftContrast > 0 || rightContrast > 0 {
-				balance = minFloat(leftContrast, rightContrast) / maxFloat(leftContrast, rightContrast)
+				balance = min(leftContrast, rightContrast) / max(leftContrast, rightContrast)
 			}
 			outsideContrast := panelRegionContrast(leftGutter, rightGutter, params)
 			if params.PanelRegionOutsideAgreementRatio > 0 && contrast > 0 && outsideContrast > contrast*params.PanelRegionOutsideAgreementRatio {
@@ -1203,12 +1155,12 @@ func scorePanelRegionCandidate(red, green, blue, luma []float64, width, height, 
 			}
 		case hasLeftGutter:
 			leftGutter := panelRegionMean(red, green, blue, luma, width, left-gutterWidth, left, y0, y1)
-			leftInsideEdge := panelRegionMean(red, green, blue, luma, width, left, minInt(right, left+gutterWidth), y0, y1)
+			leftInsideEdge := panelRegionMean(red, green, blue, luma, width, left, min(right, left+gutterWidth), y0, y1)
 			contrast = panelRegionContrast(inside, leftGutter, params) * params.PanelRegionSideCandidateWeight
 			boundarySupport = panelRegionContrast(leftInsideEdge, leftGutter, params) * params.PanelRegionSideCandidateWeight
 		case hasRightGutter:
 			rightGutter := panelRegionMean(red, green, blue, luma, width, right, right+gutterWidth, y0, y1)
-			rightInsideEdge := panelRegionMean(red, green, blue, luma, width, maxInt(left, right-gutterWidth), right, y0, y1)
+			rightInsideEdge := panelRegionMean(red, green, blue, luma, width, max(left, right-gutterWidth), right, y0, y1)
 			contrast = panelRegionContrast(inside, rightGutter, params) * params.PanelRegionSideCandidateWeight
 			boundarySupport = panelRegionContrast(rightInsideEdge, rightGutter, params) * params.PanelRegionSideCandidateWeight
 		}
@@ -1317,19 +1269,14 @@ func appendRectangleCandidate(rectangles []verticalRectangleCandidate, left, rig
 	}
 	contentScore := rectangleContentScore(red, green, blue, luma, width, height, left, right)
 	return append(rectangles, verticalRectangleCandidate{
-		left:         left,
-		right:        right,
-		score:        edgeScore * aspectScore * (1 + params.RectangleContentScoreWeight*contentScore),
-		source:       source,
-		contentScore: contentScore,
+		left:   left,
+		right:  right,
+		score:  edgeScore * aspectScore * (1 + params.RectangleContentScoreWeight*contentScore),
+		source: source,
 	})
 }
 
 func rectangleContentScore(red, green, blue, luma []float64, width, height, left, right int) float64 {
-	if width <= 0 || height <= 0 || right <= left || left < 0 || right > width || len(luma) != width*height || len(red) != len(luma) || len(green) != len(luma) || len(blue) != len(luma) {
-		return 0
-	}
-
 	var lumaSum, saturationSum float64
 	count := float64((right - left) * height)
 	for y := 0; y < height; y++ {
@@ -1384,24 +1331,18 @@ func verticalRectangleAspectScore(aspect float64, params verticalRectangleParams
 	}
 	bestDistance := math.Inf(1)
 	for _, ratio := range params.AspectTargets {
-		if ratio <= 0 {
-			continue
-		}
 		distance := math.Abs(math.Log(aspect / ratio))
 		if distance < bestDistance {
 			bestDistance = distance
 		}
 	}
-	if math.IsInf(bestDistance, 1) {
-		return 0
-	}
 	return params.AspectScoreFloor + params.AspectScoreRange*(1-math.Min(1, bestDistance/params.AspectDistanceScale))
 }
 
 func coarseBlobSaliency(luma, saturation, skinTone []float64, width, height int) []float64 {
-	minDimension := minInt(width, height)
-	localRadius := maxInt(2, minDimension/18)
-	surroundRadius := maxInt(localRadius+2, minDimension/5)
+	minDimension := min(width, height)
+	localRadius := max(2, minDimension/18)
+	surroundRadius := max(localRadius+2, minDimension/5)
 	localLuma := boxBlur(luma, width, height, localRadius)
 	surroundLuma := boxBlur(luma, width, height, surroundRadius)
 	localSaturation := boxBlur(saturation, width, height, localRadius)
@@ -1422,11 +1363,11 @@ func boxBlur(values []float64, width, height, radius int) []float64 {
 	integral := saliencyIntegral(values, width, height)
 	blurred := make([]float64, width*height)
 	for y := 0; y < height; y++ {
-		y0 := maxInt(0, y-radius)
-		y1 := minInt(height, y+radius+1)
+		y0 := max(0, y-radius)
+		y1 := min(height, y+radius+1)
 		for x := 0; x < width; x++ {
-			x0 := maxInt(0, x-radius)
-			x1 := minInt(width, x+radius+1)
+			x0 := max(0, x-radius)
+			x1 := min(width, x+radius+1)
 			area := float64((x1 - x0) * (y1 - y0))
 			blurred[y*width+x] = saliencyWindowSum(integral, width, x0, y0, x1, y1) / area
 		}
@@ -1454,9 +1395,6 @@ func combineFineAndCoarseSaliency(fine, coarse []float64) []float64 {
 }
 
 func saliencySpread(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
 	var total, squares float64
 	for _, value := range values {
 		total += value
@@ -1485,9 +1423,6 @@ type imageToneProfile struct {
 }
 
 func imageToneProfileForSample(pixelCount, grayLikePixels, sepiaLikePixels int) imageToneProfile {
-	if pixelCount <= 0 {
-		return imageToneProfile{}
-	}
 	grayFraction := float64(grayLikePixels) / float64(pixelCount)
 	sepiaFraction := float64(sepiaLikePixels) / float64(pixelCount)
 	return imageToneProfile{
@@ -1525,7 +1460,7 @@ func monochromeSkinToneScore(luma, saturation float64, profile imageToneProfile)
 	lumaScore := 1 - math.Min(1, math.Abs(luma-0.56)/0.34)
 	grayScore := profile.grayscale * lumaScore * (1 - clampFloat((saturation-0.12)/0.18, 0, 1))
 	sepiaScore := profile.sepia * lumaScore * (1 - math.Min(1, math.Abs(saturation-0.24)/0.34))
-	return maxFloat(grayScore, sepiaScore)
+	return max(grayScore, sepiaScore)
 }
 
 func sepiaToneScore(hue, saturation, luma float64) float64 {
@@ -1606,7 +1541,7 @@ func focusWindowSize(width, height int) (int, int) {
 	const fraction = 0.32
 	windowWidth := int(math.Round(float64(width) * fraction))
 	windowHeight := int(math.Round(float64(height) * fraction))
-	return clampInt(windowWidth, minInt(width, 8), width), clampInt(windowHeight, minInt(height, 8), height)
+	return clampInt(windowWidth, min(width, 8), width), clampInt(windowHeight, min(height, 8), height)
 }
 
 func saliencyIntegral(values []float64, width, height int) []float64 {
@@ -1632,42 +1567,14 @@ func focusSampleSize(width, height int) (int, int) {
 }
 
 func focusSampleSizeWithMax(width, height, maxSample int) (int, int) {
-	maxSample = maxInt(1, maxSample)
+	maxSample = max(1, maxSample)
 	if width <= maxSample && height <= maxSample {
 		return width, height
 	}
 	if width >= height {
-		return maxSample, maxInt(1, int(math.Round(float64(height)*float64(maxSample)/float64(width))))
+		return maxSample, max(1, int(math.Round(float64(height)*float64(maxSample)/float64(width))))
 	}
-	return maxInt(1, int(math.Round(float64(width)*float64(maxSample)/float64(height)))), maxSample
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func maxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minFloat(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
+	return max(1, int(math.Round(float64(width)*float64(maxSample)/float64(height)))), maxSample
 }
 
 func clampInt(value, minValue, maxValue int) int {

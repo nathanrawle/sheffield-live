@@ -13,6 +13,10 @@ import (
 var yellowArchJSONLDPattern = regexp.MustCompile(`(?is)<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>`)
 
 func ParseYellowArchPage(raw []byte) ParseResult {
+	return parseJSONLDEventPage(raw, yellowArchCandidateFromNode)
+}
+
+func parseJSONLDEventPage(raw []byte, candidateFromNode func(map[string]any) (EventCandidate, ParseSkip, error)) ParseResult {
 	matches := yellowArchJSONLDPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
 		return ParseResult{Errors: []string{"no application/ld+json event data found"}}
@@ -31,7 +35,7 @@ func ParseYellowArchPage(raw []byte) ParseResult {
 		}
 		foundEventData = true
 		for _, node := range nodes {
-			candidate, skip, err := yellowArchCandidateFromNode(node)
+			candidate, skip, err := candidateFromNode(node)
 			if err != nil {
 				result.Errors = append(result.Errors, err.Error())
 				continue
@@ -59,7 +63,7 @@ func ParseYellowArchSourcePage(pageURL string, raw []byte, limit int) ParseResul
 		return result
 	}
 	for i := range result.Candidates {
-		resolvedURL, err := resolveYellowArchURL(baseURL, result.Candidates[i].URL)
+		resolvedURL, err := resolvePageURL(baseURL, result.Candidates[i].URL)
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("resolve Yellow Arch event URL %q: %v", result.Candidates[i].URL, err))
 			continue
@@ -73,32 +77,36 @@ func ParseYellowArchSourcePage(pageURL string, raw []byte, limit int) ParseResul
 }
 
 func parseYellowArchJSONLDScript(raw []byte) ([]map[string]any, bool, error) {
-	text := strings.TrimSpace(html.UnescapeString(string(raw)))
-	if text == "" {
-		return nil, false, nil
-	}
-
 	var payload any
-	if err := json.Unmarshal([]byte(text), &payload); err != nil {
-		return nil, false, fmt.Errorf("decode Yellow Arch JSON-LD: %w", err)
+	// Unescaping field values like &quot; before parsing can invalidate the entire script.
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		text := strings.TrimSpace(html.UnescapeString(string(raw)))
+		if text == "" {
+			return nil, false, nil
+		}
+		if err := json.Unmarshal([]byte(text), &payload); err != nil {
+			return nil, false, fmt.Errorf("decode Yellow Arch JSON-LD: %w", err)
+		}
 	}
 
 	var events []map[string]any
-	collectYellowArchEventNodes(payload, &events)
+	collectJSONLDEventNodes(payload, &events, func(value any) bool {
+		return yellowArchNodeHasType(value, "Event")
+	})
 	return events, len(events) > 0, nil
 }
 
-func collectYellowArchEventNodes(value any, events *[]map[string]any) {
+func collectJSONLDEventNodes(value any, events *[]map[string]any, matchesType func(any) bool) {
 	switch typed := value.(type) {
 	case []any:
 		for _, item := range typed {
-			collectYellowArchEventNodes(item, events)
+			collectJSONLDEventNodes(item, events, matchesType)
 		}
 	case map[string]any:
 		if graph, ok := typed["@graph"]; ok {
-			collectYellowArchEventNodes(graph, events)
+			collectJSONLDEventNodes(graph, events, matchesType)
 		}
-		if yellowArchNodeHasType(typed["@type"], "Event") {
+		if matchesType(typed["@type"]) {
 			*events = append(*events, typed)
 		}
 	}
@@ -201,17 +209,4 @@ func parseYellowArchDateTime(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unsupported datetime %q", value)
-}
-
-func resolveYellowArchURL(baseURL *url.URL, raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", nil
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return "", err
-	}
-	return baseURL.ResolveReference(parsed).String(), nil
 }

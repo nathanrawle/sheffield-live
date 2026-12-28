@@ -17,8 +17,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 
 	beforeEvents := mustCount(t, db, "events")
 	beforeSources := mustCount(t, db, "sources")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 	beforeEventSourceLinks := mustCount(t, db, "event_source_links")
 	beforeExactIdentities := mustCount(t, db, "event_exact_identities")
 	beforeObservations := mustCount(t, db, "event_source_attribute_observations")
@@ -47,12 +45,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 	}
 	if got := mustCount(t, db, "sources"); got != beforeSources {
 		t.Fatalf("sources rows = %d, want %d", got, beforeSources)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 	if got := mustCount(t, db, "event_source_links"); got != beforeEventSourceLinks {
 		t.Fatalf("event_source_links rows = %d, want %d", got, beforeEventSourceLinks)
@@ -91,12 +83,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 	if got := mustCount(t, db, "sources"); got != beforeSources {
 		t.Fatalf("sources rows after update = %d, want %d", got, beforeSources)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows after update = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows after update = %d, want %d", got, beforeReviewCandidates)
-	}
 	if got := mustCount(t, db, "event_source_links"); got != beforeEventSourceLinks {
 		t.Fatalf("event_source_links rows after update = %d, want %d", got, beforeEventSourceLinks)
 	}
@@ -119,7 +105,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 		conflictReason  string
 		expectedVersion int
 		choices         []seedstore.EventReviewSourceIdentityChoiceInput
-		wantStatus      string
 	}
 
 	cases := []testCase{
@@ -130,7 +115,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 			conflictReason:  seedstore.EventReviewConflictReasonIngestCandidate,
 			expectedVersion: 1,
 			choices:         nil,
-			wantStatus:      string(seedstore.EventReviewClusterStatusOpen),
 		},
 		{
 			name:            "stale version",
@@ -143,7 +127,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 				SourceIdentityKey: "source-choice-key",
 				Selected:          true,
 			}},
-			wantStatus: string(seedstore.EventReviewClusterStatusOpen),
 		},
 		{
 			name:            "unknown source key",
@@ -156,7 +139,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 				SourceIdentityKey: "missing-source-key",
 				Selected:          true,
 			}},
-			wantStatus: string(seedstore.EventReviewClusterStatusOpen),
 		},
 		{
 			name:            "duplicate submitted pair",
@@ -176,7 +158,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 					Selected:          false,
 				},
 			},
-			wantStatus: string(seedstore.EventReviewClusterStatusOpen),
 		},
 		{
 			name:            "terminal cluster",
@@ -189,7 +170,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 				SourceIdentityKey: "source-choice-key",
 				Selected:          true,
 			}},
-			wantStatus: string(seedstore.EventReviewClusterStatusResolved),
 		},
 		{
 			name:            "non-import cluster",
@@ -202,7 +182,6 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 				SourceIdentityKey: "source-choice-key",
 				Selected:          true,
 			}},
-			wantStatus: string(seedstore.EventReviewClusterStatusOpen),
 		},
 	}
 
@@ -233,7 +212,7 @@ func TestSetEventReviewSourceIdentityChoicesRejectsInvalidInputAndState(t *testi
 				t.Fatalf("set source identity choices for %s: expected error", tc.name)
 			}
 
-			assertEventReviewClusterState(t, db, clusterID, tc.wantStatus, 1, nil)
+			assertEventReviewClusterState(t, db, clusterID, tc.status, 1, nil)
 			if got := mustCount(t, db, "event_review_source_identity_choices"); got != beforeChoices {
 				t.Fatalf("event_review_source_identity_choices rows = %d, want %d", got, beforeChoices)
 			}

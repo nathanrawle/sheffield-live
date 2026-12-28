@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -17,12 +16,10 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if s == nil || s.db == nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("sqlite store is not open")
 	}
-	if !input.RunRef.Valid() {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("event review run ref is required")
+	if input.RepairRunID <= 0 {
+		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
 	}
-	if input.RunRef.Kind != seedstore.EventReviewRunKindRepair {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair event review cluster requires a repair run ref")
-	}
+	runRef := seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: input.RepairRunID}
 	normalizedInput, err := normalizeStageRepairEventReviewClusterInput(input)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, err
@@ -39,81 +36,52 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	now := time.Now().UTC()
 	result := seedstore.StageRepairEventReviewClusterResult{}
 
+	stageTerminal := func(terminal seedstore.EventReviewCluster, evidence seedstore.StageEventReviewEvidenceInput) (seedstore.StageEventReviewEvidenceResult, error) {
+		staged, err := stageTerminalEventReviewEvidenceTx(ctx, tx, runRef, terminal, evidence, now)
+		if err != nil {
+			return staged, err
+		}
+		return staged, linkEventReviewRunToClusterTx(ctx, tx, runRef, staged.ClusterID, now)
+	}
+
 	cluster, ok, err := loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion)
 	if err != nil {
 		return result, err
 	}
 	if ok && cluster.Status != seedstore.EventReviewClusterStatusOpen {
-		evidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
-		seenEvidenceIDs := make(map[int64]struct{}, len(normalizedInput.Evidence))
 		effectiveClusterID := cluster.ID
 		effectiveClusterStatus := cluster.Status
-		effectiveClusterVersion := cluster.Version
-		for _, evidenceInput := range normalizedInput.Evidence {
-			stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-			if err != nil {
-				return result, err
-			}
-			if stageInput.SourceID <= 0 {
-				return result, errors.New("source ID is required")
-			}
-			if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-				return result, errors.New("evidence fingerprint is required")
-			}
-			if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-				return result, errors.New("event ID must be positive")
-			}
-			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, cluster, legacyInput, now)
+		for _, stageInput := range normalizedInput.Evidence {
+			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+			evidenceResult, err := stageTerminal(cluster, legacyInput)
 			if err != nil {
 				return result, err
 			}
 			if evidenceResult.ClusterID != 0 {
 				effectiveClusterID = evidenceResult.ClusterID
 				effectiveClusterStatus = evidenceResult.ClusterStatus
-				effectiveClusterVersion = evidenceResult.Version
-			}
-			if _, ok := seenEvidenceIDs[evidenceResult.EvidenceID]; !ok {
-				seenEvidenceIDs[evidenceResult.EvidenceID] = struct{}{}
-				evidenceIDs = append(evidenceIDs, evidenceResult.EvidenceID)
 			}
 		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, effectiveClusterID, now); err != nil {
-			return result, err
+		if len(normalizedInput.Evidence) == 0 {
+			if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, cluster.ID, now); err != nil {
+				return result, err
+			}
 		}
 		result.ClusterID = effectiveClusterID
-		result.Version = effectiveClusterVersion
 		result.Status = effectiveClusterStatus
 		result.TerminalReused = true
-		result.EvidenceIDs = evidenceIDs
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
 		return result, nil
 	}
 
-	terminalEvidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
 	terminalEvidenceFingerprints := make(map[string]struct{}, len(normalizedInput.Evidence))
 	terminalClusterID := int64(0)
 	terminalClusterStatus := seedstore.EventReviewClusterStatusOpen
-	terminalClusterVersion := 0
 	allTerminalEvidence := len(normalizedInput.Evidence) > 0
-	for _, evidenceInput := range normalizedInput.Evidence {
-		stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-		if err != nil {
-			return result, err
-		}
-		if stageInput.SourceID <= 0 {
-			return result, errors.New("source ID is required")
-		}
-		if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-			return result, errors.New("evidence fingerprint is required")
-		}
-		if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-			return result, errors.New("event ID must be positive")
-		}
-
-		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+	for _, stageInput := range normalizedInput.Evidence {
+		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		existingEvidence, existingFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, legacyInput.EvidenceFingerprint)
 		if err != nil {
 			return result, err
@@ -121,18 +89,14 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminal(terminalEvidenceCluster, legacyInput)
 			if err != nil {
 				return result, err
 			}
-			if _, seen := terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint]; !seen {
-				terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint] = struct{}{}
-				terminalEvidenceIDs = append(terminalEvidenceIDs, evidenceResult.EvidenceID)
-			}
+			terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint] = struct{}{}
 			if evidenceResult.ClusterID != 0 {
 				terminalClusterID = evidenceResult.ClusterID
 				terminalClusterStatus = evidenceResult.ClusterStatus
-				terminalClusterVersion = evidenceResult.Version
 			}
 			continue
 		}
@@ -143,59 +107,40 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalClusterID == 0 {
 			return result, errors.New("terminal repair evidence did not resolve to a cluster")
 		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, terminalClusterID, now); err != nil {
-			return result, err
-		}
 		result.ClusterID = terminalClusterID
-		result.Version = terminalClusterVersion
 		result.Status = terminalClusterStatus
 		result.TerminalReused = true
-		result.EvidenceIDs = terminalEvidenceIDs
 		if err := tx.Commit(); err != nil {
 			return result, err
 		}
 		return result, nil
 	}
 
+	var before string
 	if !ok {
-		clusterID, err := createRepairEventReviewClusterTx(ctx, tx, normalizedInput, now)
+		clusterID, err := createOpenEventReviewClusterTx(ctx, tx,
+			normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, nil, normalizedInput.CanonicalEventID,
+			normalizedInput.ConflictType, normalizedInput.ConflictReason, now)
 		if err != nil {
 			return result, err
 		}
-		cluster, ok, err = loadEventReviewClusterByStagingKeyVersionTx(ctx, tx, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion)
-		if err != nil {
-			return result, err
-		}
-		if !ok {
-			return result, fmt.Errorf("event review cluster %d not found after create", clusterID)
-		}
+		cluster = seedstore.EventReviewCluster{ID: clusterID, Status: seedstore.EventReviewClusterStatusOpen, Version: 1}
 		result.Created = true
 	} else {
+		before, err = loadEventReviewDecisionTx(ctx, tx, cluster.ID)
+		if err != nil {
+			return result, err
+		}
 		if err := updateRepairEventReviewClusterMetadataTx(ctx, tx, cluster.ID, normalizedInput, now); err != nil {
 			return result, err
 		}
-		result.Reused = true
 	}
 
 	evidenceIDs := make([]int64, 0, len(normalizedInput.Evidence))
 	seenEvidenceIDs := make(map[int64]struct{}, len(normalizedInput.Evidence))
 	seenIdentityKeyIDs := make(map[int64]struct{})
-	for _, evidenceInput := range normalizedInput.Evidence {
-		stageInput, err := normalizeStageRepairEventReviewEvidenceInput(evidenceInput)
-		if err != nil {
-			return result, err
-		}
-		if stageInput.SourceID <= 0 {
-			return result, errors.New("source ID is required")
-		}
-		if strings.TrimSpace(stageInput.EvidenceFingerprint) == "" {
-			return result, errors.New("evidence fingerprint is required")
-		}
-		if stageInput.EventID != nil && *stageInput.EventID <= 0 {
-			return result, errors.New("event ID must be positive")
-		}
-
-		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+	for _, stageInput := range normalizedInput.Evidence {
+		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		if _, ok := terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint]; ok {
 			continue
 		}
@@ -206,7 +151,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminal(terminalEvidenceCluster, legacyInput)
 			if err != nil {
 				return result, err
 			}
@@ -239,7 +184,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if err := linkEventReviewEvidenceToClusterTx(ctx, tx, cluster.ID, evidenceID, "staged repair evidence", now); err != nil {
 			return result, err
 		}
-		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, normalizedInput.RunRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonRepair, now); err != nil {
+		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonRepair, now); err != nil {
 			return result, err
 		}
 		if err := linkEventReviewIdentityKeysToClusterTx(ctx, tx, cluster.ID, identityRows, now); err != nil {
@@ -274,14 +219,17 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if err := deleteMissingEventReviewLiveActionsTx(ctx, tx, cluster.ID, liveActionEventIDs(normalizedInput.LiveActions)); err != nil {
 		return result, err
 	}
-	if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, cluster.ID, now); err != nil {
+	if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, cluster.ID, now); err != nil {
 		return result, err
+	}
+	if !result.Created {
+		if err := finishOpenEventReviewRestageTx(ctx, tx, &cluster, before, now); err != nil {
+			return result, err
+		}
 	}
 
 	result.ClusterID = cluster.ID
-	result.Version = cluster.Version
 	result.Status = cluster.Status
-	result.EvidenceIDs = evidenceIDs
 	if err := tx.Commit(); err != nil {
 		return result, err
 	}
@@ -307,12 +255,21 @@ func normalizeStageRepairEventReviewClusterInput(input seedstore.StageRepairEven
 		return seedstore.StageRepairEventReviewClusterInput{}, errors.New("canonical event ID must be positive")
 	}
 	for i := range input.Evidence {
-		input.Evidence[i].SourceName = strings.TrimSpace(input.Evidence[i].SourceName)
-		input.Evidence[i].SourceURL = strings.TrimSpace(input.Evidence[i].SourceURL)
-		input.Evidence[i].EvidenceFingerprint = strings.TrimSpace(input.Evidence[i].EvidenceFingerprint)
-		input.Evidence[i].WeakEvidenceReason = strings.TrimSpace(input.Evidence[i].WeakEvidenceReason)
-		input.Evidence[i].SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].SourceIdentityKeys)
-		input.Evidence[i].ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.Evidence[i].ExactIdentityKeys)
+		item := &input.Evidence[i]
+		item.SourceName = strings.TrimSpace(item.SourceName)
+		item.SourceURL = strings.TrimSpace(item.SourceURL)
+		item.EvidenceFingerprint = strings.TrimSpace(item.EvidenceFingerprint)
+		item.SourceIdentityKeys = uniqueNonEmptyStrings(item.SourceIdentityKeys)
+		item.ExactIdentityKeys = uniqueNonEmptyStrings(item.ExactIdentityKeys)
+		if item.SourceID <= 0 {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("source ID is required")
+		}
+		if item.EvidenceFingerprint == "" {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("evidence fingerprint is required")
+		}
+		if item.EventID != nil && *item.EventID <= 0 {
+			return seedstore.StageRepairEventReviewClusterInput{}, errors.New("event ID must be positive")
+		}
 	}
 	for i := range input.CanonicalChoices {
 		input.CanonicalChoices[i].FieldName = strings.TrimSpace(input.CanonicalChoices[i].FieldName)
@@ -325,16 +282,6 @@ func normalizeStageRepairEventReviewClusterInput(input seedstore.StageRepairEven
 	for i := range input.LiveActions {
 		input.LiveActions[i].Reason = strings.TrimSpace(input.LiveActions[i].Reason)
 	}
-	return input, nil
-}
-
-func normalizeStageRepairEventReviewEvidenceInput(input seedstore.StageRepairEventReviewEvidenceInput) (seedstore.StageRepairEventReviewEvidenceInput, error) {
-	input.SourceName = strings.TrimSpace(input.SourceName)
-	input.SourceURL = strings.TrimSpace(input.SourceURL)
-	input.EvidenceFingerprint = strings.TrimSpace(input.EvidenceFingerprint)
-	input.WeakEvidenceReason = strings.TrimSpace(input.WeakEvidenceReason)
-	input.SourceIdentityKeys = normalizeStageEventReviewIdentityKeys(input.SourceIdentityKeys)
-	input.ExactIdentityKeys = normalizeStageEventReviewIdentityKeys(input.ExactIdentityKeys)
 	return input, nil
 }
 
@@ -352,8 +299,6 @@ func repairEvidenceInputToStageEventReviewEvidenceInput(runRef seedstore.EventRe
 		Payload:             input.Payload,
 		SourceIdentityKeys:  input.SourceIdentityKeys,
 		ExactIdentityKeys:   input.ExactIdentityKeys,
-		WeakEvidence:        input.WeakEvidence,
-		WeakEvidenceReason:  input.WeakEvidenceReason,
 	}
 }
 
@@ -366,57 +311,16 @@ func repairEventReviewEvidenceFingerprint(stagingKey string, stagingKeyVersion i
 		string(input.SourceAuthority),
 		strings.TrimSpace(input.SourceName),
 		strings.TrimSpace(input.SourceURL),
-		eventReviewRepairOptionalInt64(input.EventID),
+		eventReviewOptionalInt64String(input.EventID),
 		strings.TrimSpace(input.EvidenceFingerprint),
 	}, "\x1f")))
 	return "repair-event-review-evidence:v1:" + hex.EncodeToString(sum[:])
 }
 
-func eventReviewRepairOptionalInt64(value *int64) string {
-	if value == nil {
-		return ""
-	}
-	return fmt.Sprintf("%d", *value)
-}
-
-func createRepairEventReviewClusterTx(ctx context.Context, tx execer, input seedstore.StageRepairEventReviewClusterInput, now time.Time) (int64, error) {
-	res, err := tx.ExecContext(ctx, `
-		INSERT INTO event_review_clusters (
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		) VALUES (?, 1, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
-	`, string(seedstore.EventReviewClusterStatusOpen), input.StagingKey, input.StagingKeyVersion, input.CanonicalEventID, input.ConflictType, input.ConflictReason, formatRFC3339UTC(now), formatRFC3339UTC(now))
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
 func loadEventReviewClusterByStagingKeyVersionTx(ctx context.Context, q queryer, stagingKey string, stagingKeyVersion int) (seedstore.EventReviewCluster, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			id,
-			status,
-			version,
-			staging_key,
-			staging_key_version,
-			superseded_by_cluster_id,
-			previous_cluster_id,
-			canonical_event_id,
-			conflict_type,
-			conflict_reason,
-			created_at,
-			updated_at
-		FROM event_review_clusters
+		SELECT `+eventReviewClusterColumns+`
+		FROM event_review_clusters c
 		WHERE staging_key = ?
 			AND staging_key_version = ?
 		LIMIT 1
@@ -480,9 +384,6 @@ func validateEventReviewChoiceInput(choice seedstore.EventReviewChoiceInput) err
 	if choice.FieldName == "" {
 		return errors.New("event review choice field name is required")
 	}
-	if !choice.ChoiceKind.Valid() {
-		return fmt.Errorf("invalid event review choice kind %q", choice.ChoiceKind)
-	}
 	switch choice.ChoiceKind {
 	case seedstore.EventReviewChoiceKindEvent:
 		if choice.EventID == nil || *choice.EventID <= 0 {
@@ -544,16 +445,6 @@ func validateEventReviewLiveActionInput(action seedstore.EventReviewLiveActionIn
 }
 
 func deactivateMissingEventReviewClusterEvidenceTx(ctx context.Context, tx execer, clusterID int64, keepEvidenceIDs []int64, now time.Time) error {
-	if len(keepEvidenceIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			UPDATE event_review_cluster_evidence
-			SET active = 0,
-				unlinked_at = ?
-			WHERE cluster_id = ?
-				AND active = 1
-		`, formatRFC3339UTC(now), clusterID)
-		return err
-	}
 	_, err := tx.ExecContext(ctx, `
 		UPDATE event_review_cluster_evidence
 		SET active = 0,
@@ -566,16 +457,6 @@ func deactivateMissingEventReviewClusterEvidenceTx(ctx context.Context, tx exece
 }
 
 func deactivateMissingEventReviewClusterIdentityKeysTx(ctx context.Context, tx execer, clusterID int64, keepIdentityKeyIDs map[int64]struct{}, now time.Time) error {
-	if len(keepIdentityKeyIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			UPDATE event_review_cluster_identity_keys
-			SET active = 0,
-				unlinked_at = ?
-			WHERE cluster_id = ?
-				AND active = 1
-		`, formatRFC3339UTC(now), clusterID)
-		return err
-	}
 	keep := sortedInt64Keys(keepIdentityKeyIDs)
 	_, err := tx.ExecContext(ctx, `
 		UPDATE event_review_cluster_identity_keys
@@ -589,36 +470,20 @@ func deactivateMissingEventReviewClusterIdentityKeysTx(ctx context.Context, tx e
 }
 
 func deleteMissingEventReviewChoicesTx(ctx context.Context, tx execer, clusterID int64, table string, keepFieldNames map[string]struct{}) error {
-	if len(keepFieldNames) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			DELETE FROM `+table+`
-			WHERE cluster_id = ?
-		`, clusterID)
-		return err
-	}
-	keep := sortedStringKeys(keepFieldNames)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM `+table+`
 		WHERE cluster_id = ?
-			AND field_name NOT IN (`+placeholders(len(keep))+`)
-	`, append([]any{clusterID}, stringSliceToAny(keep)...)...)
+			AND field_name NOT IN (`+placeholders(len(keepFieldNames))+`)
+	`, clusterKeepArgs(clusterID, keepFieldNames)...)
 	return err
 }
 
 func deleteMissingEventReviewLiveActionsTx(ctx context.Context, tx execer, clusterID int64, keepEventIDs map[int64]struct{}) error {
-	if len(keepEventIDs) == 0 {
-		_, err := tx.ExecContext(ctx, `
-			DELETE FROM event_review_live_actions
-			WHERE cluster_id = ?
-		`, clusterID)
-		return err
-	}
-	keep := sortedInt64Keys(keepEventIDs)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM event_review_live_actions
 		WHERE cluster_id = ?
-			AND event_id NOT IN (`+placeholders(len(keep))+`)
-	`, append([]any{clusterID}, int64SliceToAny(keep)...)...)
+			AND event_id NOT IN (`+placeholders(len(keepEventIDs))+`)
+	`, clusterKeepArgs(clusterID, keepEventIDs)...)
 	return err
 }
 
@@ -646,19 +511,11 @@ func int64SliceToAny(ids []int64) []any {
 	return out
 }
 
-func stringSliceToAny(values []string) []any {
-	out := make([]any, 0, len(values))
-	for _, value := range values {
-		out = append(out, value)
+func clusterKeepArgs[T comparable](clusterID int64, keep map[T]struct{}) []any {
+	args := make([]any, 1, len(keep)+1)
+	args[0] = clusterID
+	for key := range keep {
+		args = append(args, key)
 	}
-	return out
-}
-
-func sortedStringKeys(keys map[string]struct{}) []string {
-	out := make([]string, 0, len(keys))
-	for key := range keys {
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
+	return args
 }

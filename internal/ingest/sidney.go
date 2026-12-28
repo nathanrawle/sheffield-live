@@ -13,6 +13,7 @@ var (
 	sidneyEventArticlePattern = regexp.MustCompile(`(?is)<article\b[^>]*\beventlist-event\b[^>]*>(.*?)</article>`)
 	sidneyEventExcerptPattern = regexp.MustCompile(`(?is)<div\b[^>]*\beventlist-excerpt\b[^>]*>(.*?)</div>`)
 	sidneyExcerptParagraph    = regexp.MustCompile(`(?is)<p\b[^>]*>(.*?)</p>`)
+	sidneyRoomSeparator       = regexp.MustCompile(`(?i) and |[&+]`)
 	tagPattern                = regexp.MustCompile(`(?is)<[^>]+>`)
 	spacePattern              = regexp.MustCompile(`\s+`)
 )
@@ -175,17 +176,14 @@ func sidneyRoomEvidenceFromText(value string) (sourceRoomEvidence, bool) {
 	if text == "" {
 		return sourceRoomEvidence{}, false
 	}
-	normalized := strings.ToUpper(text)
-	normalized = strings.ReplaceAll(normalized, "&", "+")
-	normalized = strings.ReplaceAll(normalized, " AND ", "+")
-	if strings.Contains(normalized, "WHOLE VENUE") {
+	if strings.EqualFold(text, "WHOLE VENUE") {
 		return sourceRoomEvidence{Text: text}, true
 	}
-	parts := strings.Split(normalized, "+")
+	parts := sidneyRoomSeparator.Split(text, -1)
 	rooms := make([]RoomCandidate, 0, len(parts))
 	for _, part := range parts {
 		part = strings.Trim(part, " \t\r\n-")
-		switch part {
+		switch strings.ToUpper(part) {
 		case "FACTORY":
 			rooms = append(rooms, RoomCandidate{Slug: "factory", Name: "Factory"})
 		case "BASEMENT":
@@ -198,9 +196,6 @@ func sidneyRoomEvidenceFromText(value string) (sourceRoomEvidence, bool) {
 			}
 			rooms = append(rooms, RoomCandidate{Slug: VenueSlugFromText(part), Name: titleRoomName(part)})
 		}
-	}
-	if len(rooms) == 0 {
-		return sourceRoomEvidence{}, false
 	}
 	return sourceRoomEvidence{Text: text, Rooms: rooms}, true
 }
@@ -222,9 +217,6 @@ func sidneyUnknownRoomLabel(value string) bool {
 func titleRoomName(value string) string {
 	words := strings.Fields(strings.ToLower(value))
 	for i, word := range words {
-		if word == "" {
-			continue
-		}
 		words[i] = strings.ToUpper(word[:1]) + word[1:]
 	}
 	return strings.Join(words, " ")

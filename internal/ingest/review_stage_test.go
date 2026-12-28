@@ -83,6 +83,9 @@ func TestReviewClustersFromReportClustersByUID(t *testing.T) {
 	if got, want := len(clusters[1].Candidates), 1; got != want {
 		t.Fatalf("second cluster candidates = %d, want %d", got, want)
 	}
+	if got, want := clusters[1].Notes, "Created from manual ingest run 42 review staging."; got != want {
+		t.Fatalf("second cluster notes = %q, want %q", got, want)
+	}
 }
 
 func TestReviewClustersFromReportSplitsUnsafeUIDByStart(t *testing.T) {
@@ -360,7 +363,7 @@ func TestReviewClustersFromReportStagingKeyIsOrderInsensitiveForDuplicateCandida
 	reversed.Candidates = append([]review.CandidateInput(nil), base.Candidates...)
 	reversed.Candidates[0], reversed.Candidates[1] = reversed.Candidates[1], reversed.Candidates[0]
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(reversed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(reversed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
@@ -397,7 +400,7 @@ func TestReviewClustersFromReportStagingKeyIgnoresTitleNotesSourceMetadataAndPro
 	changed.Candidates[0].SourceURL = "https://candidate.example.test/changed"
 	changed.Candidates[0].Provenance = "fixture UID different"
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(changed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(changed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
@@ -438,7 +441,7 @@ func TestReviewClustersFromReportStagingKeyIgnoresCandidateImageFields(t *testin
 	changed.Candidates[0].ImageFocusX = 0
 	changed.Candidates[0].ImageFocusY = 0
 
-	if got, want := reviewStageStagingKey(base), reviewStageStagingKey(changed); got != want {
+	if got, want := reviewStageStagingKeyFromCandidates(base.Candidates), reviewStageStagingKeyFromCandidates(changed.Candidates); got != want {
 		t.Fatalf("staging key = %q, want %q", got, want)
 	}
 }
@@ -478,9 +481,6 @@ func TestReviewStageEventReviewEvidenceInputsUseSourceIdentityKeysAndAuthorityKe
 	if got, want := inputs[0].ConflictReason, seedstore.EventReviewConflictReasonIngestCandidate; got != want {
 		t.Fatalf("conflict reason = %q, want %q", got, want)
 	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
-	}
 	if got, want := inputs[0].SourceAuthority, seedstore.SourceAuthorityAuthoritative; got != want {
 		t.Fatalf("source authority = %q, want %q", got, want)
 	}
@@ -501,9 +501,6 @@ func TestReviewStageEventReviewEvidenceInputsUseNormalizedURLIdentityKey(t *test
 	}
 	if got, want := inputs[0].SourceIdentityKeys, []string{"url:https://example.test/Event/One"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("source identity keys = %#v, want %#v", got, want)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
 	}
 }
 
@@ -538,9 +535,6 @@ func TestReviewStageUnsafeUIDWithoutEventURLDoesNotEmitSourceIdentity(t *testing
 	}
 	if got := len(inputs[0].ExactIdentityKeys); got != 1 {
 		t.Fatalf("exact identity keys = %#v, want one", inputs[0].ExactIdentityKeys)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatal("weak evidence = true, want false")
 	}
 
 	var payload map[string]any
@@ -667,9 +661,6 @@ func TestReviewStageEventReviewEvidenceInputsDeriveExactIdentityKey(t *testing.T
 	if got, want := inputs[0].ExactIdentityKeys, []string{wantKey}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("exact identity keys = %#v, want %#v", got, want)
 	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
-	}
 }
 
 func TestReviewStageEventReviewEvidenceInputsSkipExactIdentityKeyForInferredStart(t *testing.T) {
@@ -690,11 +681,11 @@ func TestReviewStageEventReviewEvidenceInputsSkipExactIdentityKeyForInferredStar
 	if got, want := len(inputs), 1; got != want {
 		t.Fatalf("inputs = %d, want %d", got, want)
 	}
+	if len(inputs[0].SourceIdentityKeys) == 0 {
+		t.Fatal("expected source identity keys for inferred start")
+	}
 	if got := inputs[0].ExactIdentityKeys; len(got) != 0 {
 		t.Fatalf("exact identity keys = %#v, want none", got)
-	}
-	if inputs[0].WeakEvidence {
-		t.Fatalf("weak evidence = true, want false")
 	}
 }
 
@@ -782,23 +773,17 @@ func TestReviewStageEventReviewEvidenceFingerprintUsesStableCandidateMaterialFor
 		}},
 	})[0]
 
-	if len(base.SourceIdentityKeys) != 0 {
-		t.Fatalf("base source identity keys = %#v, want none", base.SourceIdentityKeys)
+	if base.SourceIdentityKeys != nil {
+		t.Fatalf("base source identity keys = %#v, want nil", base.SourceIdentityKeys)
 	}
-	if len(base.ExactIdentityKeys) != 0 {
-		t.Fatalf("base exact identity keys = %#v, want none", base.ExactIdentityKeys)
+	if base.ExactIdentityKeys != nil {
+		t.Fatalf("base exact identity keys = %#v, want nil", base.ExactIdentityKeys)
 	}
-	if len(changed.SourceIdentityKeys) != 0 {
-		t.Fatalf("changed source identity keys = %#v, want none", changed.SourceIdentityKeys)
+	if changed.SourceIdentityKeys != nil {
+		t.Fatalf("changed source identity keys = %#v, want nil", changed.SourceIdentityKeys)
 	}
-	if len(changed.ExactIdentityKeys) != 0 {
-		t.Fatalf("changed exact identity keys = %#v, want none", changed.ExactIdentityKeys)
-	}
-	if !base.WeakEvidence {
-		t.Fatal("base weak evidence = false, want true")
-	}
-	if !changed.WeakEvidence {
-		t.Fatal("changed weak evidence = false, want true")
+	if changed.ExactIdentityKeys != nil {
+		t.Fatalf("changed exact identity keys = %#v, want nil", changed.ExactIdentityKeys)
 	}
 	if got, want := base.EvidenceFingerprint == changed.EvidenceFingerprint, false; got != want {
 		t.Fatalf("fingerprint changed with candidate evidence = %v, want %v", got, want)
@@ -990,41 +975,6 @@ func TestReviewClustersFromReportCleansVenueAffixBeforeFallbackClustering(t *tes
 		if got, want := candidate.Name, "Late Junction"; got != want {
 			t.Fatalf("candidate %d name = %q, want %q", i, got, want)
 		}
-	}
-}
-
-func TestReviewClustersFromReportEmitsSingletons(t *testing.T) {
-	report := successfulReviewStageReport(
-		CalendarReport{
-			URL: "https://calendar.example.test/one.ics",
-			Candidates: []EventCandidate{
-				{
-					UID:      "one",
-					Summary:  "One",
-					Location: "Sidney & Matilda",
-					StartAt:  "2026-05-01T19:00:00Z",
-				},
-				{
-					Summary:  "Two",
-					Location: "Sidney & Matilda",
-					StartAt:  "2026-05-02T19:00:00Z",
-				},
-			},
-		},
-	)
-
-	clusters := ReviewClustersFromReport(report)
-	if got, want := len(clusters), 2; got != want {
-		t.Fatalf("clusters = %d, want %d", got, want)
-	}
-	if got, want := clusters[0].Title, "New listing review: One"; got != want {
-		t.Fatalf("first cluster title = %q, want %q", got, want)
-	}
-	if got, want := clusters[1].Title, "New listing review: Two"; got != want {
-		t.Fatalf("second cluster title = %q, want %q", got, want)
-	}
-	if got, want := clusters[0].Notes, "Created from manual ingest run 42 review staging."; got != want {
-		t.Fatalf("notes = %q, want %q", got, want)
 	}
 }
 

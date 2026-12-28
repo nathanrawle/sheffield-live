@@ -19,7 +19,6 @@ type exactIdentityMaterial struct {
 	venueSlug  string
 	start      time.Time
 	cleanTitle string
-	material   string
 }
 
 type exactIdentityRow struct {
@@ -43,30 +42,16 @@ func exactIdentityMaterialForEvent(event domain.Event) (exactIdentityMaterial, b
 		return exactIdentityMaterial{}, false, fmt.Errorf("live event %q has empty start time", event.Slug)
 	}
 
-	cleanTitle := normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(event.Name, venueSlug))
+	cleanTitle := eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(event.Name, venueSlug))
 	if cleanTitle == "" {
 		return exactIdentityMaterial{}, false, nil
 	}
 
-	material := exactIdentityMaterialText(exactIdentityKeyVersion, venueSlug, event.Start.UTC(), cleanTitle)
 	return exactIdentityMaterial{
 		venueSlug:  venueSlug,
 		start:      event.Start.UTC(),
 		cleanTitle: cleanTitle,
-		material:   material,
 	}, true, nil
-}
-
-func normalizeExactIdentityCleanTitle(title string) string {
-	return eventidentity.NormalizeCleanTitle(title)
-}
-
-func exactIdentityMaterialText(version int, venueSlug string, start time.Time, cleanTitle string) string {
-	return eventidentity.MaterialText(version, venueSlug, start, cleanTitle)
-}
-
-func buildExactIdentityKey(version int, venueSlug string, start time.Time, cleanTitle string) string {
-	return eventidentity.BuildKey(version, venueSlug, start, cleanTitle)
 }
 
 func ensureActiveExactIdentityTx(ctx context.Context, tx interface {
@@ -74,13 +59,6 @@ func ensureActiveExactIdentityTx(ctx context.Context, tx interface {
 	queryer
 }, eventID int64, event domain.Event, repairRunID int64, now time.Time) error {
 	return syncActiveExactIdentityTx(ctx, tx, eventID, event, "exact identity refreshed", repairRunID, now)
-}
-
-func replaceActiveExactIdentityForLiveEventTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, eventID int64, event domain.Event, reason string, repairRunID int64, now time.Time) error {
-	return syncActiveExactIdentityTx(ctx, tx, eventID, event, reason, repairRunID, now)
 }
 
 func exactIdentityDeactivationReasonForEvent(event domain.Event) string {
@@ -178,7 +156,7 @@ func ensureActiveExactIdentityWithConflictTransferTx(ctx context.Context, tx int
 		return ensureActiveExactIdentityTx(ctx, tx, eventID, event, repairRunID, now)
 	}
 
-	key := buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 	conflict, found, err := loadActiveExactIdentityRowByKeyTx(ctx, tx, key)
 	if err != nil {
 		return err
@@ -195,31 +173,7 @@ func loadLiveEventRecordByExactIdentityKeyTx(ctx context.Context, q queryer, ide
 	if strings.TrimSpace(identityKey) == "" {
 		return eventRecord{}, false, errors.New("exact identity key is required")
 	}
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
+	return loadEventRecord(ctx, q, eventRecordSelect+`
 		FROM event_exact_identities i
 		JOIN events e ON e.id = i.event_id
 		JOIN venues v ON v.id = e.venue_id
@@ -238,7 +192,7 @@ func matchLiveEventsByExactIdentityTx(ctx context.Context, q queryer, event doma
 		return nil, false, err
 	}
 
-	key := buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 	record, found, err := loadLiveEventRecordByExactIdentityKeyTx(ctx, q, key)
 	if err != nil {
 		return nil, false, err
@@ -265,7 +219,7 @@ func matchLiveEventsByGuardedNearIdentityTx(ctx context.Context, q queryer, even
 
 	matched := make([]eventRecord, 0, len(records))
 	for _, record := range records {
-		if normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, material.venueSlug)) != material.cleanTitle {
+		if eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, material.venueSlug)) != material.cleanTitle {
 			continue
 		}
 		matched = append(matched, record)
@@ -280,68 +234,14 @@ func loadEventRecordByIDTx(ctx context.Context, q queryer, eventID int64) (event
 	if eventID <= 0 {
 		return eventRecord{}, false, errors.New("event ID is required")
 	}
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.id = ?
 		LIMIT 1
 	`, eventID)
 }
 
 func loadLiveEventRecordsByVenueAndStartWindowTx(ctx context.Context, q queryer, venueSlug string, startMin, startMax time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE v.slug = ?
 		  AND e.start_at >= ?
 		  AND e.start_at <= ?
@@ -389,10 +289,6 @@ func syncActiveExactIdentityTx(ctx context.Context, tx interface {
 	if eventID <= 0 {
 		return errors.New("event ID is required")
 	}
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		reason = "exact identity refreshed"
-	}
 
 	material, ok, err := exactIdentityMaterialForEvent(event)
 	if err != nil {
@@ -405,7 +301,7 @@ func syncActiveExactIdentityTx(ctx context.Context, tx interface {
 		return deactivateActiveExactIdentitiesForEventTx(ctx, tx, eventID, reason, repairRunID, now)
 	}
 
-	key := buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
+	key := eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 	activeRows, err := loadActiveExactIdentityRowsByEventTx(ctx, tx, eventID)
 	if err != nil {
 		return err
@@ -441,7 +337,7 @@ func insertExactIdentityTx(ctx context.Context, tx execer, eventID int64, materi
 			deactivated_reason,
 			repair_run_id
 		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, '', ?)
-	`, eventID, buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), exactIdentityKeyVersion, material.venueSlug, formatRFC3339UTC(material.start), material.cleanTitle, nowText, nowText, nullableRepairRunID(repairRunID))
+	`, eventID, eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle), exactIdentityKeyVersion, material.venueSlug, formatRFC3339UTC(material.start), material.cleanTitle, nowText, nowText, nullableRepairRunID(repairRunID))
 	return err
 }
 

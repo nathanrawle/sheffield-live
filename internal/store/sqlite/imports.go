@@ -19,12 +19,6 @@ func (s *Store) EnsureSource(ctx context.Context, name, sourceURL string) (int64
 	}
 	name = strings.TrimSpace(name)
 	sourceURL = strings.TrimSpace(sourceURL)
-	if name == "" {
-		return 0, errors.New("source name is required")
-	}
-	if sourceURL == "" {
-		return 0, errors.New("source URL is required")
-	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -162,6 +156,20 @@ func (s *Store) FinishImportRun(ctx context.Context, id int64, status, notes str
 	return finishedAt, nil
 }
 
+const importRunSummarySelect = `
+SELECT
+	ir.id,
+	ir.started_at,
+	ir.finished_at,
+	ir.status,
+	ir.notes,
+	COUNT(sn.id) AS snapshot_count
+FROM import_runs ir
+LEFT JOIN snapshots sn ON sn.import_run_id = ir.id
+`
+
+const importRunSummaryGroupBy = `GROUP BY ir.id, ir.started_at, ir.finished_at, ir.status, ir.notes`
+
 func (s *Store) ListImportRuns(ctx context.Context, limit int) ([]ingest.ImportRunSummary, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
@@ -170,17 +178,7 @@ func (s *Store) ListImportRuns(ctx context.Context, limit int) ([]ingest.ImportR
 		return nil, errors.New("limit must be positive")
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT
-			ir.id,
-			ir.started_at,
-			ir.finished_at,
-			ir.status,
-			ir.notes,
-			COUNT(sn.id) AS snapshot_count
-		FROM import_runs ir
-		LEFT JOIN snapshots sn ON sn.import_run_id = ir.id
-		GROUP BY ir.id, ir.started_at, ir.finished_at, ir.status, ir.notes
+	rows, err := s.db.QueryContext(ctx, importRunSummarySelect+importRunSummaryGroupBy+`
 		ORDER BY ir.started_at DESC, ir.id DESC
 		LIMIT ?
 	`, limit)
@@ -208,30 +206,14 @@ func (s *Store) LatestSuccessfulImport(ctx context.Context) (*ingest.ImportRunSu
 		return nil, errors.New("sqlite store is not open")
 	}
 
-	row := s.db.QueryRowContext(ctx, `
-		SELECT
-			ir.id,
-			ir.started_at,
-			ir.finished_at,
-			ir.status,
-			ir.notes,
-			COUNT(sn.id) AS snapshot_count
-		FROM import_runs ir
-		LEFT JOIN snapshots sn ON sn.import_run_id = ir.id
+	row := s.db.QueryRowContext(ctx, importRunSummarySelect+`
 		WHERE LOWER(TRIM(ir.status)) = ? AND ir.finished_at IS NOT NULL AND TRIM(ir.finished_at) <> ''
-		GROUP BY ir.id, ir.started_at, ir.finished_at, ir.status, ir.notes
+		`+importRunSummaryGroupBy+`
 		ORDER BY ir.finished_at DESC, ir.id DESC
 		LIMIT 1
-	`, ingestStatusSucceeded())
+	`, "succeeded")
 
-	summary, err := scanImportRunSummary(row)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return &summary, nil
+	return scanOptionalImportRunSummary(row)
 }
 
 func (s *Store) LatestFinishedImportRun(ctx context.Context) (*ingest.ImportRunSummary, error) {
@@ -239,22 +221,17 @@ func (s *Store) LatestFinishedImportRun(ctx context.Context) (*ingest.ImportRunS
 		return nil, errors.New("sqlite store is not open")
 	}
 
-	row := s.db.QueryRowContext(ctx, `
-		SELECT
-			ir.id,
-			ir.started_at,
-			ir.finished_at,
-			ir.status,
-			ir.notes,
-			COUNT(sn.id) AS snapshot_count
-		FROM import_runs ir
-		LEFT JOIN snapshots sn ON sn.import_run_id = ir.id
+	row := s.db.QueryRowContext(ctx, importRunSummarySelect+`
 		WHERE ir.finished_at IS NOT NULL AND TRIM(ir.finished_at) <> ''
-		GROUP BY ir.id, ir.started_at, ir.finished_at, ir.status, ir.notes
+		`+importRunSummaryGroupBy+`
 		ORDER BY ir.id DESC
 		LIMIT 1
 	`)
 
+	return scanOptionalImportRunSummary(row)
+}
+
+func scanOptionalImportRunSummary(row *sql.Row) (*ingest.ImportRunSummary, error) {
 	summary, err := scanImportRunSummary(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -297,10 +274,6 @@ func scanImportRunSummary(row interface {
 	return summary, nil
 }
 
-func ingestStatusSucceeded() string {
-	return "succeeded"
-}
-
 func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, error) {
 	if s == nil || s.db == nil {
 		return ingest.ReplayRun{}, errors.New("sqlite store is not open")
@@ -339,7 +312,6 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			sn.id,
-			sn.source_id,
 			sn.captured_at,
 			sn.payload,
 			COALESCE(src.name, ''),
@@ -356,11 +328,9 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 
 	for rows.Next() {
 		var snapshot ingest.ReplaySnapshot
-		var sourceID sql.NullInt64
 		var capturedAtText string
 		if err := rows.Scan(
 			&snapshot.ID,
-			&sourceID,
 			&capturedAtText,
 			&snapshot.Payload,
 			&snapshot.SourceName,
@@ -374,10 +344,6 @@ func (s *Store) LoadImportRun(ctx context.Context, id int64) (ingest.ReplayRun, 
 			return ingest.ReplayRun{}, fmt.Errorf("parse snapshot %d captured_at: %w", snapshot.ID, err)
 		}
 		snapshot.CapturedAt = capturedAt
-		if sourceID.Valid {
-			value := sourceID.Int64
-			snapshot.SourceID = &value
-		}
 		run.Snapshots = append(run.Snapshots, snapshot)
 	}
 	if err := rows.Err(); err != nil {

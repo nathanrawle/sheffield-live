@@ -17,106 +17,50 @@ var networkSheffieldVenuePattern = regexp.MustCompile(`(?i)\bnetwork sheffield\b
 var networkSheffieldWholeVenuePattern = regexp.MustCompile(`(?i)\b(all\s+rooms|whole\s+venue|[123]\s+stages?|three\s+stages?)\b`)
 
 func network_sheffield_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		return networkSheffieldDetailPathPattern.MatchString(strings.TrimSpace(u.EscapedPath()))
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		normalized := parsed.String()
-		if seen[normalized] {
-			continue
-		}
-		seen[normalized] = true
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func ParseNetworkSheffieldDetailPage(pageURL string, raw []byte) ParseResult {
-	matches := yellowArchJSONLDPattern.FindAllSubmatch(raw, -1)
-	if len(matches) == 0 {
-		return ParseResult{Errors: []string{"no application/ld+json event data found"}}
-	}
-
-	var result ParseResult
-	foundEventData := false
-	for _, match := range matches {
-		nodes, found, err := parseYellowArchJSONLDScript(match[1])
-		if err != nil {
-			result.Errors = append(result.Errors, err.Error())
-			continue
-		}
-		if !found {
-			continue
-		}
-		foundEventData = true
-		for _, node := range nodes {
-			candidate, skip, ok, err := networkSheffieldCandidateFromNode(pageURL, node)
-			if err != nil {
-				result.Errors = append(result.Errors, err.Error())
-				continue
-			}
-			if !ok {
-				continue
-			}
-			if skip.Reason != "" {
-				result.Skips = append(result.Skips, skip)
-				continue
-			}
-			result.Candidates = append(result.Candidates, candidate)
-		}
-	}
-
-	if !foundEventData {
-		result.Errors = append(result.Errors, "no schema.org Event objects found in application/ld+json")
-	}
-	return result
+	return parseJSONLDEventPage(raw, func(node map[string]any) (EventCandidate, ParseSkip, error) {
+		return networkSheffieldCandidateFromNode(pageURL, node)
+	})
 }
 
-func networkSheffieldCandidateFromNode(pageURL string, node map[string]any) (EventCandidate, ParseSkip, bool, error) {
+func networkSheffieldCandidateFromNode(pageURL string, node map[string]any) (EventCandidate, ParseSkip, error) {
 	title := yellowArchJSONString(node["name"])
 	skip := ParseSkip{UID: strings.TrimSpace(pageURL), Summary: title}
 	if title == "" {
 		skip.Reason = "missing event name"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	startText := yellowArchJSONString(node["startDate"])
 	if startText == "" {
 		skip.Reason = "missing event start time"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 	endText := yellowArchJSONString(node["endDate"])
 	if endText == "" {
 		skip.Reason = "missing event end time"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
-	locationName := networkSheffieldLocationName(node["location"])
+	locationName := yellowArchLocationName(node["location"])
 	venueText, roomText, rooms, ok := networkSheffieldVenueEvidence(title, locationName)
 	if !ok {
 		skip.Reason = "unsupported venue"
-		return EventCandidate{}, skip, true, nil
+		return EventCandidate{}, skip, nil
 	}
 
 	startAt, err := parseYellowArchDateTime(startText)
 	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, fmt.Errorf("parse Network Sheffield start time for %q: %w", title, err)
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Network Sheffield start time for %q: %w", title, err)
 	}
 	endAt, err := parseYellowArchDateTime(endText)
 	if err != nil {
-		return EventCandidate{}, ParseSkip{}, false, fmt.Errorf("parse Network Sheffield end time for %q: %w", title, err)
+		return EventCandidate{}, ParseSkip{}, fmt.Errorf("parse Network Sheffield end time for %q: %w", title, err)
 	}
 
 	officialURL := strings.TrimSpace(pageURL)
@@ -135,7 +79,7 @@ func networkSheffieldCandidateFromNode(pageURL string, node map[string]any) (Eve
 		Status:         "Listed",
 		StartAt:        formatTime(startAt),
 		EndAt:          formatTime(endAt),
-	}, ParseSkip{}, true, nil
+	}, ParseSkip{}, nil
 }
 
 func networkSheffieldVenueEvidence(title, locationName string) (string, string, []RoomCandidate, bool) {
@@ -239,17 +183,6 @@ func networkSheffieldRejectedVenueText(value string) bool {
 
 func networkSheffieldNormalizedText(value string) string {
 	return strings.ToLower(normalizeEventTitleSpacing(html.UnescapeString(strings.TrimSpace(value))))
-}
-
-func networkSheffieldLocationName(value any) string {
-	switch typed := value.(type) {
-	case string:
-		return yellowArchJSONString(typed)
-	case map[string]any:
-		return yellowArchJSONString(typed["name"])
-	default:
-		return ""
-	}
 }
 
 func networkSheffieldLocationRaw(venueText string, value any) string {
