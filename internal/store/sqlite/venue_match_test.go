@@ -69,13 +69,14 @@ func TestVenueMatchNameBasedMatch(t *testing.T) {
 	}
 	defer st.Close()
 
+	insertLegacyVenue(t, st.db, "fixture-492", "Copper Finch Hall", domain.OriginTest)
 	matcher, err := loadVenueMatcher(ctx, st.db)
 	if err != nil {
 		t.Fatalf("load venue matcher: %v", err)
 	}
 
-	match := matcher.matchCandidate(review.Candidate{VenueText: "Yellow Arch Studios"})
-	assertVenueMatch(t, match, venueMatchResolved, "yellow-arch", "Yellow Arch Studios")
+	match := matcher.matchCandidate(review.Candidate{VenueText: "Copper Finch Hall"})
+	assertVenueMatch(t, match, venueMatchResolved, "fixture-492", "Copper Finch Hall")
 }
 
 func TestVenueMatchAddressBasedMatch(t *testing.T) {
