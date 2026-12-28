@@ -3,14 +3,10 @@
   <h1>Event review cluster #{{.EventReviewDetail.Summary.ID}}</h1>
   <p class="lede">Event review detail.</p>
   <p class="review-group-meta">
-    {{if .HasEventReviewStorage}}<a href="/admin/review">Review queue</a>{{end}}
-    {{if .HasEventReviewStorage}} · <a href="/admin/event-review/history">Event review history</a>{{end}}
-    {{if and .HasEventReviewStorage .HasImportHistory}} · {{end}}
-    {{if .HasImportHistory}}<a href="/admin/import-runs">Import history</a>{{end}}
-    {{if .HasVenueAdmin}}
-      {{if or .HasEventReviewStorage .HasImportHistory}} · {{end}}
-      <a href="/admin/venues">Provisional venues</a>
-    {{end}}
+    <a href="/admin/review">Review queue</a>
+    · <a href="/admin/event-review/history">Event review history</a>
+    {{if .HasImportHistory}} · <a href="/admin/import-runs">Import history</a>{{end}}
+    {{if .HasVenueAdmin}} · <a href="/admin/venues">Provisional venues</a>{{end}}
     {{if .HasGenreConfiguration}} · <a href="/admin/configuration">Configuration</a>{{end}}
   </p>
 </section>
