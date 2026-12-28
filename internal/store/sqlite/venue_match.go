@@ -200,15 +200,7 @@ func backfillProvisionalVenueFromCandidateTx(ctx context.Context, tx execer, ven
 }
 
 func candidateLocationEvidenceMatchesVenue(value string, venue domain.Venue) bool {
-	headText := venueLocationHeadText(value)
-	head := normalizedVenueKey(headText)
-	if head == "" {
-		return false
-	}
-	if head == normalizedVenueKey(venue.Name) || head == strings.TrimSpace(venue.Slug) {
-		return true
-	}
-	return false
+	return candidateTextMatchesVenue(ingest.VenueLocationEvidenceHead(value), venue)
 }
 
 func candidateLocationEvidenceCanBackfillVenue(candidate review.Candidate, venue domain.Venue) bool {
@@ -230,7 +222,7 @@ func candidateTextMatchesVenue(value string, venue domain.Venue) bool {
 }
 
 func locationEvidenceHeadLooksAddressLike(value string) bool {
-	head := strings.ToLower(venueLocationHeadText(value))
+	head := strings.ToLower(ingest.VenueLocationEvidenceHead(value))
 	if head == "" {
 		return false
 	}
@@ -360,7 +352,7 @@ func venueLocationSlugProbes(value string) []string {
 		return nil
 	}
 	probes := make([]string, 0, 2)
-	if parts := venueLocationEvidenceParts(value); len(parts) > 0 {
+	if parts := ingest.VenueLocationEvidenceParts(value); len(parts) > 0 {
 		if probe := normalizedVenueKey(parts[0]); probe != "" {
 			probes = append(probes, probe)
 		}
@@ -390,7 +382,7 @@ func provisionalVenueFromCandidate(candidate review.Candidate) (domain.Venue, er
 }
 
 func formatProvisionalVenueAddress(name, value string) string {
-	parts := venueLocationEvidenceParts(value)
+	parts := ingest.VenueLocationEvidenceParts(value)
 	if len(parts) == 0 {
 		return ""
 	}
@@ -404,16 +396,12 @@ func formatProvisionalVenueAddress(name, value string) string {
 }
 
 func provisionalVenueNeighbourhood(value string) string {
-	for _, part := range venueLocationEvidenceParts(value) {
+	for _, part := range ingest.VenueLocationEvidenceParts(value) {
 		if neighbourhood, ok := sheffieldNeighbourhoodAliases[normalizedVenueKey(part)]; ok {
 			return neighbourhood
 		}
 	}
 	return ""
-}
-
-func venueLocationEvidenceParts(value string) []string {
-	return ingest.VenueLocationEvidenceParts(value)
 }
 
 func normalizedVenueEvidenceKey(value string) string {
@@ -428,7 +416,7 @@ func venueLocationEvidenceText(value string) string {
 	if value == "" {
 		return ""
 	}
-	parts := venueLocationEvidenceParts(value)
+	parts := ingest.VenueLocationEvidenceParts(value)
 	if len(parts) == 0 {
 		return ""
 	}
@@ -514,7 +502,7 @@ func provisionalVenueName(candidate review.Candidate, slug string) string {
 	if name := normalizedProvisionalVenueName(candidate.VenueText); name != "" {
 		return name
 	}
-	if name := venueLocationHeadText(candidate.VenueLocationRaw); name != "" {
+	if name := ingest.VenueLocationEvidenceHead(candidate.VenueLocationRaw); name != "" {
 		return name
 	}
 	if raw := strings.TrimSpace(candidate.VenueLocationRaw); raw != "" {
@@ -534,14 +522,6 @@ func normalizedProvisionalVenueName(value string) string {
 	parts := normalizedVenueTextParts(value)
 	if len(parts) == 0 {
 		return value
-	}
-	return parts[0]
-}
-
-func venueLocationHeadText(value string) string {
-	parts := venueLocationEvidenceParts(value)
-	if len(parts) == 0 {
-		return ""
 	}
 	return parts[0]
 }
