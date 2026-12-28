@@ -24,7 +24,7 @@ func TestRunFailsFastWhenRepoCatalogIsMissing(t *testing.T) {
 
 	t.Setenv("DB_PATH", filepath.Join(tmp, "sheffield-live.db"))
 	t.Setenv("ADMIN_AUTH_DISABLED", "1")
-	err = run()
+	err = runWithLogger(nil)
 	if err == nil {
 		t.Fatal("run error = nil, want catalog load failure")
 	}
