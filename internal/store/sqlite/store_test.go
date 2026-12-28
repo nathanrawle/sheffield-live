@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,52 @@ import (
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 )
+
+func TestOpenLiteralDatabasePaths(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"absolute", "relative"} {
+		for _, name := range []string{"data#copy.db", "data?copy.db", "data%41.db", "data copy.db"} {
+			dir := t.TempDir()
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				if runtime.GOOS == "windows" && strings.Contains(name, "?") {
+					t.Skip("Windows filenames cannot contain ?")
+				}
+				want := filepath.Join(dir, name)
+				path := want
+				if kind == "relative" {
+					relative, err := filepath.Rel(cwd, want)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path = relative
+				}
+
+				for attempt := 1; attempt <= 2; attempt++ {
+					st, err := Open(path)
+					if err != nil {
+						t.Fatalf("open %d: %v", attempt, err)
+					}
+					// Check the DSN pragma on a fresh connection after Open's explicit PRAGMA.
+					st.db.SetMaxIdleConns(0)
+					var enabled int
+					err = st.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled)
+					if closeErr := st.Close(); closeErr != nil {
+						t.Fatalf("close %d: %v", attempt, closeErr)
+					}
+					if err != nil || enabled != 1 {
+						t.Fatalf("open %d: foreign_keys = %d, err = %v", attempt, enabled, err)
+					}
+					if _, err := os.Stat(want); err != nil {
+						t.Fatalf("open %d: expected literal database file: %v", attempt, err)
+					}
+				}
+			})
+		}
+	}
+}
 
 func TestOpenBootstrapsFreshDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "sheffield-live.db")
