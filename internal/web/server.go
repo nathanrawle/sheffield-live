@@ -149,7 +149,7 @@ type PageData struct {
 	Venues                                           []domain.Venue
 	Venue                                            domain.Venue
 	VenueEvents                                      []domain.Event
-	VenueTimelineSections                            []VenueTimelineSection
+	VenueTimelineSections                            []EventSection
 	EventReviewClusters                              []store.EventReviewClusterSummary
 	EventReviewHistoryRows                           []store.EventReviewClusterHistorySummary
 	EventReviewDetail                                store.EventReviewClusterDetail
@@ -185,11 +185,6 @@ type PageData struct {
 	LoginNext                                        string
 	LoginError                                       string
 	Flash                                            string
-}
-
-type VenueTimelineSection struct {
-	Dates  []time.Time
-	Events []EventCardView
 }
 
 type ProvisionalVenueRow struct {
@@ -263,12 +258,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"dateShort": func(t time.Time) string { return t.In(localLocation).Format("2 Jan 2006") },
 		"dateDayMonth": func(t time.Time) string {
 			return t.In(localLocation).Format("2 Jan")
-		},
-		"venueTimelineTitle": func(section VenueTimelineSection, now time.Time) string {
-			return venueTimelineTitle(section, now, localLocation)
-		},
-		"venueTimelineMeta": func(section VenueTimelineSection) string {
-			return venueTimelineMeta(section, localLocation)
 		},
 		"venueTimelineToneClass": venueTimelineToneClass,
 		"dateShortPtr": func(t *time.Time) string {
@@ -2676,19 +2665,14 @@ func (s *Server) handleVenueDetail(w http.ResponseWriter, r *http.Request, slug 
 	venueAreas := map[string]string{venue.Slug: venue.Neighbourhood}
 	presenter := newEventPresenter(venueNames, venueAreas, s.localLocation)
 	data := PageData{
-		SiteName:        "Sheffield Live",
-		PageTitle:       venue.Name,
-		MetaDescription: venue.Description,
-		Active:          "venues",
-		Now:             now,
-		Venue:           venue,
-		VenueEvents:     venueEvents,
-		VenueTimelineSections: buildVenueTimelineSections(
-			venueEvents,
-			now,
-			s.localLocation,
-			presenter,
-		),
+		SiteName:              "Sheffield Live",
+		PageTitle:             venue.Name,
+		MetaDescription:       venue.Description,
+		Active:                "venues",
+		Now:                   now,
+		Venue:                 venue,
+		VenueEvents:           venueEvents,
+		VenueTimelineSections: presenter.VenueTimeline(venueEvents, now),
 	}
 	s.renderPage(w, "templates/venue_detail.html", data)
 }
@@ -2887,48 +2871,18 @@ func upcomingEvents(events []domain.Event, now time.Time, loc *time.Location) []
 	return out
 }
 
-func buildVenueTimelineSections(events []domain.Event, now time.Time, loc *time.Location, presenter eventPresenter) []VenueTimelineSection {
-	today := localDayStart(now, loc)
-	windowEnd := today.AddDate(0, 0, 8)
-	eventsByDate := make(map[time.Time][]domain.Event)
+func (p eventPresenter) VenueTimeline(events []domain.Event, now time.Time) []EventSection {
+	today := localDayStart(now, p.loc)
+	var sections []EventSection
 	for _, event := range events {
-		date := localDayStart(event.Start, loc)
-		if date.Before(today) && eventIsCurrentOrUpcoming(event, now, loc) {
-			date = today
+		day := eventDisplayDay(event.Start, today)
+		n := len(sections)
+		if n == 0 || !sections[n-1].Date.Equal(day) {
+			sections = append(sections, EventSection{Date: day, Title: dateSectionTitle(day, today, "Today")})
 		}
-		eventsByDate[date] = append(eventsByDate[date], event)
+		section := &sections[len(sections)-1]
+		section.Events = append(section.Events, p.Card(event, eventCardLocationVenuePage))
 	}
-
-	sections := []VenueTimelineSection{}
-	for offset := 0; offset <= 8; offset++ {
-		date := today.AddDate(0, 0, offset)
-		dayEvents := eventsByDate[date]
-		if len(dayEvents) == 0 {
-			continue
-		}
-		sections = append(sections, VenueTimelineSection{
-			Dates:  []time.Time{date},
-			Events: presenter.Cards(dayEvents, eventCardLocationVenuePage),
-		})
-		delete(eventsByDate, date)
-	}
-
-	laterDates := make([]time.Time, 0, len(eventsByDate))
-	for date := range eventsByDate {
-		if date.After(windowEnd) {
-			laterDates = append(laterDates, date)
-		}
-	}
-	sort.Slice(laterDates, func(i, j int) bool {
-		return laterDates[i].Before(laterDates[j])
-	})
-	for _, date := range laterDates {
-		sections = append(sections, VenueTimelineSection{
-			Dates:  []time.Time{date},
-			Events: presenter.Cards(eventsByDate[date], eventCardLocationVenuePage),
-		})
-	}
-
 	return sections
 }
 
@@ -2953,72 +2907,33 @@ func eventDisplayEnd(event domain.Event, loc *time.Location) (time.Time, bool) {
 	return eventEnd, true
 }
 
-func dateSectionTitle(date, now time.Time, loc *time.Location) string {
-	day := localDayStart(date, loc)
-	today := localDayStart(now, loc)
+func eventDisplayDay(start, today time.Time) time.Time {
+	day := localDayStart(start, today.Location())
+	if day.Before(today) {
+		// A show still running after midnight belongs with today's shows.
+		return today
+	}
+	return day
+}
+
+func dateSectionTitle(day, today time.Time, todayTitle string) string {
 	switch {
-	case sameLocalDate(day, today, loc):
-		return "Tonight"
-	case sameLocalDate(day, today.AddDate(0, 0, 1), loc):
+	case day.Equal(today):
+		return todayTitle
+	case day.Equal(today.AddDate(0, 0, 1)):
 		return "Tomorrow"
 	default:
 		return day.Format("Monday")
 	}
-}
-
-func venueTimelineTitle(section VenueTimelineSection, now time.Time, loc *time.Location) string {
-	titles := make([]string, 0, len(section.Dates))
-	for _, date := range section.Dates {
-		titles = append(titles, venueTimelineDayTitle(date, now, loc))
-	}
-	return strings.Join(titles, " · ")
-}
-
-func venueTimelineDayTitle(date, now time.Time, loc *time.Location) string {
-	day := localDayStart(date, loc)
-	today := localDayStart(now, loc)
-	switch {
-	case sameLocalDate(day, today, loc):
-		return "Today"
-	case sameLocalDate(day, today.AddDate(0, 0, 1), loc):
-		return "Tomorrow"
-	default:
-		return day.Format("Monday")
-	}
-}
-
-func venueTimelineMeta(section VenueTimelineSection, loc *time.Location) string {
-	return fmt.Sprintf("%s - %s", venueTimelineDateLabel(section.Dates, loc), showCount(len(section.Events)))
 }
 
 func venueTimelineToneClass(index int) string {
 	return fmt.Sprintf("venue-day-tone-%d", index%4)
 }
 
-func venueTimelineDateLabel(dates []time.Time, loc *time.Location) string {
-	if len(dates) == 0 {
-		return ""
-	}
-	start := dates[0].In(loc)
-	end := dates[len(dates)-1].In(loc)
-	if sameLocalDate(start, end, loc) {
-		return start.Format("2 Jan")
-	}
-	if start.Year() == end.Year() && start.Month() == end.Month() {
-		return fmt.Sprintf("%d-%d %s", start.Day(), end.Day(), start.Format("Jan"))
-	}
-	return fmt.Sprintf("%s-%s", start.Format("2 Jan"), end.Format("2 Jan"))
-}
-
 func localDayStart(t time.Time, loc *time.Location) time.Time {
 	local := t.In(loc)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-}
-
-func sameLocalDate(a, b time.Time, loc *time.Location) bool {
-	ay, am, ad := a.In(loc).Date()
-	by, bm, bd := b.In(loc).Date()
-	return ay == by && am == bm && ad == bd
 }
 
 func venueNameMap(venues []domain.Venue) map[string]string {
