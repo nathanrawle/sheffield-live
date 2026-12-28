@@ -8621,14 +8621,8 @@ type aliasResolverStore struct {
 }
 
 func (s aliasResolverStore) ResolveEventSlugAlias(_ context.Context, aliasSlug string) (string, bool, error) {
-	if s.aliases == nil {
-		return "", false, nil
-	}
 	targetSlug, ok := s.aliases[strings.TrimSpace(aliasSlug)]
-	if !ok {
-		return "", false, nil
-	}
-	return targetSlug, true, nil
+	return targetSlug, ok, nil
 }
 
 func extractCSRFToken(t *testing.T, body string) string {
