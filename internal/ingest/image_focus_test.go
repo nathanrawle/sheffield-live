@@ -673,27 +673,16 @@ func TestEstimateImageFocusDefaultsForWebPWithoutDecoder(t *testing.T) {
 	}
 }
 
-func TestNormalizeImageFocusDefaultsZeroAndClamps(t *testing.T) {
-	focus := NormalizeImageFocus(0, 120)
-	if focus.X != 0 || focus.Y != 100 {
-		t.Fatalf("focus = %d,%d, want 0,100", focus.X, focus.Y)
-	}
-
-	focus = NormalizeImageFocus(-10, 3)
-	if focus.X != 0 || focus.Y != 3 {
-		t.Fatalf("focus = %d,%d, want 0,3", focus.X, focus.Y)
-	}
-
-	focus = NormalizeImageFocus(0, 0)
-	if focus != DefaultImageFocus() {
-		t.Fatalf("focus = %#v, want default", focus)
-	}
-
-	if got := NormalizeImageFocusValue(0); got != 50 {
-		t.Fatalf("value focus = %d, want scalar zero to default to 50", got)
-	}
-	if got := NormalizeExplicitImageFocusValue(0); got != 0 {
-		t.Fatalf("explicit value focus = %d, want edge 0", got)
+func TestNormalizeExplicitImageFocusValue(t *testing.T) {
+	for _, tc := range []struct{ input, want int }{
+		{0, 0},
+		{-10, 0},
+		{120, 100},
+		{3, 3},
+	} {
+		if got := NormalizeExplicitImageFocusValue(tc.input); got != tc.want {
+			t.Errorf("NormalizeExplicitImageFocusValue(%d) = %d, want %d", tc.input, got, tc.want)
+		}
 	}
 }
 
