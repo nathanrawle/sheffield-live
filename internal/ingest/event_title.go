@@ -84,9 +84,6 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 		if stripped, ok := stripVenueTitleParentheticalSuffix(title, alias); ok {
 			return stripped
 		}
-		if stripped, ok := stripVenueTitleOccurrenceSuffix(title, alias); ok {
-			return stripped
-		}
 		if stripped, ok := stripVenueTitleSuffix(title, alias, " - "); ok {
 			return stripped
 		}
@@ -94,6 +91,9 @@ func stripVenueAffixFromEventTitle(title, venueSlug string) string {
 			return stripped
 		}
 		if stripped, ok := stripVenueTitleSuffix(title, alias, " // "); ok {
+			return stripped
+		}
+		if stripped, ok := stripVenueTitleOccurrenceSuffix(title, alias); ok {
 			return stripped
 		}
 		if stripped, ok := stripVenueTitleSuffixAt(title, alias); ok {
