@@ -287,36 +287,8 @@ func terminalEvidenceOutcomeMatchesInputTx(ctx context.Context, q queryer, clust
 	if input.EventID == nil {
 		return true, nil
 	}
-	if cluster.CanonicalEventID != nil && *cluster.CanonicalEventID == *input.EventID {
+	if terminalResolutionReferencesEventID(cluster, resolution, *input.EventID) {
 		return true, nil
-	}
-	if resolution != nil {
-		if resolution.AppliedAutoResolution != nil && resolution.AppliedAutoResolution.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedImportListing != nil && resolution.AppliedImportListing.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedSupportingSource != nil && resolution.AppliedSupportingSource.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedAuthoritativeImport != nil && resolution.AppliedAuthoritativeImport.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedTitleRepair != nil && resolution.AppliedTitleRepair.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedTitleSlugConflict != nil && titleSlugConflictResolutionReferencesEventID(*resolution.AppliedTitleSlugConflict, *input.EventID) {
-			return true, nil
-		}
-		if resolution.AppliedHistoricalKeepSeparate != nil && historicalDuplicateKeepSeparateResolutionReferencesEventID(*resolution.AppliedHistoricalKeepSeparate, *input.EventID) {
-			return true, nil
-		}
-		for _, action := range resolution.AppliedLiveActions {
-			if action.EventID == *input.EventID {
-				return true, nil
-			}
-		}
 	}
 	canonicalChoices, err := loadEventReviewClusterChoiceSummariesTx(ctx, q, cluster.ID, "event_review_canonical_choices")
 	if err != nil {
