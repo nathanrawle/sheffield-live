@@ -236,33 +236,7 @@ func (s *Store) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
-	events, err := loadEvents(ctx, s.db, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	events, err := loadEvents(ctx, s.db, eventSelect+`
 		ORDER BY e.start_at, e.slug
 	`)
 	if err != nil {
@@ -416,33 +390,7 @@ func (s *Store) ListEventsForVenue(ctx context.Context, venueSlug string) ([]dom
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
-	events, err := loadEvents(ctx, s.db, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	events, err := loadEvents(ctx, s.db, eventSelect+`
 		WHERE v.slug = ?
 		ORDER BY e.start_at, e.slug
 	`, venueSlug)
@@ -704,33 +652,7 @@ func validate(ctx context.Context, q queryer) error {
 	if err := auditCanonicalEqualTimeEnds(ctx, q); err != nil {
 		return err
 	}
-	if _, err := loadEvents(ctx, q, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	if _, err := loadEvents(ctx, q, eventSelect+`
 		ORDER BY e.start_at, e.slug
 	`); err != nil {
 		return err
@@ -940,32 +862,7 @@ func loadVenueBySlug(ctx context.Context, q queryer, slug string) (domain.Venue,
 	return venue, true, nil
 }
 
-func loadEvents(ctx context.Context, q queryer, query string, args ...any) ([]domain.Event, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	events := []domain.Event{}
-	for rows.Next() {
-		event, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := hydrateEventRooms(ctx, q, events); err != nil {
-		return nil, err
-	}
-	return events, nil
-}
-
-func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event, bool, error) {
-	events, err := loadEvents(ctx, q, `
+const eventSelect = `
 		SELECT
 			e.slug,
 			e.name,
@@ -991,7 +888,34 @@ func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event,
 			e.publication_state
 		FROM events e
 		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+		JOIN sources s ON s.id = e.source_id`
+
+func loadEvents(ctx context.Context, q queryer, query string, args ...any) ([]domain.Event, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events := []domain.Event{}
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := hydrateEventRooms(ctx, q, events); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event, bool, error) {
+	events, err := loadEvents(ctx, q, eventSelect+`
 		WHERE e.slug = ?
 		LIMIT 1
 	`, slug)
