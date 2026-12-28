@@ -145,6 +145,15 @@ func TestCrookesClubUnrecognizedRowsAreNotFiltered(t *testing.T) {
 	}
 }
 
+func TestCrookesClubLoungeTrailingDateWithoutArtist(t *testing.T) {
+	raw := []byte(`<h4>Upcoming Artistes</h4><p>Saturday 12th September 2026</p><p>Copyright</p>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", raw, 20)
+	if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 1 ||
+		result.Skips[0].Filtered || result.Skips[0].Reason != "missing artist" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
 func TestCrookesClubLoungeMissingArtistDoesNotConsumeNextDate(t *testing.T) {
 	raw := []byte(`<h4>Live music starts at 8:45pm.</h4>
 		<h4>Upcoming Artistes</h4>
