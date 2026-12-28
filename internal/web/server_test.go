@@ -7083,17 +7083,7 @@ func seedAdminVenueFixtures(t *testing.T, path string) {
 	db := mustRawDB(t, path)
 	defer db.Close()
 
-	mustInsertAdminVenue(t, db, domain.Venue{
-		Slug:            "imaginary-hall",
-		Name:            "Imaginary Hall marketing copy",
-		Address:         "1 Void Street, Sheffield",
-		Neighbourhood:   "City Centre",
-		Description:     "Pop-up room for test fixtures.",
-		Website:         "https://example.test/imaginary-hall",
-		ValidationState: domain.ValidationStateProvisional,
-		CoverageKind:    domain.CoverageKindVenue,
-		Origin:          domain.OriginLive,
-	})
+	mustInsertAdminVenue(t, db, readOnlyProvisionalVenueFixture())
 	mustInsertAdminVenue(t, db, domain.Venue{
 		Slug:            "quiet-room",
 		Name:            "Quiet Room",
