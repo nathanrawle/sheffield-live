@@ -278,27 +278,6 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 	stagingKey := "repair-queue-a"
 	clusterID := int64(41)
 	store := &adminReviewEventReviewStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                 clusterID,
-				Status:             store.EventReviewClusterStatusOpen,
-				Version:            3,
-				StagingKey:         &stagingKey,
-				StagingKeyVersion:  3,
-				ConflictType:       "historical_duplicate",
-				ConflictReason:     "reason-a",
-				CanonicalEventID:   int64Ptr(88),
-				CanonicalEventSlug: "canonical-event",
-				DisplayTitle:       "canonical-event",
-				DisplayVenueSlug:   "event-review-hall",
-				DisplayVenueName:   "Event Review Hall",
-				DisplayStartAt:     &openTime,
-				EvidenceCount:      1,
-				UpdatedAt:          openTime,
-				LatestImportRunID:  &importRunID,
-				LatestRepairRunID:  &repairRunID,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                 clusterID,
@@ -413,6 +392,7 @@ func TestAdminReviewRendersEventReviewSectionAndReadOnlyDetail(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 
 	server, err := NewServer(testServerDeps(store))
 	if err != nil {
@@ -825,23 +805,6 @@ func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T)
 	stagingKey := "repair-queue-history"
 	clusterID := int64(71)
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "type-a",
-				ConflictReason:    "reason-a",
-				DisplayTitle:      "queue-event",
-				DisplayVenueSlug:  "queue-venue",
-				DisplayVenueName:  "Queue Venue",
-				DisplayStartAt:    &historyTime,
-				EvidenceCount:     1,
-				UpdatedAt:         historyTime,
-			},
-		},
 		closedClusters: []store.EventReviewClusterHistorySummary{
 			{
 				ID:                    clusterID,
@@ -885,6 +848,7 @@ func TestAdminReviewOnlyEventReviewStoreRendersHistoryLinkAndQueue(t *testing.T)
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 
 	server, err := NewServer(testServerDeps(store))
 	if err != nil {
@@ -2983,18 +2947,6 @@ func TestAdminEventReviewDetailHidesSupersedeFormForTerminalCluster(t *testing.T
 func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 	stagingKey := "repair-queue-a"
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "type-a",
-				ConflictReason:    "reason-a",
-				EvidenceCount:     1,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                41,
@@ -3008,6 +2960,7 @@ func TestAdminEventReviewDiscardPostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
@@ -3298,19 +3251,6 @@ func TestAdminEventReviewSupersedeReturnsStoreError(t *testing.T) {
 func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 	stagingKey := "repair-queue-a"
 	store := &eventReviewOnlyStoreStub{
-		clusters: []store.EventReviewClusterSummary{
-			{
-				ID:                41,
-				Status:            store.EventReviewClusterStatusOpen,
-				Version:           3,
-				StagingKey:        &stagingKey,
-				StagingKeyVersion: 3,
-				ConflictType:      "historical_duplicate",
-				ConflictReason:    "reason-a",
-				CanonicalEventID:  int64Ptr(88),
-				EvidenceCount:     2,
-			},
-		},
 		detail: store.EventReviewClusterDetail{
 			Summary: store.EventReviewClusterSummary{
 				ID:                41,
@@ -3329,6 +3269,7 @@ func TestAdminEventReviewResolvePostsAndRedirects(t *testing.T) {
 			},
 		},
 	}
+	store.clusters = append(store.clusters, store.detail.Summary)
 	server, err := NewServer(testAdminAuthDeps(store))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
