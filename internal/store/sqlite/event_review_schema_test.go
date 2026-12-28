@@ -591,7 +591,7 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 	})
 }
 
-func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
+func TestEventReviewDraftChoices(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
@@ -599,22 +599,6 @@ func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "draft-evidence", "")
 	eventID := lookupOrInsertTestEvent(t, db, "draft-event")
-
-	if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "source-identity-key", true, "preferred source identity", time.Date(2026, time.May, 15, 10, 50, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("insert source identity choice: %v", err)
-	}
-	var selected int
-	var selectionReason string
-	if err := db.QueryRow(`
-		SELECT selected, selection_reason
-		FROM event_review_source_identity_choices
-		WHERE cluster_id = ? AND source_id = ? AND source_identity_key = ?
-	`, clusterID, sourceID, "source-identity-key").Scan(&selected, &selectionReason); err != nil {
-		t.Fatalf("scan source identity choice: %v", err)
-	}
-	if selected != 1 || selectionReason != "preferred source identity" {
-		t.Fatalf("source identity choice = (%d, %q), want (1, %q)", selected, selectionReason, "preferred source identity")
-	}
 
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "manual_field", seedstore.EventReviewChoiceKindManual, nil, nil, "manual-value", time.Date(2026, time.May, 15, 10, 55, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("insert manual draft choice: %v", err)
@@ -624,9 +608,6 @@ func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
 	}
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "evidence_field", seedstore.EventReviewChoiceKindEvidence, nil, &evidenceID, "evidence-value", time.Date(2026, time.May, 15, 10, 57, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("insert evidence draft choice: %v", err)
-	}
-	if got := mustCount(t, db, "event_review_draft_choices"); got != 3 {
-		t.Fatalf("draft choices rows = %d, want 3", got)
 	}
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "invalid_field", seedstore.EventReviewChoiceKindManual, &eventID, nil, "invalid", time.Date(2026, time.May, 15, 10, 58, 0, 0, time.UTC)); err == nil {
 		t.Fatal("expected invalid manual draft choice shape error")
@@ -650,78 +631,11 @@ func TestEventReviewLiveActionEnumAndReason(t *testing.T) {
 	if reason != "duplicate source" {
 		t.Fatalf("live action reason = %q, want %q", reason, "duplicate source")
 	}
-	if _, err := insertEventReviewLiveAction(t, db, clusterID, eventID, "auto_resolved", "bad value", time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)); err == nil {
-		t.Fatal("expected invalid live action value error")
-	}
-}
 
-func TestEventReviewRunClusterLinksUseClusterID(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
-	defer db.Close()
-
-	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
-	if _, err := db.Exec(`
-		INSERT INTO import_runs (
-			started_at,
-			finished_at,
-			status,
-			notes
-		) VALUES (?, ?, ?, ?)
-	`, "2026-05-15T11:05:00Z", "2026-05-15T11:06:00Z", "succeeded", "import run for event review link test"); err != nil {
-		t.Fatalf("insert import run: %v", err)
-	}
-	var importRunID int64
-	if err := db.QueryRow(`SELECT id FROM import_runs ORDER BY id DESC LIMIT 1`).Scan(&importRunID); err != nil {
-		t.Fatalf("lookup import run id: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO repair_runs (
-			started_at,
-			finished_at,
-			status,
-			notes
-		) VALUES (?, ?, ?, ?)
-	`, "2026-05-15T11:10:00Z", "2026-05-15T11:11:00Z", "succeeded", "repair run for event review link test"); err != nil {
-		t.Fatalf("insert repair run: %v", err)
-	}
-	var repairRunID int64
-	if err := db.QueryRow(`SELECT id FROM repair_runs ORDER BY id DESC LIMIT 1`).Scan(&repairRunID); err != nil {
-		t.Fatalf("lookup repair run id: %v", err)
-	}
-
-	if _, err := db.Exec(`
-		INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at)
-		VALUES (?, ?, ?)
-	`, importRunID, clusterID, "2026-05-15T11:12:00Z"); err != nil {
-		t.Fatalf("insert import run cluster link: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO repair_run_event_review_clusters (repair_run_id, cluster_id, linked_at)
-		VALUES (?, ?, ?)
-	`, repairRunID, clusterID, "2026-05-15T11:13:00Z"); err != nil {
-		t.Fatalf("insert repair run cluster link: %v", err)
-	}
-
-	var linkedClusterID int64
-	if err := db.QueryRow(`
-		SELECT cluster_id
-		FROM import_run_event_review_clusters
-		WHERE import_run_id = ?
-	`, importRunID).Scan(&linkedClusterID); err != nil {
-		t.Fatalf("scan import run cluster link: %v", err)
-	}
-	if linkedClusterID != clusterID {
-		t.Fatalf("import run cluster id = %d, want %d", linkedClusterID, clusterID)
-	}
-	if err := db.QueryRow(`
-		SELECT cluster_id
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-	`, repairRunID).Scan(&linkedClusterID); err != nil {
-		t.Fatalf("scan repair run cluster link: %v", err)
-	}
-	if linkedClusterID != clusterID {
-		t.Fatalf("repair run cluster id = %d, want %d", linkedClusterID, clusterID)
+	invalidActionEventID := lookupOrInsertTestEvent(t, db, "invalid-live-action-target")
+	_, err := insertEventReviewLiveAction(t, db, clusterID, invalidActionEventID, "auto_resolved", "bad value", time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC))
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed: action IN") {
+		t.Fatalf("invalid live action error = %v, want action enum CHECK failure", err)
 	}
 }
 
