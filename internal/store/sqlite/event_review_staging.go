@@ -994,80 +994,26 @@ func eventReviewObservationScopeForRunRef(runRef seedstore.EventReviewRunRef) se
 
 func loadEventReviewEvidenceByFingerprintTx(ctx context.Context, q queryer, fingerprint string) (eventReviewEvidenceMaterial, bool, error) {
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			e.id,
-			e.evidence_fingerprint,
-			e.source_id,
-			e.event_id,
-			e.payload
-		FROM event_review_evidence e
-		WHERE e.evidence_fingerprint = ?
-			AND e.fingerprint_version = 1
+		SELECT id
+		FROM event_review_evidence
+		WHERE evidence_fingerprint = ?
+			AND fingerprint_version = 1
 		LIMIT 1
 	`, strings.TrimSpace(fingerprint))
 
-	var (
-		material eventReviewEvidenceMaterial
-		eventID  sql.NullInt64
-	)
-	switch err := row.Scan(&material.EvidenceID, &material.EvidenceFingerprint, &material.SourceID, &eventID, &material.Payload); {
+	var evidenceID int64
+	switch err := row.Scan(&evidenceID); {
 	case errors.Is(err, sql.ErrNoRows):
 		return eventReviewEvidenceMaterial{}, false, nil
 	case err != nil:
 		return eventReviewEvidenceMaterial{}, false, err
 	}
-	if eventID.Valid {
-		value := eventID.Int64
-		material.EventID = &value
-	}
-	keys, err := loadEventReviewEvidenceIdentityKeysByEvidenceIDTx(ctx, q, material.EvidenceID)
+
+	material, err := loadEventReviewEvidenceMaterialTx(ctx, q, evidenceID)
 	if err != nil {
 		return eventReviewEvidenceMaterial{}, false, err
 	}
-	material.SourceIdentityKeys = keys.SourceIdentityKeys
-	material.ExactIdentityKeys = keys.ExactIdentityKeys
 	return material, true, nil
-}
-
-type eventReviewEvidenceIdentityKeyLists struct {
-	SourceIdentityKeys []string
-	ExactIdentityKeys  []string
-}
-
-func loadEventReviewEvidenceIdentityKeysByEvidenceIDTx(ctx context.Context, q queryer, evidenceID int64) (eventReviewEvidenceIdentityKeyLists, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT
-			i.key_kind,
-			i.normalized_key
-		FROM event_review_evidence_identity_keys eki
-		JOIN event_review_identity_keys i ON i.id = eki.identity_key_id
-		WHERE eki.evidence_id = ?
-		ORDER BY eki.id
-	`, evidenceID)
-	if err != nil {
-		return eventReviewEvidenceIdentityKeyLists{}, err
-	}
-	defer rows.Close()
-
-	var out eventReviewEvidenceIdentityKeyLists
-	for rows.Next() {
-		var (
-			keyKind    string
-			normalized string
-		)
-		if err := rows.Scan(&keyKind, &normalized); err != nil {
-			return eventReviewEvidenceIdentityKeyLists{}, err
-		}
-		switch seedstore.EventReviewIdentityKeyKind(keyKind) {
-		case seedstore.EventReviewIdentityKeyKindSource:
-			out.SourceIdentityKeys = append(out.SourceIdentityKeys, normalized)
-		case seedstore.EventReviewIdentityKeyKindExact:
-			out.ExactIdentityKeys = append(out.ExactIdentityKeys, normalized)
-		}
-	}
-	sort.Strings(out.SourceIdentityKeys)
-	sort.Strings(out.ExactIdentityKeys)
-	return out, rows.Err()
 }
 
 func loadTerminalEventReviewClusterForStageInputTx(ctx context.Context, q queryer, input seedstore.StageEventReviewEvidenceInput, existingEvidence eventReviewEvidenceMaterial, existingFound bool) (seedstore.EventReviewCluster, bool, error) {
