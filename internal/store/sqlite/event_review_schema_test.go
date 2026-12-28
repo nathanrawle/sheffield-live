@@ -488,14 +488,8 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		sourceID := insertStoreTestSource(t, db)
 		evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "fingerprint-separation", "")
 		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-hash", seedstore.EventReviewIdentityKeyKindExact, "normalized-identity")
-		endpointAKey, err := seedstore.NormalizeEventReviewSeparationEndpointKey(seedstore.EventReviewSeparationEndpointKindEvidence, "fingerprint-separation")
-		if err != nil {
-			t.Fatalf("normalize evidence endpoint: %v", err)
-		}
-		endpointBKey, err := seedstore.NormalizeEventReviewSeparationEndpointKey(seedstore.EventReviewSeparationEndpointKindIdentityKey, "identity-hash")
-		if err != nil {
-			t.Fatalf("normalize identity endpoint: %v", err)
-		}
+		endpointAKey := eventReviewSeparationEndpointKeyEvidence("fingerprint-separation")
+		endpointBKey := EventReviewSeparationEndpointKeyIdentity("identity-hash")
 		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
 			Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 			Key:        endpointAKey,
