@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1335,11 +1336,12 @@ func readMigration(path string) (string, error) {
 }
 
 func dsnForPath(path string) string {
-	slashed := filepath.ToSlash(path)
-	if filepath.IsAbs(path) {
-		return "file://" + slashed + "?_pragma=foreign_keys(1)"
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "_pragma=foreign_keys(1)"}
+	if !filepath.IsAbs(path) {
+		// Keep relative paths in SQLite's file:path form without a leading slash.
+		u.Opaque = u.EscapedPath()
 	}
-	return "file:" + slashed + "?_pragma=foreign_keys(1)"
+	return u.String()
 }
 
 func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
