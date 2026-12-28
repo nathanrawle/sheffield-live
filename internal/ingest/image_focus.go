@@ -800,20 +800,7 @@ func detectVerticalRectangleFromCandidates(candidates []verticalEdgeCandidate, r
 	}
 
 	rectangles := verticalRectangleCandidates(candidates, red, green, blue, luma, width, height, params, source)
-	result.RectangleCandidateCount += len(rectangles)
-	if len(rectangles) == 0 {
-		return false
-	}
-	sort.Slice(rectangles, func(i, j int) bool {
-		return rectangles[i].score > rectangles[j].score
-	})
-
-	best := rectangles[0]
-	centerX := (float64(best.left) + float64(best.right)) / 2 / float64(width)
-	result.Focus = normalizeEstimatedImageFocus(int(math.Round(centerX*100)), DefaultImageFocusY)
-	result.Candidate = best
-	result.Detected = true
-	return true
+	return detectVerticalRectangleFromRectangles(rectangles, width, result)
 }
 
 func detectVerticalRectangleFromRectangles(rectangles []verticalRectangleCandidate, width int, result *verticalRectangleDetection) bool {
