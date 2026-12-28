@@ -855,6 +855,113 @@ func TestResolveEventReviewClusterAppliesTitleRepairAndRefreshesExactIdentity(t 
 	}
 }
 
+func TestResolveTitleRepairSlugConflictTransfersSeparation(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			st, db := openEventReviewSchemaStore(t)
+			defer st.Close()
+			ctx := context.Background()
+			f := seedTitleRepairResolutionFixture(t, db)
+			now := time.Date(2026, time.May, 18, 19, 0, 0, 0, time.UTC)
+			insert := func(slug string) int64 {
+				return mustInsertExactIdentityEvent(t, db, slug, slug, f.venueID, f.sourceID, now, now.Add(time.Hour), now, domain.OriginLive)
+			}
+			old := eventReviewEventSeparationEndpoint(f.eventID)
+			third := eventReviewEventSeparationEndpoint(insert("third"))
+			target := eventReviewEventSeparationEndpoint(insert(f.newSlug))
+			old.CanonicalEventID = old.EventID
+			keep := func(a, b seedstore.EventReviewSeparationEndpoint, active bool, reason string) int64 {
+				t.Helper()
+				id, err := insertEventReviewSeparation(t, db, a, b, active, reason, now, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			id := keep(old, third, true, "distinct")
+			keep(old, target, false, "retired")
+			prior := insertEventReviewClusterOK(t, db, "resolved", nil, nil, third.EventID)
+			snapshot := fmt.Sprintf(`{"applied_separations":[{"separation_id":%d,"endpoint_a_key":%q,"endpoint_b_key":%q,"reason":"distinct"}]}`, id, old.Key, third.Key)
+			insertEventReviewResolutionOK(t, db, prior, seedstore.EventReviewResolutionStatusResolved, snapshot, "")
+			var existingID int64
+			if existing {
+				existingID = keep(third, target, true, "already protected")
+			}
+			input := seedstore.EventReviewTitleRepairSlugConflictInput{
+				EventReviewResolutionInput: seedstore.EventReviewResolutionInput{ClusterID: f.clusterID, ExpectedVersion: 1},
+				Mode:                       seedstore.EventReviewTitleRepairSlugConflictModeMergeDuplicate,
+				OriginalCanonicalEventID:   f.eventID, SlugConflictEventID: *target.EventID,
+				DraftTitle: f.newTitle, DraftSlug: f.newSlug,
+			}
+			if _, err := db.Exec(`CREATE TRIGGER stop_merge BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'stop merge'); END`); err != nil {
+				t.Fatal(err)
+			}
+			before := mustCount(t, db, "event_review_separations")
+			if err := st.ResolveTitleRepairSlugConflict(ctx, input); err == nil || !strings.Contains(err.Error(), "stop merge") {
+				t.Fatalf("forced rollback: %v", err)
+			}
+			if ok, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, db, old.Key, third.Key); err != nil || !ok || mustCount(t, db, "event_review_separations") != before {
+				t.Fatalf("rollback lost original separation: %v", err)
+			}
+			if _, err := db.Exec("DROP TRIGGER stop_merge"); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.ResolveTitleRepairSlugConflict(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+
+			var got string
+			if err := db.QueryRow(`SELECT snapshot FROM event_review_resolutions WHERE cluster_id = ?`, prior).Scan(&got); err != nil || got != snapshot {
+				t.Fatalf("prior snapshot = %q, err = %v", got, err)
+			}
+			var reason string
+			if err := db.QueryRow(`SELECT reason FROM event_review_separations
+				WHERE id = ? AND active = 0 AND endpoint_a_event_id IS NULL
+				AND endpoint_a_key = ? AND endpoint_b_key = ? AND endpoint_b_event_id = ?`,
+				id, old.Key, third.Key, third.EventID).Scan(&reason); err != nil || reason != "distinct" {
+				t.Fatalf("history reason = %q, err = %v", reason, err)
+			}
+			rows, err := loadEventReviewClusterSeparationSummariesTx(ctx, db, []string{target.Key, old.Key, third.Key})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("active separations = %+v, err = %v", rows, err)
+			}
+			row := rows[0]
+			if row.EndpointA.Key != third.Key || row.EndpointB.Key != target.Key {
+				t.Fatalf("wrong pair: %+v", row)
+			}
+			if existing {
+				if row.ID != existingID || row.Reason != "already protected" {
+					t.Fatalf("existing protection changed: %+v", row)
+				}
+			} else if row.Reason != "distinct" || row.EndpointB.CanonicalEventID == nil || *row.EndpointB.CanonicalEventID != *target.EventID {
+				t.Fatalf("wrong transferred separation: %+v", row)
+			}
+			if err := validateEventReviewSchema(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestMergeDuplicateEventRejectsDirectSeparation(t *testing.T) {
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	f := seedTitleRepairResolutionFixture(t, db)
+	now := time.Now().UTC()
+	target := mustInsertExactIdentityEvent(t, db, f.newSlug, "Target", f.venueID, f.sourceID, now, now.Add(time.Hour), now, domain.OriginLive)
+	if _, err := insertEventReviewSeparation(t, db, eventReviewEventSeparationEndpoint(f.eventID), eventReviewEventSeparationEndpoint(target), true, "distinct", now, now); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := mergeDuplicateEventRecordTx(context.Background(), tx, f.eventID, target, now); err == nil || !strings.Contains(err.Error(), "already marked separate") {
+		t.Fatalf("direct merge: %v", err)
+	}
+}
+
 func TestResolveTitleRepairSlugConflictMergesDuplicateIntoSlugOwner(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()
