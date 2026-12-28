@@ -291,18 +291,12 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return value
 		},
-		"multilineAddress": formatMultilineAddress,
 		"displayAddress": func(name, value string) string {
 			return formatVenueAddress(name, value)
-		},
-		"venueCardMeta": venueCardMeta,
-		"eventTitle": func(event domain.Event, venueNames map[string]string) string {
-			return publicEventTitle(event, venueNames)
 		},
 		"eventCardMeta": func(event domain.Event, venueNames map[string]string) string {
 			return publicEventCardMeta(event, venueNames)
 		},
-		"eventDetailMeta": publicEventDetailMeta,
 		"snapshotCountLabel": func(count int) string {
 			if count == 1 {
 				return "1 snapshot"
@@ -319,7 +313,6 @@ func NewServer(deps ServerDeps) (*Server, error) {
 			}
 			return t.In(localLocation).Format("15:04")
 		},
-		"venueName":        publicVenueName,
 		"publicWebsite":    publicWebsite,
 		"eventRoomText":    eventRoomText,
 		"eventStatusLabel": eventStatusLabel,
@@ -327,14 +320,11 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		"originText": func(origin domain.Origin) string {
 			return string(origin)
 		},
-		"eventImageAlt":      eventImageAlt,
-		"eventImagePortrait": eventImagePortrait,
-		"imageFocusStyle":    imageFocusStyle,
-		"year":               func(t time.Time) string { return t.In(localLocation).Format("2006") },
-		"joinStrings":        func(values []string, sep string) string { return strings.Join(values, sep) },
-		"genreNames":         func(values []genre.Match, sep string) string { return strings.Join(genre.Names(values), sep) },
-		"descriptionHTML":    descriptionHTML,
-		"queryEscape":        url.QueryEscape,
+		"eventImageAlt":   eventImageAlt,
+		"imageFocusStyle": imageFocusStyle,
+		"joinStrings":     func(values []string, sep string) string { return strings.Join(values, sep) },
+		"genreNames":      func(values []genre.Match, sep string) string { return strings.Join(genre.Names(values), sep) },
+		"queryEscape":     url.QueryEscape,
 	}
 
 	layout, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html")
@@ -446,19 +436,6 @@ func (fsys fileSystemRejectingDirectories) Open(name string) (http.File, error) 
 		return nil, fs.ErrNotExist
 	}
 	return file, nil
-}
-
-func formatMultilineAddress(value string) string {
-	return formatVenueAddress("", value)
-}
-
-func venueCardMeta(name, neighbourhood, address string) string {
-	if neighbourhood = strings.TrimSpace(neighbourhood); neighbourhood != "" {
-		return neighbourhood
-	}
-
-	line, _, _ := strings.Cut(formatVenueAddress(name, address), "\n")
-	return strings.TrimSuffix(strings.TrimSpace(line), ",")
 }
 
 func publicEventTitle(event domain.Event, venueNames map[string]string) string {
