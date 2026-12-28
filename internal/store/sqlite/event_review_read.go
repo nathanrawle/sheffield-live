@@ -2134,7 +2134,7 @@ func buildEventReviewImportComparisonReadiness(summary seedstore.EventReviewClus
 		identityRows[1].Values = append(identityRows[1].Values, seedstore.EventReviewImportIdentityValue{
 			EvidenceID: analysis.EvidenceID,
 			Normalized: analysis.NormalizedVenueSlug,
-			Raw:        firstNonEmptyImportReviewText(analysis.RawVenueSlug, analysis.RawVenueText),
+			Raw:        firstNonEmptyReviewString(analysis.RawVenueSlug, analysis.RawVenueText),
 			Warning:    analysis.VenueWarning,
 		})
 		identityRows[2].Values = append(identityRows[2].Values, seedstore.EventReviewImportIdentityValue{
@@ -2984,8 +2984,8 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 			}
 		}
 		applySourceCtx := material.SourceCtx
-		applySourceCtx.SourceName = firstNonEmptyImportReviewText(row.SourceName, material.SourceCtx.SourceName)
-		applySourceCtx.SourceURL = firstNonEmptyImportReviewText(row.SourceURL, material.SourceCtx.SourceURL)
+		applySourceCtx.SourceName = firstNonEmptyReviewString(row.SourceName, material.SourceCtx.SourceName)
+		applySourceCtx.SourceURL = firstNonEmptyReviewString(row.SourceURL, material.SourceCtx.SourceURL)
 		sourceID := row.SourceID
 		if resolvedSourceID, ok, err := loadSourceIDByNameURLTx(ctx, tx, applySourceCtx.SourceName, applySourceCtx.SourceURL); err != nil {
 			return nil, err

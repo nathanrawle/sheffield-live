@@ -1004,8 +1004,8 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		ImageHeight:                       parsed.ImageHeight,
 		ImageFocusX:                       parsed.ImageFocusX,
 		ImageFocusY:                       parsed.ImageFocusY,
-		SourceName:                        firstNonEmptyImportReviewText(parsed.SourceName, evidence.SourceName),
-		SourceURL:                         firstNonEmptyImportReviewText(parsed.SourceURL, evidence.SourceURL),
+		SourceName:                        firstNonEmptyReviewString(parsed.SourceName, evidence.SourceName),
+		SourceURL:                         firstNonEmptyReviewString(parsed.SourceURL, evidence.SourceURL),
 		SourceURLSourceIdentityDisabled:   parsed.SourceURLSourceIdentityDisabled,
 		CalendarURL:                       strings.TrimSpace(parsed.CalendarURL),
 		CalendarURLSourceIdentityDisabled: parsed.CalendarURLSourceIdentityDisabled,
@@ -2218,8 +2218,8 @@ func (s *Store) ResolveEventReviewImportAuthoritative(ctx context.Context, input
 		return err
 	}
 	applySourceCtx := material.SourceCtx
-	applySourceCtx.SourceName = firstNonEmptyImportReviewText(evidence.SourceName, material.SourceCtx.SourceName)
-	applySourceCtx.SourceURL = firstNonEmptyImportReviewText(evidence.SourceURL, material.SourceCtx.SourceURL)
+	applySourceCtx.SourceName = firstNonEmptyReviewString(evidence.SourceName, material.SourceCtx.SourceName)
+	applySourceCtx.SourceURL = firstNonEmptyReviewString(evidence.SourceURL, material.SourceCtx.SourceURL)
 	record, applied, err := applyAuthoritativeEventTx(ctx, tx, material.Event, applySourceCtx, now, scope, s.sourceMetadata)
 	if err != nil {
 		return err
@@ -2439,15 +2439,6 @@ func parsedRoomsFromImportReviewPayload(rooms []eventReviewImportReviewListingRo
 		})
 	}
 	return out
-}
-
-func firstNonEmptyImportReviewText(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
 
 func nullableImportReviewEndAt(end time.Time) string {
