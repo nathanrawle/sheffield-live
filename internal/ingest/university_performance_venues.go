@@ -21,7 +21,7 @@ var (
 	universityPerformanceVenuesChromePattern        = regexp.MustCompile(`(?is)<(?:header|nav|footer)\b[^>]*>.*?</(?:header|nav|footer)>`)
 	universityPerformanceVenuesYearPattern          = regexp.MustCompile(`\b(20\d{2})\b`)
 	universityPerformanceVenuesRangePattern         = regexp.MustCompile(`(?i)\b\d{1,2}(?:st|nd|rd|th)?\s*-\s*\d{1,2}(?:st|nd|rd|th)?\b`)
-	universityPerformanceVenuesDateChunkPattern     = regexp.MustCompile(`(?i)^(?:(?:mon(?:day)?|tues(?:day)?|wednes(?:day)?|thurs(?:day)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?(?:\s+([A-Za-z]+))?|([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s*(20\d{2}))?$`)
+	universityPerformanceVenuesDateChunkPattern     = regexp.MustCompile(`(?i)^(?:(?:mon(?:day)?|tue|tues(?:day)?|wed|wednes(?:day)?|thu|thurs(?:day)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?(?:\s+([A-Za-z]+))?|([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s*(20\d{2}))?$`)
 	universityPerformanceVenuesTimePattern          = regexp.MustCompile(`(?i)\b(\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)?|\d{2}:\d{2})\b`)
 	universityPerformanceVenuesMusicPositivePattern = regexp.MustCompile(`(?i)\b(?:gigs?|concerts?|music|musical|choir|orchestra|ensemble|recital|recitals|band|bands|trio|duo|quartet|quintet|folk|jazz|rock|pop|indie|metal|electronic|blues|soul|funk|reggae|sevdah|album|tribute|gig|symphony|strings?|wind orchestra|chamber choir|pop/jazz|classical)\b`)
 	universityPerformanceVenuesIncidentalPattern    = regexp.MustCompile(`(?i)\b(?:award[- ]winning|will play)\b`)

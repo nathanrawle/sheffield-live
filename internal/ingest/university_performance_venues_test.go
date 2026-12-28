@@ -351,6 +351,38 @@ func TestParseUniversityPerformanceVenuesDetailPageIgnoresChromeMusicText(t *tes
 	}
 }
 
+func TestParseUniversityPerformanceVenuesDetailPageWeekdayPrefixes(t *testing.T) {
+	const page = "https://performancevenues.group.shef.ac.uk/event/student-recitals/"
+	const ticket = "https://performancevenues.gigantic.com/student-recitals"
+	for _, tc := range []struct {
+		dates string
+		want  []string
+	}{
+		{"Fri 7 August, 2026 & Wed 12 August, 2026", []string{"2026-08-07", "2026-08-12"}},
+		{"Tue 11 August, 2026", []string{"2026-08-11"}},
+		{"Wed 12 August, 2026", []string{"2026-08-12"}},
+		{"Thu 13 August, 2026", []string{"2026-08-13"}},
+	} {
+		t.Run(tc.dates, func(t *testing.T) {
+			raw := universityPerformanceVenuesDetailHTML("Student Recitals", tc.dates, "Firth Hall", "6pm", "Free", "Live music recital.", ticket)
+			result := ParseUniversityPerformanceVenuesDetailPage(page, raw)
+			if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != len(tc.want) {
+				t.Fatalf("got %d candidates, skips %v, errors %v, want dates %v", len(result.Candidates), result.Skips, result.Errors, tc.want)
+			}
+			for i, date := range tc.want {
+				uid := ticket
+				if len(tc.want) > 1 {
+					uid += "|" + date
+				}
+				got := result.Candidates[i]
+				if got.StartAt != date+"T17:00:00Z" || got.UID != uid {
+					t.Errorf("candidate %d: got %s, %q, want %sT17:00:00Z, %q", i, got.StartAt, got.UID, date, uid)
+				}
+			}
+		})
+	}
+}
+
 func universityPerformanceVenuesListingHTML(links ...string) []byte {
 	var b strings.Builder
 	b.WriteString("<html><body>")
