@@ -154,6 +154,16 @@ func TestParseDeliciousClamTicketPageFallbackClock(t *testing.T) {
 		{"From 7.60pm", ""},
 		{"00.00am", ""},
 		{"24.00", ""},
+		{"19.30", "2026-06-28T18:30:00Z"},
+		{"Tickets £12.00, Doors 7:30pm", "2026-06-28T18:30:00Z"},
+		{"Tickets £ 12.00, Doors 7.30pm", "2026-06-28T18:30:00Z"},
+		{"Tickets &pound;12.00</li><li>Doors 7:30pm", "2026-06-28T18:30:00Z"},
+		{"Tickets £ 12.00</li><li>19.30", "2026-06-28T18:30:00Z"},
+		{"Tickets £10.00 / £12.00, 19.30", "2026-06-28T18:30:00Z"},
+		{"Tickets from £12.00 7pm, from 7.30pm", "2026-06-28T18:30:00Z"},
+		{"7.30pm, £12.00", "2026-06-28T18:30:00Z"},
+		{"Tickets £12.00", ""},
+		{"Tickets from £ 12.00", ""},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			raw := strings.Replace(fixture, original, tc.line, 1)
