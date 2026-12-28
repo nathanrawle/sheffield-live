@@ -549,22 +549,12 @@ func reviewStageFirstNonEmpty(values ...string) string {
 
 func reviewStageVenueSlug(catalog *Catalog, source string, candidate EventCandidate) string {
 	if head := VenueLocationEvidenceHead(candidate.LocationRaw); head != "" {
-		return reviewStageVenueSlugFromValue(catalog, source, head)
+		return catalog.VenueSlugForSourceLocation(source, head)
 	}
 	if location := strings.TrimSpace(candidate.Location); location != "" {
-		return reviewStageVenueSlugFromValue(catalog, source, location)
-	}
-	if catalog == nil {
-		return ""
+		return catalog.VenueSlugForSourceLocation(source, location)
 	}
 	return catalog.DefaultMissingLocationToOwnedVenueForSource(source)
-}
-
-func reviewStageVenueSlugFromValue(catalog *Catalog, source, value string) string {
-	if catalog == nil {
-		return VenueSlugFromText(value)
-	}
-	return catalog.VenueSlugForSourceLocation(source, value)
 }
 
 type reviewStageEventReviewEvidencePayload struct {
