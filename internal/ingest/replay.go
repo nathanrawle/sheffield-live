@@ -56,10 +56,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 	if importRunID <= 0 {
 		return Report{}, errors.New("import run ID is required")
 	}
-	if opts.Limit == 0 {
-		return Report{}, fmt.Errorf("limit must be between 1 and %d", MaxLimit)
-	}
-	if opts.Limit < 0 || opts.Limit > MaxLimit {
+	if opts.Limit < 1 || opts.Limit > MaxLimit {
 		return Report{}, fmt.Errorf("limit must be between 1 and %d", MaxLimit)
 	}
 
@@ -99,20 +96,10 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 		SourceURL:   sourceCfg.URL,
 		ImportRunID: run.ID,
 		StartedAt:   formatTime(run.StartedAt),
+		FinishedAt:  formatTime(*run.FinishedAt),
+		Page:        snapshotReportFromEnvelope(page.snapshot, page.envelope, page.body),
 		Status:      importStatusRunning,
 		Limit:       opts.Limit,
-	}
-	if run.FinishedAt != nil && !run.FinishedAt.IsZero() {
-		report.FinishedAt = formatTime(*run.FinishedAt)
-	}
-	report.Page = &SnapshotReport{
-		ID:         page.snapshot.ID,
-		URL:        page.envelope.Metadata.URL,
-		FinalURL:   page.envelope.Metadata.FinalURL,
-		StatusCode: page.envelope.Metadata.StatusCode,
-		BodyBytes:  len(page.body),
-		SHA256:     page.envelope.SHA256,
-		Truncated:  page.envelope.Truncated,
 	}
 	report.Totals.Snapshots++
 
@@ -146,7 +133,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 			return replayFinalizeReport(report, sourceCfg)
 		}
 
-		snapshotsByURL, err := replayICSSnapshotsByLookupKey(decoded, page.snapshot.ID)
+		snapshotsByURL, err := replaySnapshotsByLookupKey(decoded, page.snapshot.ID, "ICS", nil)
 		if err != nil {
 			return Report{}, fmt.Errorf("import run %d: %w", importRunID, err)
 		}
@@ -189,7 +176,7 @@ func ReplayImportRunWithCatalog(ctx context.Context, st ReplayStore, catalog *Ca
 			return replayFinalizeReport(report, sourceCfg)
 		}
 
-		snapshotsByURL, err := replaySnapshotsByLookupKey(decoded, page.snapshot.ID, "detail page")
+		snapshotsByURL, err := replaySnapshotsByLookupKey(decoded, page.snapshot.ID, "detail page", nil)
 		if err != nil {
 			return Report{}, fmt.Errorf("import run %d: %w", importRunID, err)
 		}
@@ -350,33 +337,18 @@ func replayFinalizeReport(report Report, cfg sourceConfig) (Report, error) {
 	return report, nil
 }
 
-func replayICSSnapshotsByLookupKey(decoded []decodedReplaySnapshot, pageSnapshotID int64) (map[string]decodedReplaySnapshot, error) {
-	return replaySnapshotsByLookupKey(decoded, pageSnapshotID, "ICS")
-}
-
 func replaySourcePageSnapshotsByLookupKey(decoded []decodedReplaySnapshot, pageSnapshotID int64, sourceName string) (map[string]decodedReplaySnapshot, error) {
-	snapshotsByURL := make(map[string]decodedReplaySnapshot, len(decoded)-1)
-	for _, snapshot := range decoded {
-		if snapshot.snapshot.ID == pageSnapshotID || strings.TrimSpace(snapshot.snapshot.SourceName) != strings.TrimSpace(sourceName) {
-			continue
-		}
-		for _, key := range replaySnapshotLookupKeys(snapshot.envelope.Metadata) {
-			if key == "" {
-				continue
-			}
-			if existing, exists := snapshotsByURL[key]; exists {
-				return nil, fmt.Errorf("duplicate source page snapshot lookup key %q for snapshots %d and %d", key, existing.snapshot.ID, snapshot.snapshot.ID)
-			}
-			snapshotsByURL[key] = snapshot
-		}
-	}
-	return snapshotsByURL, nil
+	sourceName = strings.TrimSpace(sourceName)
+	return replaySnapshotsByLookupKey(decoded, pageSnapshotID, "source page", &sourceName)
 }
 
-func replaySnapshotsByLookupKey(decoded []decodedReplaySnapshot, pageSnapshotID int64, label string) (map[string]decodedReplaySnapshot, error) {
+func replaySnapshotsByLookupKey(decoded []decodedReplaySnapshot, pageSnapshotID int64, label string, sourceName *string) (map[string]decodedReplaySnapshot, error) {
 	snapshotsByURL := make(map[string]decodedReplaySnapshot, len(decoded)-1)
 	for _, snapshot := range decoded {
 		if snapshot.snapshot.ID == pageSnapshotID {
+			continue
+		}
+		if sourceName != nil && strings.TrimSpace(snapshot.snapshot.SourceName) != *sourceName {
 			continue
 		}
 		for _, key := range replaySnapshotLookupKeys(snapshot.envelope.Metadata) {
