@@ -1389,17 +1389,6 @@ func normalizedImportReviewSourceIdentityKeys(values []string) []string {
 	return keys
 }
 
-func loadImportReviewCandidateIdentityStatusTx(ctx context.Context, q queryer, clusterID int64, evidence seedstore.EventReviewClusterEvidenceSummary) (seedstore.EventReviewImportCandidateIdentityStatus, error) {
-	statuses, err := loadImportReviewCandidateIdentityStatusesTx(ctx, q, clusterID, []seedstore.EventReviewClusterEvidenceSummary{evidence})
-	if err != nil {
-		return seedstore.EventReviewImportCandidateIdentityStatus{}, err
-	}
-	if len(statuses) == 0 {
-		return seedstore.EventReviewImportCandidateIdentityStatus{}, nil
-	}
-	return statuses[0], nil
-}
-
 func loadImportReviewCandidateIdentityStatusesTx(ctx context.Context, q queryer, clusterID int64, evidence []seedstore.EventReviewClusterEvidenceSummary) ([]seedstore.EventReviewImportCandidateIdentityStatus, error) {
 	evidenceIdentityKeys, err := loadEventReviewEvidenceIdentityKeySummariesTx(ctx, q, clusterID)
 	if err != nil {
