@@ -34,6 +34,78 @@ type selectedCandidateEventReviewFixture struct {
 	selectedCalendarURL  string
 }
 
+func TestAdminEventReviewSourceIdentityChoicesRejectsUnknownSelectionsAndAllowsClear(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	st, err := sqlitestore.Open(path)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer st.Close()
+	fixture := mustSeedSelectedCandidateEventReviewFixture(t, path)
+
+	server, err := NewServer(testAdminAuthDeps(st))
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	cookie, _ := loginAdmin(t, server, "/admin/review")
+	detailPath := "/admin/event-review/" + strconvFormatInt(fixture.clusterID)
+	detail := requestPath(t, server, http.MethodGet, detailPath, nil, cookie)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("detail status = %d, want %d", detail.Code, http.StatusOK)
+	}
+	csrfToken := extractCSRFToken(t, detail.Body.String())
+
+	save := func(version string, selections ...string) *httptest.ResponseRecorder {
+		form := url.Values{
+			"csrf_token":             {csrfToken},
+			"expected_version":       {version},
+			"action":                 {"save_source_identity_choices"},
+			"source_identity_choice": selections,
+		}
+		req := httptest.NewRequest(http.MethodPost, detailPath, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		server.ServeHTTP(rr, req)
+		return rr
+	}
+	assertSaved := func(rr *httptest.ResponseRecorder) {
+		t.Helper()
+		location := detailPath + "?source_identity_choices_saved=1"
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != location {
+			t.Fatalf("save status = %d, Location = %q, want %d and %q; body %q",
+				rr.Code, rr.Header().Get("Location"), http.StatusSeeOther, location, rr.Body.String())
+		}
+	}
+
+	sourceID := strconvFormatInt(fixture.sourceID)
+	assertSaved(save("1", sourceID+"|"+fixture.selectedSourceKey))
+
+	db := mustRawDB(t, path)
+	defer db.Close()
+	for _, tc := range []struct {
+		name       string
+		selections []string
+	}{
+		{"unknown key", []string{sourceID + "|unknown-key"}},
+		{"mixed valid and unknown", []string{sourceID + "|" + fixture.unselectedSourceKey, "999|" + fixture.selectedSourceKey}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := save("2", tc.selections...)
+			if rr.Code != http.StatusBadRequest || rr.Header().Get("Location") != "" {
+				t.Fatalf("invalid save status = %d, Location = %q, want %d and no redirect; body %q",
+					rr.Code, rr.Header().Get("Location"), http.StatusBadRequest, rr.Body.String())
+			}
+			assertContains(t, rr.Body.String(), "unknown source identity choice")
+			assertEventReviewSourceIdentityChoiceRowState(t, db, fixture.clusterID, fixture.sourceID, fixture.selectedSourceKey, true, "admin source identity choice")
+			assertEventReviewSourceIdentityChoiceRowState(t, db, fixture.clusterID, fixture.sourceID, fixture.unselectedSourceKey, false, "admin source identity choice cleared")
+		})
+	}
+
+	assertSaved(save("2"))
+	assertEventReviewSourceIdentityChoiceRowState(t, db, fixture.clusterID, fixture.sourceID, fixture.selectedSourceKey, false, "admin source identity choice cleared")
+}
+
 func TestAdminEventReviewSelectedCandidateFlowPersistsOnlySelectedSourceLinks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	st, err := sqlitestore.Open(path)
