@@ -318,11 +318,11 @@ source_page:
 		t.Fatalf("load catalog: %v", err)
 	}
 
-	if got, want := catalog.GuardedNearMatchWindowForSource("default"), 75*time.Minute; got != want {
-		t.Fatalf("default source near-match window = %s, want %s", got, want)
+	if got, want := catalog.GuardedNearMatchWindowForReviewStageSourceName("Default manual ingest"), 75*time.Minute; got != want {
+		t.Fatalf("default review-stage near-match window = %s, want %s", got, want)
 	}
-	if got := catalog.GuardedNearMatchDisabledForSource("default"); got {
-		t.Fatal("default source near-match disabled = true, want false")
+	if got := catalog.GuardedNearMatchDisabledForReviewStageSourceName("Default manual ingest"); got {
+		t.Fatal("default review-stage near-match disabled = true, want false")
 	}
 	if got, want := catalog.GuardedNearMatchWindowForReviewStageSourceName("Custom manual ingest"), 30*time.Minute; got != want {
 		t.Fatalf("custom review-stage near-match window = %s, want %s", got, want)

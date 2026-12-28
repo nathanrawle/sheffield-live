@@ -157,11 +157,7 @@ type Catalog struct {
 }
 
 type SourceMetadataLookup interface {
-	OwnedVenueSlugForSource(source string) string
-	ReviewStageSourceNameForSource(source string) string
 	OwnedVenueSlugForReviewStageSourceName(sourceName string) string
-	GuardedNearMatchDisabledForSource(source string) bool
-	GuardedNearMatchWindowForSource(source string) time.Duration
 	GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool
 	GuardedNearMatchWindowForReviewStageSourceName(sourceName string) time.Duration
 	ListingsURLForSourceName(sourceName string) string
@@ -438,14 +434,6 @@ func (c *Catalog) ConfigForSource(source string) (sourceConfig, error) {
 	return cfg, nil
 }
 
-func (c *Catalog) OwnedVenueSlugForSource(source string) string {
-	cfg, err := c.ConfigForSource(source)
-	if err != nil {
-		return ""
-	}
-	return cfg.ownedVenueSlug()
-}
-
 func (c *Catalog) OwnedVenueSlugsForSource(source string) []string {
 	cfg, err := c.ConfigForSource(source)
 	if err != nil {
@@ -515,20 +503,12 @@ func (c *Catalog) guardedNearMatchDisabledForSource(source string) bool {
 	return cfg.guardedNearMatchDisabled()
 }
 
-func (c *Catalog) GuardedNearMatchDisabledForSource(source string) bool {
-	return c.guardedNearMatchDisabledForSource(source)
-}
-
 func (c *Catalog) guardedNearMatchWindowForSource(source string) time.Duration {
 	cfg, err := c.ConfigForSource(source)
 	if err != nil {
 		return 75 * time.Minute
 	}
 	return cfg.guardedNearMatchWindow()
-}
-
-func (c *Catalog) GuardedNearMatchWindowForSource(source string) time.Duration {
-	return c.guardedNearMatchWindowForSource(source)
 }
 
 func (c *Catalog) GuardedNearMatchDisabledForReviewStageSourceName(sourceName string) bool {
