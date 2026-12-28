@@ -712,7 +712,7 @@ func (s *Store) promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx conte
 			return "", false, err
 		}
 	}
-	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, nil, now); err != nil {
+	if err := refreshEventGenresTx(ctx, tx, eventID, event.Description, now); err != nil {
 		return "", false, err
 	}
 	if err := tx.Commit(); err != nil {
