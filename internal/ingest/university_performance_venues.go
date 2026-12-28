@@ -28,31 +28,9 @@ var (
 )
 
 func university_performance_venues_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		return universityPerformanceVenuesDetailPathPattern.MatchString(strings.TrimSpace(u.EscapedPath()))
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]struct{}, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		parsed.RawFragment = ""
-		normalized := parsed.String()
-		if _, ok := seen[normalized]; ok {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func ParseUniversityPerformanceVenuesDetailPage(pageURL string, raw []byte) ParseResult {

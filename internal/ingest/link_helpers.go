@@ -39,6 +39,30 @@ func ExtractSameHostLinks(baseURL string, body []byte, limit int, predicate func
 	return links, nil
 }
 
+func extractSameHostLinksWithoutQuery(baseURL string, body []byte, limit int, predicate func(*url.URL) bool) ([]string, error) {
+	links, err := ExtractSameHostLinks(baseURL, body, limit, predicate)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool, len(links))
+	stable := make([]string, 0, len(links))
+	for _, link := range links {
+		parsed, err := url.Parse(link)
+		if err != nil {
+			return nil, err
+		}
+		parsed.RawQuery = ""
+		normalized := parsed.String()
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		stable = append(stable, normalized)
+	}
+	return stable, nil
+}
+
 func sameHostLinkURL(base *url.URL, raw string, predicate func(*url.URL) bool) (string, bool) {
 	raw = strings.TrimSpace(html.UnescapeString(raw))
 	if raw == "" {

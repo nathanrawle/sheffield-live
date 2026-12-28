@@ -17,30 +17,9 @@ var networkSheffieldVenuePattern = regexp.MustCompile(`(?i)\bnetwork sheffield\b
 var networkSheffieldWholeVenuePattern = regexp.MustCompile(`(?i)\b(all\s+rooms|whole\s+venue|[123]\s+stages?|three\s+stages?)\b`)
 
 func network_sheffield_detail_links(baseURL string, body []byte, limit int) ([]string, error) {
-	links, err := ExtractSameHostLinks(baseURL, body, limit, func(u *url.URL) bool {
+	return extractSameHostLinksWithoutQuery(baseURL, body, limit, func(u *url.URL) bool {
 		return networkSheffieldDetailPathPattern.MatchString(strings.TrimSpace(u.EscapedPath()))
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(links))
-	stable := make([]string, 0, len(links))
-	for _, link := range links {
-		parsed, err := url.Parse(link)
-		if err != nil {
-			return nil, err
-		}
-		parsed.RawQuery = ""
-		parsed.Fragment = ""
-		normalized := parsed.String()
-		if seen[normalized] {
-			continue
-		}
-		seen[normalized] = true
-		stable = append(stable, normalized)
-	}
-	return stable, nil
 }
 
 func ParseNetworkSheffieldDetailPage(pageURL string, raw []byte) ParseResult {
