@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -219,5 +220,70 @@ func TestParseICSPreservesFoldedRawLocationEvidence(t *testing.T) {
 	}
 	if got, want := candidate.LocationRaw, "Memorial Hall\\, Barkers Pool\\,Sheffield\\, S1 2JA"; got != want {
 		t.Fatalf("location raw = %q, want %q", got, want)
+	}
+}
+
+func TestParseICSIgnoresAlarmProperties(t *testing.T) {
+	result := ParseICS([]byte(`BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:First show
+DTSTART:20260501T190000Z
+BEGIN:VALARM
+DESCRIPTION:This is an event reminder
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20260502T190000Z
+BEGIN:VALARM
+SUMMARY:Reminder
+DESCRIPTION:Doors open soon
+END:VALARM
+SUMMARY:Second show
+DESCRIPTION:With special guests
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Third show
+DTSTART:20260503T190000Z
+DESCRIPTION:Acoustic set
+END:VEVENT
+END:VCALENDAR`))
+
+	if len(result.Errors) != 0 || len(result.Skips) != 0 || len(result.Candidates) != 3 {
+		t.Fatalf("unexpected parse result: %#v", result)
+	}
+	for i, want := range []struct{ summary, description string }{
+		{"First show", ""},
+		{"Second show", "With special guests"},
+		{"Third show", "Acoustic set"},
+	} {
+		got := result.Candidates[i]
+		if got.Summary != want.summary || got.Description != want.description {
+			t.Errorf("event %d = (%q, %q), want (%q, %q)", i, got.Summary, got.Description, want.summary, want.description)
+		}
+	}
+}
+
+func TestParseICSRecoversAtEventBoundariesInsideAlarm(t *testing.T) {
+	result := ParseICS([]byte(`BEGIN:VEVENT
+BEGIN:VALARM
+BEGIN:VEVENT
+SUMMARY:Recovered show
+DTSTART:20260501T190000Z
+BEGIN:VALARM
+END:VEVENT
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Later show
+DTSTART:20260502T190000Z
+END:VEVENT
+BEGIN:VEVENT
+BEGIN:VALARM`))
+
+	want := []string{"nested VEVENT", "END:VEVENT without BEGIN:VEVENT", "unterminated VEVENT"}
+	if !slices.Equal(result.Errors, want) {
+		t.Fatalf("errors = %q, want %q", result.Errors, want)
+	}
+	if len(result.Candidates) != 2 || result.Candidates[0].Summary != "Recovered show" || result.Candidates[1].Summary != "Later show" {
+		t.Fatalf("unexpected candidates: %#v", result.Candidates)
 	}
 }
