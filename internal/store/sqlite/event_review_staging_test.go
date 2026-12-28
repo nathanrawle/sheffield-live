@@ -72,14 +72,8 @@ func TestStageEventReviewEvidenceFingerprintIdempotencyAndRunLinks(t *testing.T)
 	if got := mustCount(t, db, "event_review_evidence"); got != 1 {
 		t.Fatalf("event_review_evidence rows = %d, want 1", got)
 	}
-	var linkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM import_run_event_review_clusters
-		WHERE cluster_id = ?
-	`, first.ClusterID).Scan(&linkCount); err != nil {
-		t.Fatalf("count import run links: %v", err)
-	}
+
+	linkCount := mustCountWhere(t, db, "import_run_event_review_clusters", "cluster_id = ?", first.ClusterID)
 	if linkCount != 2 {
 		t.Fatalf("import run cluster links = %d, want 2", linkCount)
 	}
@@ -502,14 +496,7 @@ func TestStageEventReviewEvidenceLinksRepairRunToRepairTable(t *testing.T) {
 	if got := mustCount(t, db, "import_run_event_review_clusters"); got != 0 {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want 0", got)
 	}
-	var count int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-	`, repairRunID).Scan(&count); err != nil {
-		t.Fatalf("count repair run links: %v", err)
-	}
+	count := mustCountWhere(t, db, "repair_run_event_review_clusters", "repair_run_id = ?", repairRunID)
 	if count != 1 {
 		t.Fatalf("repair run cluster links = %d, want 1", count)
 	}
@@ -549,15 +536,9 @@ func TestStageEventReviewEvidenceSupportsMultipleSourceAndExactIdentityKeys(t *t
 	if got := mustCount(t, st.db, "event_review_evidence_identity_keys"); got != 4 {
 		t.Fatalf("event_review_evidence_identity_keys rows = %d, want 4", got)
 	}
-	var activeClusterLinks int
-	if err := st.db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND active = 1
-	`, result.ClusterID).Scan(&activeClusterLinks); err != nil {
-		t.Fatalf("count active cluster identity links: %v", err)
-	}
+	activeClusterLinks := mustCountWhere(t, st.db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND active = 1", result.ClusterID,
+	)
 	if activeClusterLinks != 4 {
 		t.Fatalf("active cluster identity links = %d, want 4", activeClusterLinks)
 	}
@@ -695,27 +676,15 @@ func TestStageEventReviewEvidenceMergeBridgeSupersedesLoser(t *testing.T) {
 		t.Fatalf("resolution status = %q, want %q", status, seedstore.EventReviewResolutionStatusSuperseded)
 	}
 
-	var activeIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND active = 1
-	`, clusterB).Scan(&activeIdentityLinks); err != nil {
-		t.Fatalf("count cluster B active identity links: %v", err)
-	}
+	activeIdentityLinks := mustCountWhere(t, db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND active = 1", clusterB,
+	)
 	if activeIdentityLinks != 0 {
 		t.Fatalf("cluster B active identity links = %d, want 0", activeIdentityLinks)
 	}
-	var activeEvidenceLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, clusterB).Scan(&activeEvidenceLinks); err != nil {
-		t.Fatalf("count cluster B active evidence links: %v", err)
-	}
+	activeEvidenceLinks := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", clusterB,
+	)
 	if activeEvidenceLinks != 0 {
 		t.Fatalf("cluster B active evidence links = %d, want 0", activeEvidenceLinks)
 	}
@@ -794,68 +763,37 @@ func TestStageEventReviewEvidencePrefersStagingKeyClusterAndPrunesStaleChoices(t
 	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 3, nil)
 	assertEventReviewClusterState(t, db, clusterB, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(clusterA))
 
-	var sourceIdentityChoiceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_source_identity_choices
-		WHERE cluster_id = ?
-	`, clusterA).Scan(&sourceIdentityChoiceCount); err != nil {
-		t.Fatalf("count source identity choices: %v", err)
-	}
+	sourceIdentityChoiceCount := mustCountWhere(t, db, "event_review_source_identity_choices",
+		"cluster_id = ?", clusterA,
+	)
 	if sourceIdentityChoiceCount != 0 {
 		t.Fatalf("source identity choice rows for cluster %d = %d, want 0", clusterA, sourceIdentityChoiceCount)
 	}
 
-	var canonicalCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name IN (?, ?)
-	`, clusterA, "canonical_event_choice", "canonical_evidence_choice").Scan(&canonicalCount); err != nil {
-		t.Fatalf("count canonical choices: %v", err)
-	}
+	canonicalCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name IN (?, ?)", clusterA, "canonical_event_choice", "canonical_evidence_choice",
+	)
 	if canonicalCount != 0 {
 		t.Fatalf("canonical choice rows for cluster %d = %d, want 0", clusterA, canonicalCount)
 	}
 
-	var draftCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_draft_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterA, "draft_manual_choice").Scan(&draftCount); err != nil {
-		t.Fatalf("count draft choices: %v", err)
-	}
+	draftCount := mustCountWhere(t, db, "event_review_draft_choices",
+		"cluster_id = ? AND field_name = ?", clusterA, "draft_manual_choice",
+	)
 	if draftCount != 0 {
 		t.Fatalf("draft choice rows for cluster %d = %d, want 0", clusterA, draftCount)
 	}
 
-	var staleEvidenceActive int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND evidence_id = ?
-			AND active = 1
-	`, clusterA, staleEvidenceID).Scan(&staleEvidenceActive); err != nil {
-		t.Fatalf("count stale active evidence links: %v", err)
-	}
+	staleEvidenceActive := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND evidence_id = ? AND active = 1", clusterA, staleEvidenceID,
+	)
 	if staleEvidenceActive != 0 {
 		t.Fatalf("stale evidence active links = %d, want 0", staleEvidenceActive)
 	}
 
-	var staleIdentityActive int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND identity_key_id = ?
-			AND active = 1
-	`, clusterA, staleSourceIdentityKeyID).Scan(&staleIdentityActive); err != nil {
-		t.Fatalf("count stale active identity links: %v", err)
-	}
+	staleIdentityActive := mustCountWhere(t, db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND identity_key_id = ? AND active = 1", clusterA, staleSourceIdentityKeyID,
+	)
 	if staleIdentityActive != 0 {
 		t.Fatalf("stale identity active links = %d, want 0", staleIdentityActive)
 	}
@@ -912,27 +850,15 @@ func TestStageEventReviewEvidencePreservesCanonicalEventChoicesDuringPrune(t *te
 		t.Fatalf("finalize canonical prune cluster: %v", err)
 	}
 
-	var canonicalCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterID, "canonical_event_choice").Scan(&canonicalCount); err != nil {
-		t.Fatalf("count canonical choice: %v", err)
-	}
+	canonicalCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name = ?", clusterID, "canonical_event_choice",
+	)
 	if canonicalCount != 1 {
 		t.Fatalf("canonical event choice rows = %d, want 1", canonicalCount)
 	}
-	var staleCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterID, "stale_event_choice").Scan(&staleCount); err != nil {
-		t.Fatalf("count stale event choice: %v", err)
-	}
+	staleCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name = ?", clusterID, "stale_event_choice",
+	)
 	if staleCount != 0 {
 		t.Fatalf("stale event choice rows = %d, want 0", staleCount)
 	}
@@ -987,26 +913,11 @@ func TestStageEventReviewEvidencePrefersLowestOpenClusterAndMovesActiveEvidence(
 	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(5))
 
-	var activeEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 5).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 5 active evidence: %v", err)
-	}
+	activeEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 5)
 	if activeEvidenceCount != 1 {
 		t.Fatalf("cluster 5 active evidence links = %d, want 1", activeEvidenceCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 10).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 10 active evidence: %v", err)
-	}
+	activeEvidenceCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 10)
 	if activeEvidenceCount != 0 {
 		t.Fatalf("cluster 10 active evidence links = %d, want 0", activeEvidenceCount)
 	}
@@ -1212,26 +1123,11 @@ func TestStageEventReviewEvidenceSkipsLowerSurvivorWhenActiveHigherClusterConfli
 	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
 	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 
-	var activeEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 10).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 10 active evidence: %v", err)
-	}
+	activeEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 10)
 	if activeEvidenceCount != 1 {
 		t.Fatalf("cluster 10 active evidence = %d, want 1", activeEvidenceCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 5).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 5 active evidence: %v", err)
-	}
+	activeEvidenceCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 5)
 	if activeEvidenceCount != 0 {
 		t.Fatalf("cluster 5 active evidence = %d, want 0", activeEvidenceCount)
 	}
@@ -1333,7 +1229,7 @@ func TestStageEventReviewEvidenceRescheduledImportCreatesTerminalSuccessor(t *te
 		t.Fatalf("exact replay = %#v, want original evidence", replay)
 	}
 	compatible := stage("fresh", strings.ReplaceAll(listing(start), "19:00:00Z", "20:00:00+01:00"))
-	if compatible.ClusterID != first.ClusterID || !compatible.Created || compatible.CanonicalEventID == nil {
+	if compatible.ClusterID != first.ClusterID || !compatible.Created {
 		t.Fatalf("compatible import = %#v, want fresh evidence on resolved cluster", compatible)
 	}
 	incomplete := stage("incomplete", `{"candidate_external_id":"fixture"}`)
@@ -1342,8 +1238,9 @@ func TestStageEventReviewEvidenceRescheduledImportCreatesTerminalSuccessor(t *te
 	}
 	moved := stage("rescheduled", listing(start.AddDate(0, 1, 10)))
 	if !moved.ClusterCreated || !moved.Attached || moved.ClusterStatus != seedstore.EventReviewClusterStatusOpen ||
-		moved.PreviousClusterID == nil || *moved.PreviousClusterID != first.ClusterID ||
-		moved.CanonicalEventID == nil || *moved.CanonicalEventID != *compatible.CanonicalEventID {
+		mustCountWhere(t, db, "event_review_clusters",
+			"id = ? AND previous_cluster_id = ? AND canonical_event_id = (SELECT canonical_event_id FROM event_review_clusters WHERE id = ?)",
+			moved.ClusterID, first.ClusterID, first.ClusterID) != 1 {
 		t.Fatalf("rescheduled import = %#v, want open successor with original canonical event", moved)
 	}
 	assertEventReviewClusterState(t, db, first.ClusterID, string(seedstore.EventReviewClusterStatusResolved), first.Version+1, nil)
@@ -1388,14 +1285,9 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	`, evidenceID).Scan(&beforePayload, &beforeEventID, &beforeUpdatedAt); err != nil {
 		t.Fatalf("load terminal evidence before replay: %v", err)
 	}
-	var beforeEvidenceIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_evidence_identity_keys
-		WHERE evidence_id = ?
-	`, evidenceID).Scan(&beforeEvidenceIdentityLinks); err != nil {
-		t.Fatalf("count terminal evidence identity links before replay: %v", err)
-	}
+	beforeEvidenceIdentityLinks := mustCountWhere(t, db, "event_review_evidence_identity_keys",
+		"evidence_id = ?", evidenceID,
+	)
 
 	runID := mustCreateImportRun(t, st, "terminal reuse")
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1431,14 +1323,7 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	if got := mustCount(t, db, "event_review_clusters"); got != 2 {
 		t.Fatalf("event_review_clusters rows = %d, want 2", got)
 	}
-	var linkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM import_run_event_review_clusters
-		WHERE cluster_id = ?
-	`, resolvedCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count terminal run links: %v", err)
-	}
+	linkCount := mustCountWhere(t, db, "import_run_event_review_clusters", "cluster_id = ?", resolvedCluster)
 	if linkCount != 1 {
 		t.Fatalf("terminal cluster run links = %d, want 1", linkCount)
 	}
@@ -1446,25 +1331,13 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 1", got)
 	}
 	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal exact replay")
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, resolvedCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count terminal cluster evidence links: %v", err)
-	}
+	linkCount = mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", resolvedCluster,
+	)
 	if linkCount != 1 {
 		t.Fatalf("terminal cluster evidence links = %d, want 1", linkCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, openCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count open cluster evidence links: %v", err)
-	}
+	linkCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", openCluster)
 	if linkCount != 0 {
 		t.Fatalf("open cluster evidence links = %d, want 0", linkCount)
 	}
@@ -1480,14 +1353,9 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	if afterPayload != beforePayload || afterEventID.Valid != beforeEventID.Valid || afterUpdatedAt != beforeUpdatedAt {
 		t.Fatalf("terminal evidence mutated: before payload/event/updated=(%q,%#v,%q), after=(%q,%#v,%q)", beforePayload, beforeEventID, beforeUpdatedAt, afterPayload, afterEventID, afterUpdatedAt)
 	}
-	var afterEvidenceIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_evidence_identity_keys
-		WHERE evidence_id = ?
-	`, evidenceID).Scan(&afterEvidenceIdentityLinks); err != nil {
-		t.Fatalf("count terminal evidence identity links after replay: %v", err)
-	}
+	afterEvidenceIdentityLinks := mustCountWhere(t, db, "event_review_evidence_identity_keys",
+		"evidence_id = ?", evidenceID,
+	)
 	if afterEvidenceIdentityLinks != beforeEvidenceIdentityLinks {
 		t.Fatalf("terminal evidence identity links = %d, want %d", afterEvidenceIdentityLinks, beforeEvidenceIdentityLinks)
 	}
@@ -1655,16 +1523,9 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 			t.Fatalf("source link %q = event %d authoritative %d, want event %d supporting", tc.key, linkedEventID, authoritative, canonicalEventID)
 		}
 	}
-	var secondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ?
-			AND source_id = ?
-			AND info_type IN ('genre', 'description')
-	`, canonicalEventID, secondarySourceID).Scan(&secondaryInfoRows); err != nil {
-		t.Fatalf("count canonical exact secondary info: %v", err)
-	}
+	secondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info",
+		"event_id = ? AND source_id = ? AND info_type IN ('genre', 'description')", canonicalEventID, secondarySourceID,
+	)
 	if secondaryInfoRows != 2 {
 		t.Fatalf("canonical exact secondary info rows = %d, want 2", secondaryInfoRows)
 	}
@@ -1796,14 +1657,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	if got := mustCount(t, db, "event_source_attribute_observations"); got != beforeObservations {
 		t.Fatalf("event_source_attribute_observations = %d, want %d", got, beforeObservations)
 	}
-	var secondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ?
-	`, canonicalEventID).Scan(&secondaryInfoRows); err != nil {
-		t.Fatalf("count ambiguous canonical exact secondary info: %v", err)
-	}
+	secondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info", "event_id = ?", canonicalEventID)
 	if secondaryInfoRows != 0 {
 		t.Fatalf("ambiguous canonical exact secondary info rows = %d, want 0", secondaryInfoRows)
 	}
@@ -1895,36 +1749,21 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 			t.Fatalf("evidence %d event_id = %#v, want %d", evidenceID, linkedEventID, canonicalEventID)
 		}
 	}
-	var supportingLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_links
-		WHERE source_id = ? AND source_event_key = ?
-	`, supportingSourceID, "uid:authoritative-canonical-supporting").Scan(&supportingLinkCount); err != nil {
-		t.Fatalf("count supporting source links in authoritative canonical exact cluster: %v", err)
-	}
+	supportingLinkCount := mustCountWhere(t, db, "event_source_links",
+		"source_id = ? AND source_event_key = ?", supportingSourceID, "uid:authoritative-canonical-supporting",
+	)
 	if supportingLinkCount != 0 {
 		t.Fatalf("supporting source links in authoritative canonical exact cluster = %d, want 0", supportingLinkCount)
 	}
-	var supportingSecondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ? AND source_id = ?
-	`, canonicalEventID, supportingSourceID).Scan(&supportingSecondaryInfoRows); err != nil {
-		t.Fatalf("count supporting secondary info in authoritative canonical exact cluster: %v", err)
-	}
+	supportingSecondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info",
+		"event_id = ? AND source_id = ?", canonicalEventID, supportingSourceID,
+	)
 	if supportingSecondaryInfoRows != 0 {
 		t.Fatalf("supporting secondary info rows in authoritative canonical exact cluster = %d, want 0", supportingSecondaryInfoRows)
 	}
-	var supportingObservationRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_attribute_observations
-		WHERE source_id = ?
-	`, supportingSourceID).Scan(&supportingObservationRows); err != nil {
-		t.Fatalf("count supporting observations in authoritative canonical exact cluster: %v", err)
-	}
+	supportingObservationRows := mustCountWhere(t, db, "event_source_attribute_observations",
+		"source_id = ?", supportingSourceID,
+	)
 	if supportingObservationRows != 0 {
 		t.Fatalf("supporting observations in authoritative canonical exact cluster = %d, want 0", supportingObservationRows)
 	}
@@ -2064,14 +1903,9 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	if !linkedEventID.Valid || linkedEventID.Int64 != otherEventID {
 		t.Fatalf("authoritative conflicting evidence event_id = %#v, want %d", linkedEventID, otherEventID)
 	}
-	var sourceLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_links
-		WHERE source_id = ? AND source_event_key = ?
-	`, sourceID, "uid:authoritative-conflicting-evidence").Scan(&sourceLinkCount); err != nil {
-		t.Fatalf("count authoritative conflicting source links: %v", err)
-	}
+	sourceLinkCount := mustCountWhere(t, db, "event_source_links",
+		"source_id = ? AND source_event_key = ?", sourceID, "uid:authoritative-conflicting-evidence",
+	)
 	if sourceLinkCount != 0 {
 		t.Fatalf("authoritative conflicting source links = %d, want 0", sourceLinkCount)
 	}
@@ -2637,15 +2471,9 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if !strings.HasPrefix(revisedFingerprint, expectedPrefix) {
 		t.Fatalf("revised fingerprint = %q, want prefix %q", revisedFingerprint, expectedPrefix)
 	}
-	var activeLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, resolvedCluster).Scan(&activeLinkCount); err != nil {
-		t.Fatalf("count terminal active evidence links: %v", err)
-	}
+	activeLinkCount := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", resolvedCluster,
+	)
 	if activeLinkCount != 1 {
 		t.Fatalf("terminal active evidence links = %d, want 1", activeLinkCount)
 	}
@@ -3034,15 +2862,9 @@ func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewI
 	if second.ClusterID != first.ClusterID {
 		t.Fatalf("cluster id = %d, want %d", second.ClusterID, first.ClusterID)
 	}
-	var clusterEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, first.ClusterID).Scan(&clusterEvidenceCount); err != nil {
-		t.Fatalf("count cluster evidence: %v", err)
-	}
+	clusterEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", first.ClusterID,
+	)
 	if clusterEvidenceCount != 2 {
 		t.Fatalf("active cluster evidence count = %d, want 2", clusterEvidenceCount)
 	}
