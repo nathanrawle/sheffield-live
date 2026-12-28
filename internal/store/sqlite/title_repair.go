@@ -463,7 +463,7 @@ func findAuthoritativeEventForTitleRepairTx(ctx context.Context, q queryer, sour
 }
 
 func matchingLiveEventRecordsByCleanTitleAndSourceTx(ctx context.Context, q queryer, sourceID int64, incoming domain.Event) ([]eventRecord, error) {
-	records, err := loadLiveEventRecordsByVenueStartAndSourceTx(ctx, q, sourceID, incoming.VenueSlug, incoming.Start)
+	records, err := loadLiveEventRecordsByVenueStartTx(ctx, q, incoming.VenueSlug, incoming.Start, &sourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -471,7 +471,7 @@ func matchingLiveEventRecordsByCleanTitleAndSourceTx(ctx context.Context, q quer
 }
 
 func matchingLiveEventRecordsByCleanTitleTx(ctx context.Context, q queryer, incoming domain.Event) ([]eventRecord, error) {
-	records, err := loadLiveEventRecordsByVenueStartTx(ctx, q, incoming.VenueSlug, incoming.Start)
+	records, err := loadLiveEventRecordsByVenueStartTx(ctx, q, incoming.VenueSlug, incoming.Start, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -490,23 +490,48 @@ func filterTitleRepairMatches(records []eventRecord, incoming domain.Event) []ev
 	return matches
 }
 
-func loadLiveEventRecordsByVenueStartTx(ctx context.Context, q queryer, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
+func loadLiveEventRecordsByVenueStartTx(ctx context.Context, q queryer, venueSlug string, start time.Time, sourceID *int64) ([]eventRecord, error) {
+	// Legacy offsets vary and SQLite rounds fractional seconds. Compare before loading full records.
+	rows, err := q.QueryContext(ctx, `
+		SELECT e.id, e.start_at
+		FROM events e
+		JOIN venues v ON v.id = e.venue_id
 		WHERE v.slug = ?
-		  AND e.start_at = ?
 		  AND e.origin = ?
 		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-	`, strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
-}
+		  AND (? IS NULL OR e.source_id = ?)
+	`, strings.TrimSpace(venueSlug), string(domain.OriginLive), string(domain.PublicationStateWithheld), sourceID, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
-func loadLiveEventRecordsByVenueStartAndSourceTx(ctx context.Context, q queryer, sourceID int64, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
-		WHERE e.source_id = ?
-		  AND v.slug = ?
-		  AND e.start_at = ?
-		  AND e.origin = ?
-		  AND TRIM(COALESCE(e.publication_state, '')) <> ?
-	`, sourceID, strings.TrimSpace(venueSlug), formatRFC3339UTC(start), string(domain.OriginLive), string(domain.PublicationStateWithheld))
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		if candidate, err := parseRFC3339UTC(raw); err == nil && candidate.Equal(start) {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var records []eventRecord
+	for _, id := range ids {
+		record, found, err := loadEventRecordByIDTx(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			records = append(records, record)
+		}
+	}
+	return records, nil
 }
 
 func updateEventTitleTx(ctx context.Context, tx interface {
