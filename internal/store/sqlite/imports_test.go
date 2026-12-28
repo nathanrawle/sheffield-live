@@ -633,10 +633,6 @@ func TestDeleteStaleImportRunSnapshots(t *testing.T) {
 	defer db.Close()
 
 	now := time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	london, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		t.Fatalf("load London location: %v", err)
-	}
 
 	insertImportRunSummaryFixture(t, db, 10, now.Add(-48*time.Hour), now.Add(-47*time.Hour), "succeeded", "stale bounded")
 	insertSnapshotsFixture(t, db, 10, now.Add(-47*time.Hour), 2)
@@ -684,11 +680,7 @@ func TestDeleteStaleImportRunSnapshots(t *testing.T) {
 	insertImportRunSummaryFixture(t, db, 60, now.Add(-10*24*time.Hour), time.Time{}, "running", "unfinished")
 	insertSnapshotsFixture(t, db, 60, now.Add(-9*24*time.Hour), 6)
 
-	report, err := st.DeleteStaleImportRunSnapshots(ctx, SnapshotCleanupOptions{
-		Now:          now,
-		Location:     london,
-		UnknownGrace: DefaultSnapshotUnknownRetentionGrace,
-	})
+	report, err := st.DeleteStaleImportRunSnapshots(ctx, SnapshotCleanupOptions{Now: now})
 	if err != nil {
 		t.Fatalf("delete stale snapshots: %v", err)
 	}
