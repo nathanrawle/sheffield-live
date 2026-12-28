@@ -60,18 +60,13 @@ type mediaCleanupAsset struct {
 	StoragePath string
 }
 
-type mediaCleanupEventImageRow struct {
+type mediaCleanupImageRow struct {
 	ID             int64
 	Slug           string
 	Start          time.Time
 	End            time.Time
 	ImageURL       string
 	ImageSourceURL string
-}
-
-type mediaCleanupSourceImageRow struct {
-	SourceImageID int64
-	mediaCleanupEventImageRow
 }
 
 type mediaCleanupEvidencePayload struct {
@@ -235,7 +230,7 @@ func (s *mediaCleanupState) loadAssets(ctx context.Context, q queryer) error {
 func (s *mediaCleanupState) classifyEventRows(ctx context.Context, q queryer) error {
 	rows, err := q.QueryContext(ctx, `
 		SELECT
-			id,
+			events.id,
 			slug,
 			start_at,
 			end_at,
@@ -252,7 +247,7 @@ func (s *mediaCleanupState) classifyEventRows(ctx context.Context, q queryer) er
 	defer rows.Close()
 
 	for rows.Next() {
-		event, err := scanMediaCleanupEventImageRow(rows)
+		event, err := scanMediaCleanupImageRow(rows)
 		if err != nil {
 			return err
 		}
@@ -280,20 +275,20 @@ func (s *mediaCleanupState) classifyEventRows(ctx context.Context, q queryer) er
 	return rows.Err()
 }
 
-func scanMediaCleanupEventImageRow(rows *sql.Rows) (mediaCleanupEventImageRow, error) {
-	var event mediaCleanupEventImageRow
+func scanMediaCleanupImageRow(rows *sql.Rows) (mediaCleanupImageRow, error) {
+	var event mediaCleanupImageRow
 	var startText string
 	var endText sql.NullString
 	if err := rows.Scan(&event.ID, &event.Slug, &startText, &endText, &event.ImageURL, &event.ImageSourceURL); err != nil {
-		return mediaCleanupEventImageRow{}, err
+		return mediaCleanupImageRow{}, err
 	}
 	start, err := parseRFC3339UTC(startText)
 	if err != nil {
-		return mediaCleanupEventImageRow{}, fmt.Errorf("parse event %q start time: %w", event.Slug, err)
+		return mediaCleanupImageRow{}, fmt.Errorf("parse event %q start time: %w", event.Slug, err)
 	}
 	end, err := parseNullableRFC3339UTC(endText)
 	if err != nil {
-		return mediaCleanupEventImageRow{}, fmt.Errorf("parse event %q end time: %w", event.Slug, err)
+		return mediaCleanupImageRow{}, fmt.Errorf("parse event %q end time: %w", event.Slug, err)
 	}
 	event.Start = start
 	event.End = end
@@ -306,7 +301,6 @@ func (s *mediaCleanupState) classifySourceImageRows(ctx context.Context, q query
 	rows, err := q.QueryContext(ctx, `
 		SELECT
 			i.id,
-			e.id,
 			e.slug,
 			e.start_at,
 			e.end_at,
@@ -324,7 +318,7 @@ func (s *mediaCleanupState) classifySourceImageRows(ctx context.Context, q query
 	defer rows.Close()
 
 	for rows.Next() {
-		row, err := scanMediaCleanupSourceImageRow(rows)
+		row, err := scanMediaCleanupImageRow(rows)
 		if err != nil {
 			return err
 		}
@@ -336,8 +330,8 @@ func (s *mediaCleanupState) classifySourceImageRows(ctx context.Context, q query
 			s.retainImageRefs(row.ImageSourceURL, row.ImageURL)
 			continue
 		}
-		if s.eventImageIsManaged(row.mediaCleanupEventImageRow) {
-			s.deleteSourceImageIDs = append(s.deleteSourceImageIDs, row.SourceImageID)
+		if s.eventImageIsManaged(row) {
+			s.deleteSourceImageIDs = append(s.deleteSourceImageIDs, row.ID)
 			s.report.Items = append(s.report.Items, MediaCleanupItem{
 				Action:    "delete_event_source_image",
 				Reason:    "event_passed",
@@ -348,28 +342,6 @@ func (s *mediaCleanupState) classifySourceImageRows(ctx context.Context, q query
 		}
 	}
 	return rows.Err()
-}
-
-func scanMediaCleanupSourceImageRow(rows *sql.Rows) (mediaCleanupSourceImageRow, error) {
-	var row mediaCleanupSourceImageRow
-	var startText string
-	var endText sql.NullString
-	if err := rows.Scan(&row.SourceImageID, &row.ID, &row.Slug, &startText, &endText, &row.ImageURL, &row.ImageSourceURL); err != nil {
-		return mediaCleanupSourceImageRow{}, err
-	}
-	start, err := parseRFC3339UTC(startText)
-	if err != nil {
-		return mediaCleanupSourceImageRow{}, fmt.Errorf("parse event %q start time: %w", row.Slug, err)
-	}
-	end, err := parseNullableRFC3339UTC(endText)
-	if err != nil {
-		return mediaCleanupSourceImageRow{}, fmt.Errorf("parse event %q end time: %w", row.Slug, err)
-	}
-	row.Start = start
-	row.End = end
-	row.ImageURL = strings.TrimSpace(row.ImageURL)
-	row.ImageSourceURL = strings.TrimSpace(row.ImageSourceURL)
-	return row, nil
 }
 
 func (s *mediaCleanupState) classifyOpenEvidenceRows(ctx context.Context, q queryer) error {
@@ -565,7 +537,7 @@ func (s *mediaCleanupState) finalizeReport() {
 	sort.Strings(s.report.Warnings)
 }
 
-func (s *mediaCleanupState) eventImageIsManaged(event mediaCleanupEventImageRow) bool {
+func (s *mediaCleanupState) eventImageIsManaged(event mediaCleanupImageRow) bool {
 	if mediaURLUnderPrefix(event.ImageURL, s.opts.MediaURLPrefix) {
 		return true
 	}

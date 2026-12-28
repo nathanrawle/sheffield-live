@@ -198,8 +198,9 @@ func TestCleanupMediaDeletesPassedSourceImagesAndRetainsFutureSourceImages(t *te
 	})
 	passedEventID := mediaCleanupEventID(t, db, "passed-source-image")
 	futureEventID := mediaCleanupEventID(t, db, "future-source-image")
-	insertEventSourceImageRow(t, db, passedEventID, passedSourceID, "uid:passed-source", "/media/events/passed-source.jpg", "https://images.example.test/passed-source.jpg", "Passed source", 640, 480, 50, 50)
+	// Insert in reverse order so using the event ID would delete the future image.
 	insertEventSourceImageRow(t, db, futureEventID, futureSourceID, "uid:future-source", "/media/events/future-source.jpg", "https://images.example.test/future-source.jpg", "Future source", 640, 480, 50, 50)
+	insertEventSourceImageRow(t, db, passedEventID, passedSourceID, "uid:passed-source", "/media/events/passed-source.jpg", "https://images.example.test/passed-source.jpg", "Passed source", 640, 480, 50, 50)
 
 	report, err := st.CleanupMedia(ctx, MediaCleanupOptions{
 		Apply:          true,
