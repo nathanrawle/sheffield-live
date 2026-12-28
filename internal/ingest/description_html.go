@@ -41,6 +41,11 @@ func semanticDescriptionText(raw string) string {
 	return normalizeDescriptionLines(text)
 }
 
+func escapedSemanticInlineText(value string) string {
+	// Later passes still strip tags and decode entities, so keep literal text escaped.
+	return html.EscapeString(semanticInlineText(value))
+}
+
 func replaceSemanticHeadingTags(value string) string {
 	return descriptionHeadingPattern.ReplaceAllStringFunc(value, func(match string) string {
 		parts := descriptionHeadingPattern.FindStringSubmatch(match)
@@ -48,7 +53,7 @@ func replaceSemanticHeadingTags(value string) string {
 			return "\n\n"
 		}
 		level := int(parts[1][0] - '0')
-		inner := semanticInlineText(parts[2])
+		inner := escapedSemanticInlineText(parts[2])
 		if inner == "" {
 			return "\n\n"
 		}
@@ -65,7 +70,7 @@ func replaceSemanticInlineTags(value, names, marker string) string {
 			if len(parts) < 2 {
 				return ""
 			}
-			inner := semanticInlineText(parts[1])
+			inner := escapedSemanticInlineText(parts[1])
 			if inner == "" {
 				return ""
 			}

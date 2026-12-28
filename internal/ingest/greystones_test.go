@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 )
@@ -257,5 +258,17 @@ func TestGreystonesTicketURLBelongsToItsOwnListing(t *testing.T) {
 	if len(got.Candidates) != 3 || got.Candidates[0].URL != "https://www.musicglue.com/kat-eaton/events/show" ||
 		got.Candidates[1].URL != "" || !got.Candidates[1].SourceURLSourceIdentityDisabled {
 		t.Fatalf("misattributed ticket link: %+v", got)
+	}
+}
+
+func TestParseTheGreystonesMonthPagePreservesEntities(t *testing.T) {
+	body := readFixture(t, "greystones_april.html")
+	body = bytes.Replace(body, []byte("THE FURROW COLLECTIVE TRIO"), []byte("LOVE &lt;3 <em>BAND</em>"), 1)
+	result := ParseTheGreystonesMonthPage("https://www.mygreystones.co.uk/april/", body)
+	if len(result.Candidates) != 2 {
+		t.Fatalf("candidates = %d, errors = %v", len(result.Candidates), result.Errors)
+	}
+	if got, want := result.Candidates[0].Summary, "LOVE <3 BAND"; got != want {
+		t.Fatalf("summary = %q, want %q", got, want)
 	}
 }
