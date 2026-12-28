@@ -12,78 +12,54 @@ import (
 )
 
 func TestImageAssetFocusRoundTrip(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
+	for _, tc := range []struct {
+		name string
+		x, y int
+	}{
+		{name: "interior", x: 12, y: 88},
+		{name: "boundary", x: 0, y: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
+			st, err := Open(path)
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			defer st.Close()
 
-	copiedAt := time.Date(2026, time.May, 9, 10, 0, 0, 0, time.UTC)
-	if err := st.SaveImageAsset(ctx, ingest.ImageAsset{
-		SourceURL:   "https://example.test/poster.jpg",
-		PublicURL:   "/media/events/poster.jpg",
-		StoragePath: "events/poster.jpg",
-		ContentType: "image/jpeg",
-		Width:       1200,
-		Height:      800,
-		FocusX:      12,
-		FocusY:      88,
-		Bytes:       1234,
-		SHA256:      "abc123",
-		CopiedAt:    copiedAt,
-	}); err != nil {
-		t.Fatalf("save image asset: %v", err)
-	}
+			copiedAt := time.Date(2026, time.May, 9, 10, 0, 0, 0, time.UTC)
+			if err := st.SaveImageAsset(ctx, ingest.ImageAsset{
+				SourceURL:   "https://example.test/poster.jpg",
+				PublicURL:   "/media/events/poster.jpg",
+				StoragePath: "events/poster.jpg",
+				ContentType: "image/jpeg",
+				Width:       1200,
+				Height:      800,
+				FocusX:      tc.x,
+				FocusY:      tc.y,
+				Bytes:       1234,
+				SHA256:      "abc123",
+				CopiedAt:    copiedAt,
+			}); err != nil {
+				t.Fatalf("save image asset: %v", err)
+			}
 
-	got, ok, err := st.LoadImageAsset(ctx, "https://example.test/poster.jpg")
-	if err != nil {
-		t.Fatalf("load image asset: %v", err)
-	}
-	if !ok {
-		t.Fatal("image asset not found")
-	}
-	if got.FocusX != 12 || got.FocusY != 88 {
-		t.Fatalf("focus = %d,%d, want 12,88", got.FocusX, got.FocusY)
-	}
-	if !got.CopiedAt.Equal(copiedAt) {
-		t.Fatalf("copied at = %v, want %v", got.CopiedAt, copiedAt)
-	}
-}
-
-func TestImageAssetFocusAllowsEdges(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	if err := st.SaveImageAsset(ctx, ingest.ImageAsset{
-		SourceURL:   "https://example.test/edge.jpg",
-		PublicURL:   "/media/events/edge.jpg",
-		StoragePath: "events/edge.jpg",
-		ContentType: "image/jpeg",
-		FocusX:      0,
-		FocusY:      100,
-		CopiedAt:    time.Date(2026, time.May, 9, 10, 0, 0, 0, time.UTC),
-	}); err != nil {
-		t.Fatalf("save image asset: %v", err)
-	}
-
-	got, ok, err := st.LoadImageAsset(ctx, "https://example.test/edge.jpg")
-	if err != nil {
-		t.Fatalf("load image asset: %v", err)
-	}
-	if !ok {
-		t.Fatal("image asset not found")
-	}
-	if got.FocusX != 0 || got.FocusY != 100 {
-		t.Fatalf("focus = %d,%d, want 0,100", got.FocusX, got.FocusY)
+			got, ok, err := st.LoadImageAsset(ctx, "https://example.test/poster.jpg")
+			if err != nil {
+				t.Fatalf("load image asset: %v", err)
+			}
+			if !ok {
+				t.Fatal("image asset not found")
+			}
+			if got.FocusX != tc.x || got.FocusY != tc.y {
+				t.Fatalf("focus = %d,%d, want %d,%d", got.FocusX, got.FocusY, tc.x, tc.y)
+			}
+			if !got.CopiedAt.Equal(copiedAt) {
+				t.Fatalf("copied at = %v, want %v", got.CopiedAt, copiedAt)
+			}
+		})
 	}
 }
 
