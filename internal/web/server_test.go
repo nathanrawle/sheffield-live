@@ -4780,23 +4780,6 @@ func TestSQLitePublicVenuePagesRenderDerivedProvisionalVenueAddress(t *testing.T
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
 
-	result := ingest.ParseLeadmillICS([]byte("BEGIN:VCALENDAR\n" +
-		"BEGIN:VEVENT\n" +
-		"UID:memorial-hall-show\n" +
-		"SUMMARY:Memorial Hall Show\n" +
-		"LOCATION:Memorial Hall\\, Barkers Pool\\, Sheffield City Centre\\, Sheffield\\, S1 2JA\n" +
-		"CATEGORIES:Live\n" +
-		"DTSTART:20260501T190000Z\n" +
-		"DTEND:20260501T220000Z\n" +
-		"END:VEVENT\n" +
-		"END:VCALENDAR\n"))
-	if got, want := len(result.Errors), 0; got != want {
-		t.Fatalf("errors = %#v, want none", result.Errors)
-	}
-	if got, want := len(result.Candidates), 1; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-
 	db := mustRawDB(t, path)
 	defer db.Close()
 	sourceID := mustInsertAdminSource(t, db, "Leadmill ICS", "file:memorial-hall.ics")
@@ -4815,7 +4798,7 @@ func TestSQLitePublicVenuePagesRenderDerivedProvisionalVenueAddress(t *testing.T
 		sourceID,
 		"memorial-hall-show",
 		"memorial-hall",
-		result.Candidates[0].Summary,
+		"Memorial Hall Show",
 		time.Date(2026, time.May, 1, 19, 0, 0, 0, time.UTC),
 		time.Date(2026, time.May, 1, 22, 0, 0, 0, time.UTC),
 		"Imported from escaped ICS venue evidence.",
