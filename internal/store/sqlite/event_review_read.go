@@ -809,25 +809,6 @@ type eventReviewClusterSeparationRow struct {
 	updatedAt              string
 }
 
-type eventReviewClusterObservationSummaryRow struct {
-	id                        int64
-	runScope                  string
-	sourceID                  int64
-	sourceName                string
-	sourceURL                 string
-	sourceIdentityKey         string
-	sourceAuthority           string
-	fieldName                 string
-	incomingRaw               string
-	incomingNormalized        string
-	canonicalBeforeRaw        string
-	canonicalBeforeNormalized string
-	outcome                   string
-	isConflict                int
-	createdAt                 string
-	updatedAt                 string
-}
-
 type eventReviewClusterSourceIdentityLinkRow struct {
 	sourceID                  int64
 	sourceName                string
@@ -843,19 +824,6 @@ type eventReviewClusterSourceIdentityLinkRow struct {
 	resolvedFromWithheld      int
 	authoritative             int
 	linkUpdatedAt             sql.NullString
-}
-
-type eventReviewClusterExactIdentityMatchRow struct {
-	identityKeyID        int64
-	identityKeyHash      string
-	keyVersion           int
-	normalizedKey        string
-	evidenceCount        int
-	linkedEventID        sql.NullInt64
-	linkedEventSlug      string
-	linkedEventTitle     string
-	linkedEventVenueSlug string
-	linkedEventStartAt   sql.NullString
 }
 
 func loadEventReviewClusterSeparationSummariesTx(ctx context.Context, q queryer, endpointKeys []string) ([]seedstore.EventReviewClusterSeparationSummary, error) {
@@ -992,28 +960,44 @@ func loadEventReviewClusterObservationSummariesTx(ctx context.Context, q queryer
 
 	var observations []seedstore.EventReviewClusterObservationSummary
 	for rows.Next() {
-		var row eventReviewClusterObservationSummaryRow
+		var obs seedstore.EventReviewClusterObservationSummary
+		var authority, createdAt, updatedAt string
+		var isConflict int
 		if err := rows.Scan(
-			&row.id,
-			&row.runScope,
-			&row.sourceID,
-			&row.sourceName,
-			&row.sourceURL,
-			&row.sourceIdentityKey,
-			&row.sourceAuthority,
-			&row.fieldName,
-			&row.incomingRaw,
-			&row.incomingNormalized,
-			&row.canonicalBeforeRaw,
-			&row.canonicalBeforeNormalized,
-			&row.outcome,
-			&row.isConflict,
-			&row.createdAt,
-			&row.updatedAt,
+			&obs.ID,
+			&obs.RunScope,
+			&obs.SourceID,
+			&obs.SourceName,
+			&obs.SourceURL,
+			&obs.SourceIdentityKey,
+			&authority,
+			&obs.FieldName,
+			&obs.IncomingRaw,
+			&obs.IncomingNormalized,
+			&obs.CanonicalBeforeRaw,
+			&obs.CanonicalBeforeNormalized,
+			&obs.Outcome,
+			&isConflict,
+			&createdAt,
+			&updatedAt,
 		); err != nil {
 			return nil, err
 		}
-		observations = append(observations, row.toSummary())
+		obs.RunScope = strings.TrimSpace(obs.RunScope)
+		obs.SourceName = strings.TrimSpace(obs.SourceName)
+		obs.SourceURL = strings.TrimSpace(obs.SourceURL)
+		obs.SourceIdentityKey = strings.TrimSpace(obs.SourceIdentityKey)
+		obs.SourceAuthority = seedstore.SourceAuthority(strings.TrimSpace(authority))
+		obs.FieldName = strings.TrimSpace(obs.FieldName)
+		obs.IncomingRaw = strings.TrimSpace(obs.IncomingRaw)
+		obs.IncomingNormalized = strings.TrimSpace(obs.IncomingNormalized)
+		obs.CanonicalBeforeRaw = strings.TrimSpace(obs.CanonicalBeforeRaw)
+		obs.CanonicalBeforeNormalized = strings.TrimSpace(obs.CanonicalBeforeNormalized)
+		obs.Outcome = strings.TrimSpace(obs.Outcome)
+		obs.IsConflict = isConflict != 0
+		obs.CreatedAt = mustParseSeparationTimestamp(createdAt)
+		obs.UpdatedAt = mustParseSeparationTimestamp(updatedAt)
+		observations = append(observations, obs)
 	}
 	return observations, rows.Err()
 }
@@ -1217,45 +1201,35 @@ func loadEventReviewClusterExactIdentityMatchSummariesTx(ctx context.Context, q 
 
 	var matches []seedstore.EventReviewClusterExactIdentityMatchSummary
 	for rows.Next() {
-		var row eventReviewClusterExactIdentityMatchRow
+		var match seedstore.EventReviewClusterExactIdentityMatchSummary
+		var linkedEventStartAt sql.NullString
 		if err := rows.Scan(
-			&row.identityKeyID,
-			&row.identityKeyHash,
-			&row.keyVersion,
-			&row.normalizedKey,
-			&row.evidenceCount,
-			&row.linkedEventID,
-			&row.linkedEventSlug,
-			&row.linkedEventTitle,
-			&row.linkedEventVenueSlug,
-			&row.linkedEventStartAt,
+			&match.IdentityKeyID,
+			&match.IdentityKeyHash,
+			&match.KeyVersion,
+			&match.NormalizedKey,
+			&match.EvidenceCount,
+			&match.LinkedEventID,
+			&match.LinkedEventSlug,
+			&match.LinkedEventTitle,
+			&match.LinkedEventVenueSlug,
+			&linkedEventStartAt,
 		); err != nil {
 			return nil, err
 		}
-		matches = append(matches, row.toSummary())
+		match.IdentityKeyHash = strings.TrimSpace(match.IdentityKeyHash)
+		match.NormalizedKey = strings.TrimSpace(match.NormalizedKey)
+		match.LinkedEventSlug = strings.TrimSpace(match.LinkedEventSlug)
+		match.LinkedEventTitle = strings.TrimSpace(match.LinkedEventTitle)
+		match.LinkedEventVenueSlug = strings.TrimSpace(match.LinkedEventVenueSlug)
+		if linkedEventStartAt.Valid {
+			if parsed, err := parseRFC3339UTC(linkedEventStartAt.String); err == nil {
+				match.LinkedEventStartAt = &parsed
+			}
+		}
+		matches = append(matches, match)
 	}
 	return matches, rows.Err()
-}
-
-func (r eventReviewClusterObservationSummaryRow) toSummary() seedstore.EventReviewClusterObservationSummary {
-	return seedstore.EventReviewClusterObservationSummary{
-		ID:                        r.id,
-		RunScope:                  strings.TrimSpace(r.runScope),
-		SourceID:                  r.sourceID,
-		SourceName:                strings.TrimSpace(r.sourceName),
-		SourceURL:                 strings.TrimSpace(r.sourceURL),
-		SourceIdentityKey:         strings.TrimSpace(r.sourceIdentityKey),
-		SourceAuthority:           seedstore.SourceAuthority(strings.TrimSpace(r.sourceAuthority)),
-		FieldName:                 strings.TrimSpace(r.fieldName),
-		IncomingRaw:               strings.TrimSpace(r.incomingRaw),
-		IncomingNormalized:        strings.TrimSpace(r.incomingNormalized),
-		CanonicalBeforeRaw:        strings.TrimSpace(r.canonicalBeforeRaw),
-		CanonicalBeforeNormalized: strings.TrimSpace(r.canonicalBeforeNormalized),
-		Outcome:                   strings.TrimSpace(r.outcome),
-		IsConflict:                r.isConflict != 0,
-		CreatedAt:                 mustParseSeparationTimestamp(r.createdAt),
-		UpdatedAt:                 mustParseSeparationTimestamp(r.updatedAt),
-	}
 }
 
 func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventReviewClusterSourceIdentityLinkSummary {
@@ -1281,28 +1255,6 @@ func (r eventReviewClusterSourceIdentityLinkRow) toSummary() seedstore.EventRevi
 	if r.linkUpdatedAt.Valid {
 		if parsed, err := parseRFC3339UTC(r.linkUpdatedAt.String); err == nil {
 			summary.LinkUpdatedAt = &parsed
-		}
-	}
-	return summary
-}
-
-func (r eventReviewClusterExactIdentityMatchRow) toSummary() seedstore.EventReviewClusterExactIdentityMatchSummary {
-	summary := seedstore.EventReviewClusterExactIdentityMatchSummary{
-		IdentityKeyID:        r.identityKeyID,
-		IdentityKeyHash:      strings.TrimSpace(r.identityKeyHash),
-		KeyVersion:           r.keyVersion,
-		NormalizedKey:        strings.TrimSpace(r.normalizedKey),
-		EvidenceCount:        r.evidenceCount,
-		LinkedEventSlug:      strings.TrimSpace(r.linkedEventSlug),
-		LinkedEventTitle:     strings.TrimSpace(r.linkedEventTitle),
-		LinkedEventVenueSlug: strings.TrimSpace(r.linkedEventVenueSlug),
-	}
-	if r.linkedEventID.Valid {
-		summary.LinkedEventID = &r.linkedEventID.Int64
-	}
-	if r.linkedEventStartAt.Valid {
-		if parsed, err := parseRFC3339UTC(r.linkedEventStartAt.String); err == nil {
-			summary.LinkedEventStartAt = &parsed
 		}
 	}
 	return summary
