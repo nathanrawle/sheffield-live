@@ -75,8 +75,8 @@ func TestValidateDanglingObservationRowsWorksBeforeEventReviewClusterTargetExist
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	applyMigrationsThrough(t, db, schemaVersionV26)
-	insertMigrationRowsThrough(t, db, schemaVersionV26, time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC))
+	applyMigrationsThrough(t, db, schemaVersionV25)
+	insertMigrationRowsThrough(t, db, schemaVersionV25, time.Date(2026, time.May, 12, 9, 0, 0, 0, time.UTC))
 
 	sourceID := insertStoreTestSource(t, db)
 	venueID := insertLegacyVenue(t, db, "leadmill", "Leadmill", domain.OriginLive)
