@@ -180,9 +180,6 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 	if err := backfillUnit2Schema(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: backfill unit 2 schema: %w", path, err)
 	}
-	if err := auditCanonicalEqualTimeEnds(ctx, tx); err != nil {
-		return nil, fmt.Errorf("open sqlite store %q: audit canonical equal-time ends: %w", path, err)
-	}
 	if err := syncGenreDefaultsTx(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: sync genre defaults: %w", path, err)
 	}
