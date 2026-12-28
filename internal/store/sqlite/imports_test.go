@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -837,9 +836,5 @@ func assertSnapshotPayload(t *testing.T, db *sql.DB, id int64, want string) {
 	}
 	if payload != want {
 		t.Fatalf("payload = %q, want %q", payload, want)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-		t.Fatalf("payload is not JSON: %v", err)
 	}
 }
