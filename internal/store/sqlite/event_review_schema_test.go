@@ -1118,3 +1118,94 @@ func lookupOrInsertTestEvent(t *testing.T, db *sql.DB, slug string) int64 {
 	insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
 	return lookupEventIDBySlug(t, db, slug)
 }
+
+func TestOpenMigratesEventReviewSeparationHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "separations.db")
+	db := mustRawDB(t, path)
+	now := time.Now().UTC()
+	applyMigrationsThrough(t, db, schemaVersionV29)
+	insertMigrationRowsThrough(t, db, schemaVersionV29, now)
+	sourceID := insertStoreTestSource(t, db)
+	venueID := insertLegacyVenue(t, db, "leadmill", "Leadmill", domain.OriginLive)
+	insert := func(slug string) int64 {
+		return mustInsertExactIdentityEvent(t, db, slug, slug, venueID, sourceID, now, now.Add(time.Hour), now, domain.OriginLive)
+	}
+	target, old := insert("target"), insert("old")
+	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "distinct", "")
+	evidence := seedstore.EventReviewSeparationEndpoint{
+		Kind: seedstore.EventReviewSeparationEndpointKindEvidence, Key: eventReviewSeparationEndpointKeyEvidence("distinct"),
+		EvidenceID: &evidenceID, CanonicalEventID: &old,
+	}
+	event := eventReviewEventSeparationEndpoint(old)
+	id, err := insertEventReviewSeparation(t, db, event, evidence, true, "distinct", now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := insertEventReviewSeparation(t, db, eventReviewEventSeparationEndpoint(target), event, false, "history", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db = st.db
+	fresh, _ := openEventReviewSchemaStore(t)
+	defer fresh.Close()
+	schema := func(db *sql.DB) string {
+		t.Helper()
+		var sqlText string
+		if err := db.QueryRow(`SELECT group_concat(sql) FROM (
+			SELECT sql FROM sqlite_schema WHERE tbl_name = 'event_review_separations' ORDER BY name
+		)`).Scan(&sqlText); err != nil {
+			t.Fatal(err)
+		}
+		return sqlText
+	}
+	if schema(db) != schema(fresh.db) {
+		t.Fatal("upgraded separation schema differs from fresh database")
+	}
+	if mustCount(t, db, "event_review_separations") != 2 {
+		t.Fatal("lost separation rows during upgrade")
+	}
+	for _, change := range []string{
+		"endpoint_a_event_id = NULL",
+		"active = 0, endpoint_a_event_id = NULL, endpoint_a_key = 'event:bogus'",
+		"active = 0, endpoint_b_evidence_id = NULL",
+		"endpoint_b_key = 'evidence:mismatch'",
+		"endpoint_a_key = 'event:99999', endpoint_a_event_id = 99999",
+	} {
+		if _, err := db.Exec("UPDATE event_review_separations SET "+change+" WHERE id = ?", id); err == nil {
+			t.Fatalf("accepted invalid update %s", change)
+		}
+	}
+	ctx := context.Background()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := mergeDuplicateEventRecordTx(ctx, tx, old, target, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := loadEventReviewClusterSeparationSummariesTx(ctx, db, []string{evidence.Key})
+	if err != nil || len(rows) != 1 || rows[0].EndpointA.EventID == nil || *rows[0].EndpointA.EventID != target ||
+		rows[0].EndpointB.EvidenceID == nil || *rows[0].EndpointB.EvidenceID != evidenceID ||
+		rows[0].EndpointB.CanonicalEventID == nil || *rows[0].EndpointB.CanonicalEventID != target {
+		t.Fatalf("transferred evidence separation = %+v, err = %v", rows, err)
+	}
+	if mustCount(t, db, "event_review_separations WHERE active = 0 AND endpoint_a_event_id IS NULL AND reason = 'distinct'") != 1 ||
+		mustCount(t, db, "event_review_separations WHERE active = 0 AND endpoint_b_event_id IS NULL AND reason = 'history'") != 1 {
+		t.Fatal("missing retired separations")
+	}
+	if mustCount(t, db, "pragma_foreign_key_check") != 0 {
+		t.Fatal("foreign key violations after merge")
+	}
+}

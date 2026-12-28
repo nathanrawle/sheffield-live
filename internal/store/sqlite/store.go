@@ -49,7 +49,8 @@ const (
 	schemaVersionV27     = 27
 	schemaVersionV28     = 28
 	schemaVersionV29     = 29
-	schemaVersionCurrent = schemaVersionV29
+	schemaVersionV30     = 30
+	schemaVersionCurrent = schemaVersionV30
 	rfc3339Timestamp     = time.RFC3339
 	foreignKeysPragma    = "PRAGMA foreign_keys = ON"
 )
@@ -87,6 +88,7 @@ var migrations = []struct {
 	{version: schemaVersionV27, path: "migrations/0027_event_review_cluster_staging_key.sql"},
 	{version: schemaVersionV28, path: "migrations/0028_import_run_snapshot_retention.sql"},
 	{version: schemaVersionV29, path: "migrations/0029_event_source_images.sql"},
+	{version: schemaVersionV30, path: "migrations/0030_event_review_separation_history.sql"},
 }
 
 //go:embed migrations/*.sql

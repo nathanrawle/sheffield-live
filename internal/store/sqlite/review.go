@@ -2451,6 +2451,80 @@ func updateEventRecordFieldsTx(ctx context.Context, tx interface {
 	return ensureActiveExactIdentityTx(ctx, tx, eventID, event, 0, now)
 }
 
+func rehomeEventReviewSeparationsTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, duplicateEventID, targetEventID int64, now time.Time) error {
+	duplicateKey := seedstore.EventReviewSeparationEventEndpointKey(duplicateEventID)
+	targetKey := seedstore.EventReviewSeparationEventEndpointKey(targetEventID)
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, reason,
+			endpoint_a_kind, endpoint_a_key, endpoint_a_event_id, endpoint_a_evidence_id,
+			endpoint_a_identity_key_id, endpoint_a_canonical_event_id,
+			endpoint_b_kind, endpoint_b_key, endpoint_b_event_id, endpoint_b_evidence_id,
+			endpoint_b_identity_key_id, endpoint_b_canonical_event_id
+		FROM event_review_separations
+		WHERE active = 1 AND (endpoint_a_key = ? OR endpoint_b_key = ?)
+		ORDER BY id
+	`, duplicateKey, duplicateKey)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type separation struct {
+		id     int64
+		reason string
+		a, b   seedstore.EventReviewSeparationEndpoint
+	}
+	var affected []separation
+	for rows.Next() {
+		var s separation
+		a, b := &s.a, &s.b
+		if err := rows.Scan(&s.id, &s.reason,
+			&a.Kind, &a.Key, &a.EventID, &a.EvidenceID, &a.IdentityKeyID, &a.CanonicalEventID,
+			&b.Kind, &b.Key, &b.EventID, &b.EvidenceID, &b.IdentityKeyID, &b.CanonicalEventID,
+		); err != nil {
+			return err
+		}
+		if a.Key == targetKey || b.Key == targetKey {
+			return fmt.Errorf("events %d and %d are already marked separate", duplicateEventID, targetEventID)
+		}
+		if a.Key == duplicateKey {
+			a.Key, a.EventID = targetKey, &targetEventID
+		} else {
+			b.Key, b.EventID = targetKey, &targetEventID
+		}
+		affected = append(affected, s)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Resolution snapshots refer to the original row ID and endpoint keys.
+	for _, s := range affected {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE event_review_separations SET active = 0, updated_at = ? WHERE id = ?
+		`, formatRFC3339UTC(now), s.id); err != nil {
+			return err
+		}
+		if _, err := insertEventReviewSeparationTx(ctx, tx, s.a, s.b, s.reason, now); err != nil {
+			return err
+		}
+	}
+
+	// Canonical references can also belong to evidence or identity endpoints.
+	_, err = tx.ExecContext(ctx, `
+		UPDATE event_review_separations
+		SET endpoint_a_canonical_event_id = CASE endpoint_a_canonical_event_id
+				WHEN ?1 THEN ?2 ELSE endpoint_a_canonical_event_id END,
+			endpoint_b_canonical_event_id = CASE endpoint_b_canonical_event_id
+				WHEN ?1 THEN ?2 ELSE endpoint_b_canonical_event_id END,
+			updated_at = ?3
+		WHERE active = 1 AND (endpoint_a_canonical_event_id = ?1 OR endpoint_b_canonical_event_id = ?1)
+	`, duplicateEventID, targetEventID, formatRFC3339UTC(now))
+	return err
+}
+
 func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
 	execer
 	queryer
@@ -2463,6 +2537,9 @@ func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
 	}
 	if duplicateEventID == targetEventID {
 		return nil
+	}
+	if err := rehomeEventReviewSeparationsTx(ctx, tx, duplicateEventID, targetEventID, now); err != nil {
+		return err
 	}
 	nowText := formatRFC3339UTC(now)
 	if _, err := tx.ExecContext(ctx, `
