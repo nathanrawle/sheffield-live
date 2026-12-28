@@ -1213,11 +1213,8 @@ func TestStageEventReviewEvidenceSkipsLowerSurvivorWhenActiveHigherClusterConfli
 		StagingKey:          eventReviewTestStagingKey("handoff-fingerprint"),
 		StagingKeyVersion:   1,
 	})
-	if err == nil {
-		t.Fatalf("expected survivor handoff conflict, got result %#v", result)
-	}
-	if !result.RetryableConflict {
-		t.Fatalf("retryable conflict flag = %v, want true", result.RetryableConflict)
+	if err == nil || err.Error() != "event review evidence has conflicting proposed endpoints" {
+		t.Fatalf("survivor handoff error = %v, want endpoint conflict; result = %#v", err, result)
 	}
 
 	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)

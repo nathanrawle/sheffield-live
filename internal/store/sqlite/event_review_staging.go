@@ -95,9 +95,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		} else if ok {
 			terminalEvidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, stageInput.RunRef, cluster, stageInput, now)
 			if err != nil {
-				if isRetryableEventReviewStagingConflict(err) {
-					result.RetryableConflict = true
-				}
 				return result, err
 			}
 			result = terminalEvidenceResult
@@ -138,7 +135,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	if conflict, err := hasActiveEventReviewSeparationAmongKeysTx(ctx, tx, evidenceEndpoints); err != nil {
 		return result, err
 	} else if conflict {
-		result.RetryableConflict = true
 		return result, fmt.Errorf("event review evidence has conflicting proposed endpoints")
 	}
 
@@ -237,9 +233,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		}
 		if resolvedCluster != nil {
 			if err := setOpenEventReviewClusterLineageTx(ctx, tx, survivor.ID, survivor.Version, *resolvedCluster, now); err != nil {
-				if isRetryableEventReviewStagingConflict(err) {
-					result.RetryableConflict = true
-				}
 				return result, err
 			}
 			if survivor.PreviousClusterID == nil {
@@ -260,9 +253,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		if conflictType := strings.TrimSpace(stageInput.ConflictType); conflictType != "" || strings.TrimSpace(stageInput.ConflictReason) != "" {
 			conflictReason := strings.TrimSpace(stageInput.ConflictReason)
 			if err := backfillOpenEventReviewClusterConflictMetadataTx(ctx, tx, survivor.ID, survivor.Version, conflictType, conflictReason, now); err != nil {
-				if isRetryableEventReviewStagingConflict(err) {
-					result.RetryableConflict = true
-				}
 				return result, err
 			}
 			if strings.TrimSpace(survivor.ConflictType) == "" {
@@ -299,9 +289,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 		}
 		merged, mergedIDs, superseded, skippedIDs, err := mergeEventReviewClustersIfNeededTx(ctx, tx, survivor, survivorEndpoints, openClusters, evidenceEndpoints, now)
 		if err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
 			return result, err
 		}
 		result.Attached = needsAttach || merged || movedActiveCluster
@@ -322,9 +309,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 			return result, err
 		}
 		if err := finishOpenEventReviewRestageTx(ctx, tx, survivor, before, now); err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
 			return result, err
 		}
 		result.Version = survivor.Version
@@ -336,10 +320,8 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 
 	if survivor == nil && hasActiveCluster && activeCluster.Status == seedstore.EventReviewClusterStatusOpen {
 		if len(skipped) > 0 {
-			result.RetryableConflict = true
 			return result, fmt.Errorf("event review evidence has conflicting proposed endpoints")
 		}
-		result.RetryableConflict = true
 		return result, fmt.Errorf("event review evidence %d has no safe open cluster candidate", evidenceID)
 	}
 
@@ -355,9 +337,6 @@ func (s *Store) StageEventReviewEvidence(ctx context.Context, input seedstore.St
 	if terminalCluster != nil {
 		terminalEvidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, stageInput.RunRef, *terminalCluster, stageInput, now)
 		if err != nil {
-			if isRetryableEventReviewStagingConflict(err) {
-				result.RetryableConflict = true
-			}
 			return result, err
 		}
 		result = terminalEvidenceResult
@@ -784,9 +763,6 @@ func (s *Store) FinalizeOpenEventReviewClusterRestage(ctx context.Context, clust
 	scope := eventReviewObservationScopeForClusterSummary(summary)
 	autoResolved, err := maybeAutoResolveEventReviewClusterTx(ctx, tx, cluster, scope, s.sourceMetadata, now)
 	if err != nil {
-		if isRetryableEventReviewStagingConflict(err) {
-			return nil, err
-		}
 		return nil, err
 	}
 	if !autoResolved {
@@ -2237,13 +2213,6 @@ func clusterHasActiveIdentityKeyTx(ctx context.Context, q queryer, clusterID, id
 	default:
 		return true, nil
 	}
-}
-
-func isRetryableEventReviewStagingConflict(err error) bool {
-	if err == nil {
-		return false
-	}
-	return strings.Contains(err.Error(), "version conflict")
 }
 
 func buildEventReviewIdentityKeyHash(kind seedstore.EventReviewIdentityKeyKind, version int, normalizedKey string) string {
