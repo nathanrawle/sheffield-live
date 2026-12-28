@@ -913,6 +913,7 @@ func buildImportReviewCandidateMaterialTx(ctx context.Context, tx interface {
 		Name:                              strings.TrimSpace(parsed.Title),
 		VenueSlug:                         strings.TrimSpace(parsed.VenueSlug),
 		VenueText:                         strings.TrimSpace(parsed.VenueText),
+		VenueLocationRaw:                  strings.TrimSpace(parsed.VenueLocationRaw),
 		RoomText:                          strings.TrimSpace(parsed.RoomText),
 		Rooms:                             parsedRoomsFromImportReviewPayload(parsed.Rooms),
 		StartAt:                           formatRFC3339UTC(start),
