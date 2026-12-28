@@ -907,19 +907,6 @@ func (s *Store) historicalDuplicateRepairCanonicalSelection(ctx context.Context,
 	}
 }
 
-func historicalDuplicateRepairReviewedTarget(cluster historicalDuplicateCluster) (int, int) {
-	reviewedIndex := -1
-	reviewedCount := 0
-	for i, event := range cluster.events {
-		if event.reviewState != historicalDuplicateRepairStateReviewed {
-			continue
-		}
-		reviewedIndex = i
-		reviewedCount++
-	}
-	return reviewedIndex, reviewedCount
-}
-
 func historicalDuplicateRepairCanonicalEventID(cluster historicalDuplicateCluster, targetIndex int) int64 {
 	if targetIndex < 0 || targetIndex >= len(cluster.events) {
 		return 0
