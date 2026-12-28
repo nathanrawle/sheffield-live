@@ -152,6 +152,17 @@ func isImportReviewCandidateMaterializationError(err error) bool {
 	return errors.As(err, &materializationErr)
 }
 
+func eventReviewClusterSummaryOf(cluster seedstore.EventReviewCluster) seedstore.EventReviewClusterSummary {
+	return seedstore.EventReviewClusterSummary{
+		ID:               cluster.ID,
+		Status:           cluster.Status,
+		Version:          cluster.Version,
+		ConflictType:     cluster.ConflictType,
+		ConflictReason:   cluster.ConflictReason,
+		CanonicalEventID: cluster.CanonicalEventID,
+	}
+}
+
 func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.EventReviewResolutionInput) error {
 	if s == nil || s.db == nil {
 		return errors.New("sqlite store is not open")
@@ -265,14 +276,7 @@ func (s *Store) ResolveEventReviewCluster(ctx context.Context, input seedstore.E
 		if err != nil {
 			return err
 		}
-		readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-			ID:               cluster.ID,
-			Status:           cluster.Status,
-			Version:          cluster.Version,
-			ConflictType:     cluster.ConflictType,
-			ConflictReason:   cluster.ConflictReason,
-			CanonicalEventID: cluster.CanonicalEventID,
-		}, draftChoices)
+		readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), draftChoices)
 		if err != nil {
 			return err
 		}
@@ -340,14 +344,7 @@ func (s *Store) ResolveHistoricalDuplicateKeepSeparate(ctx context.Context, inpu
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, evidence, liveActions)
+	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), evidence, liveActions)
 	if err != nil {
 		return err
 	}
@@ -402,14 +399,7 @@ func (s *Store) ResolveHistoricalDuplicateWithActions(ctx context.Context, input
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, evidence, storedLiveActions)
+	readiness, err := loadEventReviewHistoricalDuplicateReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), evidence, storedLiveActions)
 	if err != nil {
 		return err
 	}
@@ -672,14 +662,7 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 	if err != nil {
 		return err
 	}
-	readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}, draftChoices)
+	readiness, err := loadEventReviewTitleRepairReadinessTx(ctx, tx, eventReviewClusterSummaryOf(cluster), draftChoices)
 	if err != nil {
 		return err
 	}
@@ -821,14 +804,7 @@ func resolveImportReviewClusterTx(ctx context.Context, tx interface {
 		return fmt.Errorf("import review event review cluster %d is not eligible: no active evidence rows are present", cluster.ID)
 	}
 
-	summary := seedstore.EventReviewClusterSummary{
-		ID:               cluster.ID,
-		Status:           cluster.Status,
-		Version:          cluster.Version,
-		ConflictType:     cluster.ConflictType,
-		ConflictReason:   cluster.ConflictReason,
-		CanonicalEventID: cluster.CanonicalEventID,
-	}
+	summary := eventReviewClusterSummaryOf(cluster)
 	if len(evidence) == 1 {
 		readiness := loadEventReviewImportReadinessTx(summary, evidence, nil, nil, nil, nil)
 		if readiness == nil || !readiness.NewListingScope || len(readiness.Candidates) != 1 {
