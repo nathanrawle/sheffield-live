@@ -5080,7 +5080,7 @@ func TestSQLiteAdminVenueDetailPostSavesEditedFields(t *testing.T) {
 		t.Fatalf("Location = %q, want %q", location, "/admin/venues/imaginary-hall?saved=1")
 	}
 
-	venue, ok, err := st.LoadVenueBySlug(contextForTesting(), "imaginary-hall")
+	venue, ok, err := st.LoadVenueBySlug(t.Context(), "imaginary-hall")
 	if err != nil {
 		t.Fatalf("load venue: %v", err)
 	}
@@ -7903,10 +7903,6 @@ func nullableString(value sql.NullString) any {
 		return value.String
 	}
 	return nil
-}
-
-func contextForTesting() context.Context {
-	return httptest.NewRequest(http.MethodGet, "/", nil).Context()
 }
 
 func mustInsertAdminVenue(t *testing.T, db *sql.DB, venue domain.Venue) {
