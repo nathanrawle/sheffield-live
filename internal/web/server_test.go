@@ -4582,32 +4582,22 @@ func TestAdminVenueDetailHidesWriteControlsWithoutVenueAdminWrites(t *testing.T)
 	}
 }
 
-func TestSQLiteAdminVenueDetailValidatedSlugReturnsNotFound(t *testing.T) {
+func TestSQLiteAdminVenueDetailGetRejectsMissingAndNonProvisionalVenues(t *testing.T) {
 	st, server, path := mustAdminVenuesServer(t)
 	defer st.Close()
 	seedAdminVenueFixtures(t, path)
 
-	req := httptest.NewRequest(http.MethodGet, "/admin/venues/validated-room", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
+	for _, slug := range []string{"validated-room", "missing-room"} {
+		t.Run(slug, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/admin/venues/"+slug, nil)
+			rr := httptest.NewRecorder()
+			server.ServeHTTP(rr, req)
+			if rr.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
+			}
+			assertContains(t, rr.Body.String(), "404 page not found")
+		})
 	}
-	assertContains(t, rr.Body.String(), "404 page not found")
-}
-
-func TestSQLiteAdminVenueDetailUnknownSlugReturnsNotFound(t *testing.T) {
-	st, server, path := mustAdminVenuesServer(t)
-	defer st.Close()
-	seedAdminVenueFixtures(t, path)
-
-	req := httptest.NewRequest(http.MethodGet, "/admin/venues/missing-room", nil)
-	rr := httptest.NewRecorder()
-	server.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusNotFound)
-	}
-	assertContains(t, rr.Body.String(), "404 page not found")
 }
 
 func TestSQLiteAdminVenueListRejectsPost(t *testing.T) {
