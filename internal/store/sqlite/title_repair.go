@@ -508,34 +508,7 @@ func filterTitleRepairMatches(records []eventRecord, incoming domain.Event) []ev
 }
 
 func loadLiveEventRecordsByVenueStartTx(ctx context.Context, q queryer, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE v.slug = ?
 		  AND e.start_at = ?
 		  AND e.origin = ?
@@ -544,34 +517,7 @@ func loadLiveEventRecordsByVenueStartTx(ctx context.Context, q queryer, venueSlu
 }
 
 func loadLiveEventRecordsByVenueStartAndSourceTx(ctx context.Context, q queryer, sourceID int64, venueSlug string, start time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.source_id = ?
 		  AND v.slug = ?
 		  AND e.start_at = ?

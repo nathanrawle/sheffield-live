@@ -195,31 +195,7 @@ func loadLiveEventRecordByExactIdentityKeyTx(ctx context.Context, q queryer, ide
 	if strings.TrimSpace(identityKey) == "" {
 		return eventRecord{}, false, errors.New("exact identity key is required")
 	}
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
+	return loadEventRecord(ctx, q, eventRecordSelect+`
 		FROM event_exact_identities i
 		JOIN events e ON e.id = i.event_id
 		JOIN venues v ON v.id = e.venue_id
@@ -280,68 +256,14 @@ func loadEventRecordByIDTx(ctx context.Context, q queryer, eventID int64) (event
 	if eventID <= 0 {
 		return eventRecord{}, false, errors.New("event ID is required")
 	}
-	return loadEventRecord(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecord(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.id = ?
 		LIMIT 1
 	`, eventID)
 }
 
 func loadLiveEventRecordsByVenueAndStartWindowTx(ctx context.Context, q queryer, venueSlug string, startMin, startMax time.Time) ([]eventRecord, error) {
-	return loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	return loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE v.slug = ?
 		  AND e.start_at >= ?
 		  AND e.start_at <= ?
