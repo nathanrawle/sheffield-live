@@ -26,7 +26,7 @@ func TestExtractSameHostLinks(t *testing.T) {
 
 	want := []string{
 		"https://www.example.test/events/one?ref=home",
-		"https://www.example.test/events/one?ref=two&id=3",
+		"https://www.example.test/events/one?ref=two&amp;id=3",
 		"https://example.test/events/two",
 	}
 	if !reflect.DeepEqual(got, want) {

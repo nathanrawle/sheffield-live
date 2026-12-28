@@ -236,6 +236,7 @@ func TestDeliciousClamSummerTicketTimeWithoutOffsetIsLocal(t *testing.T) {
 		t.Fatalf("expected BST time, got %+v", result)
 	}
 }
+
 func TestDeliciousClamStartAtUsesFirstDateWindow(t *testing.T) {
 	lines := []string{"Heading", "24 July 2026", "24/07/26", "Lineup", "Doors", "7:30pm"}
 	start, multiDay, ok := deliciousClamStartAt(lines)
