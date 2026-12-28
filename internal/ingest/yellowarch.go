@@ -59,7 +59,7 @@ func ParseYellowArchSourcePage(pageURL string, raw []byte, limit int) ParseResul
 		return result
 	}
 	for i := range result.Candidates {
-		resolvedURL, err := resolveYellowArchURL(baseURL, result.Candidates[i].URL)
+		resolvedURL, err := resolvePageURL(baseURL, result.Candidates[i].URL)
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("resolve Yellow Arch event URL %q: %v", result.Candidates[i].URL, err))
 			continue
@@ -201,17 +201,4 @@ func parseYellowArchDateTime(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("unsupported datetime %q", value)
-}
-
-func resolveYellowArchURL(baseURL *url.URL, raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", nil
-	}
-
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return "", err
-	}
-	return baseURL.ResolveReference(parsed).String(), nil
 }
