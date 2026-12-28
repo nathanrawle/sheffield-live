@@ -256,10 +256,8 @@ func runReplayCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Cat
 
 func runFixCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	switch cfg.fixKind {
-	case fixCommandTitles:
-		return runLiveSourceRepairs(ctx, st, catalog, cfg, repairKindTitles, stdout, logger, summary)
-	case fixCommandDescriptions:
-		return runLiveSourceRepairs(ctx, st, catalog, cfg, repairKindDescriptions, stdout, logger, summary)
+	case fixCommandTitles, fixCommandDescriptions:
+		return runLiveSourceRepairs(ctx, st, catalog, cfg, stdout, logger, summary)
 	case fixCommandHistoricalDuplicates:
 		return runHistoricalDuplicateRepair(ctx, st, stdout, !cfg.dryRun)
 	case fixCommandImageFocus:
@@ -1474,14 +1472,7 @@ func runAllSources(ctx context.Context, st *sqlite.Store, fetcher ingest.Fetcher
 	return err
 }
 
-type sourceRepairKind string
-
-const (
-	repairKindTitles       sourceRepairKind = "titles"
-	repairKindDescriptions sourceRepairKind = "descriptions"
-)
-
-func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, kind sourceRepairKind, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
+func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	if err := validateFetchConfig(cfg); err != nil {
 		return err
 	}
@@ -1490,8 +1481,8 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 	if err != nil {
 		return err
 	}
-	sources := repairSourcesForConfig(catalog, cfg, kind)
-	err = runSourceBatch(sources, stdout, logger, summary, fmt.Errorf("one or more source %s repairs failed", kind), func(source string) batchSourceResult {
+	sources := repairSourcesForConfig(catalog, cfg)
+	err = runSourceBatch(sources, stdout, logger, summary, fmt.Errorf("one or more source %s repairs failed", cfg.fixKind), func(source string) batchSourceResult {
 		report, runErr := runLiveManualImportWithRetention(ctx, st, fetcher, catalog, ingest.Options{
 			Source: source,
 			Limit:  cfg.limit,
@@ -1500,15 +1491,15 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 			Report: report,
 		}
 		if runErr == nil {
-			switch kind {
-			case repairKindTitles:
+			switch cfg.fixKind {
+			case fixCommandTitles:
 				repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, !cfg.dryRun)
 				if err != nil {
 					runErr = err
 				} else {
 					batchResult.TitleRepair = &repair
 				}
-			case repairKindDescriptions:
+			case fixCommandDescriptions:
 				repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, catalog, report, !cfg.dryRun)
 				if err != nil {
 					runErr = err
@@ -1516,7 +1507,7 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 					batchResult.DescriptionRepair = &repair
 				}
 			default:
-				runErr = fmt.Errorf("unsupported source repair kind %q", kind)
+				runErr = fmt.Errorf("unsupported source repair kind %q", cfg.fixKind)
 			}
 		}
 		return batchSourceResult{
@@ -1529,11 +1520,11 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 	return err
 }
 
-func repairSourcesForConfig(catalog *ingest.Catalog, cfg ingestCommandConfig, kind sourceRepairKind) []string {
+func repairSourcesForConfig(catalog *ingest.Catalog, cfg ingestCommandConfig) []string {
 	if cfg.sourceSet {
 		return []string{cfg.source}
 	}
-	if kind == repairKindDescriptions {
+	if cfg.fixKind == fixCommandDescriptions {
 		return []string{ingest.DefaultSource, ingest.CafeNo9Source}
 	}
 	return catalog.Keys()
