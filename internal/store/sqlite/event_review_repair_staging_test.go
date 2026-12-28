@@ -931,10 +931,11 @@ func TestStageEventReviewEvidenceRejectsMissingStagingKey(t *testing.T) {
 }
 
 func insertEventReviewClusterWithStagingKey(db *sql.DB, status string, stagingKey *string, stagingKeyVersion int, supersededBy, previous, canonical *int64, conflictType, conflictReason string) (int64, error) {
-	var stagingKeyValue any
-	if stagingKey != nil {
-		stagingKeyValue = *stagingKey
-	}
+	return insertEventReviewClusterWithStagingKeyAt(db, status, stagingKey, stagingKeyVersion,
+		supersededBy, previous, canonical, conflictType, conflictReason, "2026-05-15T10:00:00Z")
+}
+
+func insertEventReviewClusterWithStagingKeyAt(db *sql.DB, status string, stagingKey *string, stagingKeyVersion int, supersededBy, previous, canonical *int64, conflictType, conflictReason, timestamp string) (int64, error) {
 	res, err := db.Exec(`
 		INSERT INTO event_review_clusters (
 			status,
@@ -949,7 +950,7 @@ func insertEventReviewClusterWithStagingKey(db *sql.DB, status string, stagingKe
 			created_at,
 			updated_at
 		) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, status, stagingKeyValue, stagingKeyVersion, supersededBy, previous, canonical, conflictType, conflictReason, "2026-05-15T10:00:00Z", "2026-05-15T10:00:00Z")
+	`, status, stagingKey, stagingKeyVersion, supersededBy, previous, canonical, conflictType, conflictReason, timestamp, timestamp)
 	if err != nil {
 		return 0, err
 	}
