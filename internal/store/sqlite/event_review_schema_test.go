@@ -687,7 +687,7 @@ func setIgnoreCheckConstraints(t *testing.T, db *sql.DB, enabled bool) {
 	}
 }
 
-func insertEventReviewCluster(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) (int64, error) {
+func insertEventReviewClusterOK(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) int64 {
 	t.Helper()
 
 	res, err := db.Exec(`
@@ -704,17 +704,11 @@ func insertEventReviewCluster(t *testing.T, db *sql.DB, status string, supersede
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, status, 1, supersededBy, previous, canonical, "", "", "2026-05-15T10:00:00Z", "2026-05-15T10:00:00Z")
 	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func insertEventReviewClusterOK(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) int64 {
-	t.Helper()
-
-	clusterID, err := insertEventReviewCluster(t, db, status, supersededBy, previous, canonical)
-	if err != nil {
 		t.Fatalf("insert cluster %q: %v", status, err)
+	}
+	clusterID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("get inserted cluster ID for %q: %v", status, err)
 	}
 	return clusterID
 }
