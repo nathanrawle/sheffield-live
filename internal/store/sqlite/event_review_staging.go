@@ -494,11 +494,7 @@ func (s *Store) PromoteSingletonReviewClusterIfMissing(ctx context.Context, inpu
 	if err != nil || applied || authoritativeSourceKey != "" {
 		return eventSlug, applied, err
 	}
-	eventSlug, applied, err = s.promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx, input, now)
-	if err != nil || !applied {
-		return eventSlug, applied, err
-	}
-	return eventSlug, true, nil
+	return s.promoteNonAuthoritativeSingletonReviewClusterIfMissing(ctx, input, now)
 }
 
 func singletonReviewStageStartAtInferred(input ingest.ReviewStageClusterInput) bool {
