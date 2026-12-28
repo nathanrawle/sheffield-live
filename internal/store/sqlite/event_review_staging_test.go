@@ -570,8 +570,6 @@ func TestStageEventReviewEvidenceNoIdentityEvidenceDoesNotClusterByPayload(t *te
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "payload-only-one",
 		Payload:             `{"title":"payload only"}`,
-		WeakEvidence:        true,
-		WeakEvidenceReason:  "payload only",
 		StagingKey:          eventReviewTestStagingKey("payload-only-one"),
 		StagingKeyVersion:   1,
 	})
@@ -587,8 +585,6 @@ func TestStageEventReviewEvidenceNoIdentityEvidenceDoesNotClusterByPayload(t *te
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "payload-only-two",
 		Payload:             `{"title":"payload only"}`,
-		WeakEvidence:        true,
-		WeakEvidenceReason:  "payload only",
 		StagingKey:          eventReviewTestStagingKey("payload-only-two"),
 		StagingKeyVersion:   1,
 	})

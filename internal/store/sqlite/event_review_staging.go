@@ -823,7 +823,6 @@ func normalizeStageEventReviewEvidenceInput(input seedstore.StageEventReviewEvid
 	input.ConflictType = strings.TrimSpace(input.ConflictType)
 	input.ConflictReason = strings.TrimSpace(input.ConflictReason)
 	input.EvidenceFingerprint = strings.TrimSpace(input.EvidenceFingerprint)
-	input.WeakEvidenceReason = strings.TrimSpace(input.WeakEvidenceReason)
 	input.SourceIdentityKeys = uniqueNonEmptyStrings(input.SourceIdentityKeys)
 	input.ExactIdentityKeys = uniqueNonEmptyStrings(input.ExactIdentityKeys)
 	return input

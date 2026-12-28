@@ -729,7 +729,6 @@ func buildEventTitleRepairEvidenceInput(sourceID int64, sourceAuthority seedstor
 		EventID:             nil,
 		EvidenceFingerprint: eventTitleRepairEvidenceFingerprint(payload.Role, encoded),
 		Payload:             string(encoded),
-		WeakEvidence:        false,
 		SourceIdentityKeys:  append([]string(nil), payload.SourceIdentityKeys...),
 		ExactIdentityKeys:   []string{exactIdentityKey},
 	}, nil

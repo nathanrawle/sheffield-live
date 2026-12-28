@@ -1483,7 +1483,6 @@ func (s *Store) buildHistoricalDuplicateRepairEventReviewClusterInput(ctx contex
 			Payload:             string(encoded),
 			SourceIdentityKeys:  sourceKeys,
 			ExactIdentityKeys:   exactKeys,
-			WeakEvidence:        false,
 		})
 	}
 
