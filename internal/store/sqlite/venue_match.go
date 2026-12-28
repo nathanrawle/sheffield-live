@@ -129,7 +129,6 @@ func ensureProvisionalVenueForCandidateTx(ctx context.Context, tx interface {
 				if err != nil {
 					return venueMatchResult{}, err
 				}
-				matcher.indexVenue(venue)
 				match.name = venue.Name
 			}
 		}
@@ -147,7 +146,6 @@ func ensureProvisionalVenueForCandidateTx(ctx context.Context, tx interface {
 		if err != nil {
 			return venueMatchResult{}, err
 		}
-		matcher.indexVenue(existing)
 		return venueMatchResult{status: venueMatchResolved, slug: existing.Slug, name: existing.Name}, nil
 	}
 
@@ -158,7 +156,6 @@ func ensureProvisionalVenueForCandidateTx(ctx context.Context, tx interface {
 	if _, err := insertVenue(ctx, tx, venue); err != nil {
 		return venueMatchResult{}, err
 	}
-	matcher.indexVenue(venue)
 	return venueMatchResult{status: venueMatchResolved, slug: venue.Slug, name: venue.Name}, nil
 }
 
@@ -286,40 +283,6 @@ func resolveReviewVenueTx(ctx context.Context, tx interface {
 	default:
 		return "", fmt.Errorf("venue %q not found", candidate.VenueSlug)
 	}
-}
-
-func (m *venueMatcher) indexVenue(venue domain.Venue) {
-	m.removeVenue(venue.Slug)
-	m.add(m.bySlug, venue.Slug, venue)
-	m.add(m.byName, normalizedVenueKey(venue.Name), venue)
-	m.add(m.byAddress, normalizedVenueEvidenceKey(venue.Address), venue)
-}
-
-func (m *venueMatcher) removeVenue(slug string) {
-	slug = strings.TrimSpace(slug)
-	if slug == "" {
-		return
-	}
-
-	remove := func(index map[string][]domain.Venue) {
-		for key, venues := range index {
-			filtered := venues[:0]
-			for _, venue := range venues {
-				if venue.Slug != slug {
-					filtered = append(filtered, venue)
-				}
-			}
-			if len(filtered) == 0 {
-				delete(index, key)
-				continue
-			}
-			index[key] = filtered
-		}
-	}
-
-	remove(m.bySlug)
-	remove(m.byName)
-	remove(m.byAddress)
 }
 
 func reviewCandidateFromInput(input review.CandidateInput) review.Candidate {
