@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
@@ -1627,14 +1628,14 @@ func newEventReviewImportComparisonCandidate(row seedstore.EventReviewClusterEvi
 		analysis.NormalizedVenueSlug = venueSlug
 	}
 	if analysis.RawTitle != "" && analysis.NormalizedVenueSlug != "" {
-		analysis.NormalizedTitle = normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(analysis.RawTitle, analysis.NormalizedVenueSlug))
+		analysis.NormalizedTitle = eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(analysis.RawTitle, analysis.NormalizedVenueSlug))
 	}
 	if candidate.StartAt != nil {
 		start := candidate.StartAt.UTC()
 		analysis.NormalizedDate = start.Format("2006-01-02")
 		analysis.NormalizedStart = formatRFC3339UTC(start)
 		if analysis.NormalizedTitle != "" && analysis.NormalizedVenueSlug != "" {
-			analysis.ExactIdentity = buildExactIdentityKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start, analysis.NormalizedTitle)
+			analysis.ExactIdentity = eventidentity.BuildKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start, analysis.NormalizedTitle)
 		}
 	}
 	if analysis.NormalizedTitle == "" {

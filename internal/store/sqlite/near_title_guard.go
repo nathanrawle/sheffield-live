@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
@@ -128,7 +129,7 @@ func nearTitleMatchTier(venueSlug, incomingTitle, existingTitle string) string {
 }
 
 func nearTitleCleanMatchKey(title, venueSlug string) string {
-	return strings.TrimSpace(normalizeExactIdentityCleanTitle(ingest.CleanEventTitleForVenue(title, venueSlug)))
+	return strings.TrimSpace(eventidentity.NormalizeCleanTitle(ingest.CleanEventTitleForVenue(title, venueSlug)))
 }
 
 func nearTitleVariantMatchKey(title, venueSlug string) string {

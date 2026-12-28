@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
@@ -1074,7 +1075,7 @@ func TestResolveTitleRepairSlugConflictMergesWhenOldCanonicalOwnsDraftExactIdent
 	if err := tx.Commit(); err != nil {
 		t.Fatalf("commit dirty canonical title tx: %v", err)
 	}
-	expectedExactKey := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", start, normalizeExactIdentityCleanTitle(fixture.newTitle))
+	expectedExactKey := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", start, eventidentity.NormalizeCleanTitle(fixture.newTitle))
 	var oldCanonicalActiveOwner int64
 	if err := db.QueryRow(`
 		SELECT event_id
@@ -1879,7 +1880,7 @@ func TestAcceptEventReviewSupportingSourceAppliesExactIdentityTarget(t *testing.
 	`, string(domain.PublicationStateProvisional), targetID); err != nil {
 		t.Fatalf("mark target provisional: %v", err)
 	}
-	exactKey := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", fixture.start, normalizeExactIdentityCleanTitle(fixture.title))
+	exactKey := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", fixture.start, eventidentity.NormalizeCleanTitle(fixture.title))
 	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin exact identity tx: %v", err)
@@ -3348,8 +3349,8 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 				extraEvidenceID := insertEventReviewEvidenceOK(t, db, fixture.sourceID, nil, "import-review-linked-extra", importReviewResolutionPayload(t, fixture.sourceName, fixture.sourceURL, fixture.calendarURL, string(seedstore.SourceAuthoritySupporting), "Linked Conflict Extra", fixture.venueText, "", fixture.start.Add(45*time.Minute), fixture.end.Add(45*time.Minute), "external-linked-extra"))
 				insertEventReviewClusterEvidenceOK(t, db, fixture.clusterID, extraEvidenceID, true, fixture.start.Add(10*time.Minute), nil, "linked conflict extra evidence")
 
-				selectedExactTitle := normalizeExactIdentityCleanTitle(fixture.title)
-				selectedExactKey := buildExactIdentityKey(exactIdentityKeyVersion, "leadmill", fixture.start, selectedExactTitle)
+				selectedExactTitle := eventidentity.NormalizeCleanTitle(fixture.title)
+				selectedExactKey := eventidentity.BuildKey(exactIdentityKeyVersion, "leadmill", fixture.start, selectedExactTitle)
 				selectedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-linked-exact-hash", seedstore.EventReviewIdentityKeyKindExact, selectedExactKey)
 				selectedSourceKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-linked-source-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-linked-source")
 				if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {

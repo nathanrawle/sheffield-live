@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	seedstore "sheffield-live/internal/store"
 )
 
@@ -1117,8 +1118,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("commit exact linked identity tx: %v", err)
 		}
 
-		exactLinkedTitle := normalizeExactIdentityCleanTitle("Alpha Candidate")
-		exactLinkedKey := buildExactIdentityKey(exactIdentityKeyVersion, identityVenueSlug, identityStartA, exactLinkedTitle)
+		exactLinkedTitle := eventidentity.NormalizeCleanTitle("Alpha Candidate")
+		exactLinkedKey := eventidentity.BuildKey(exactIdentityKeyVersion, identityVenueSlug, identityStartA, exactLinkedTitle)
 		exactLinkedHash := "candidate-exact-linked-hash"
 		exactLinkedKeyID := insertEventReviewIdentityKeyOK(t, db, exactLinkedHash, seedstore.EventReviewIdentityKeyKindExact, exactLinkedKey)
 		sourceLinkedKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-source-linked-hash", seedstore.EventReviewIdentityKeyKindSource, "candidate-source-key")
@@ -1139,8 +1140,8 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 			t.Fatalf("insert source linked event source link: %v", err)
 		}
 
-		unmatchedExactTitle := normalizeExactIdentityCleanTitle("Gamma Candidate")
-		unmatchedExactKey := buildExactIdentityKey(exactIdentityKeyVersion, identityVenueSlug, identityStartB, unmatchedExactTitle)
+		unmatchedExactTitle := eventidentity.NormalizeCleanTitle("Gamma Candidate")
+		unmatchedExactKey := eventidentity.BuildKey(exactIdentityKeyVersion, identityVenueSlug, identityStartB, unmatchedExactTitle)
 		unmatchedExactKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-unmatched-exact-hash", seedstore.EventReviewIdentityKeyKindExact, unmatchedExactKey)
 		unmatchedSourceKeyID := insertEventReviewIdentityKeyOK(t, db, "candidate-unmatched-source-hash", seedstore.EventReviewIdentityKeyKindSource, "candidate-unmatched-source-key")
 		insertEventReviewEvidenceIdentityKeyOK(t, db, unmatchedEvidenceID, unmatchedExactKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact)
@@ -1534,7 +1535,7 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	liveEnd := liveStart.Add(2 * time.Hour)
 	liveLastChecked := time.Date(2026, time.May, 15, 9, 0, 0, 0, time.UTC)
 	liveEventID := mustInsertExactIdentityEvent(t, db, "exact-live-match-event", "  Alpha Live Match\t", venueID, sourceID, liveStart, liveEnd, liveLastChecked, domain.OriginLive)
-	liveKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", liveStart, "Alpha Live Match")
+	liveKey := eventidentity.BuildKey(exactIdentityKeyVersion, "event-review-exact-hall", liveStart, "Alpha Live Match")
 	tx, err := st.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin live exact identity tx: %v", err)
@@ -1558,7 +1559,7 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	withheldEnd := withheldStart.Add(2 * time.Hour)
 	withheldLastChecked := time.Date(2026, time.May, 15, 9, 30, 0, 0, time.UTC)
 	withheldEventID := mustInsertExactIdentityEvent(t, db, "exact-withheld-event", "Gamma Withheld", venueID, sourceID, withheldStart, withheldEnd, withheldLastChecked, domain.OriginLive)
-	withheldKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", withheldStart, "Gamma Withheld")
+	withheldKey := eventidentity.BuildKey(exactIdentityKeyVersion, "event-review-exact-hall", withheldStart, "Gamma Withheld")
 	tx, err = st.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("begin withheld exact identity tx: %v", err)
@@ -1589,7 +1590,7 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	nonLiveEnd := nonLiveStart.Add(2 * time.Hour)
 	nonLiveLastChecked := time.Date(2026, time.May, 15, 9, 45, 0, 0, time.UTC)
 	nonLiveEventID := mustInsertExactIdentityEvent(t, db, "exact-non-live-event", "Delta Non Live", venueID, sourceID, nonLiveStart, nonLiveEnd, nonLiveLastChecked, domain.OriginTest)
-	nonLiveKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", nonLiveStart, "Delta Non Live")
+	nonLiveKey := eventidentity.BuildKey(exactIdentityKeyVersion, "event-review-exact-hall", nonLiveStart, "Delta Non Live")
 	if _, err := db.Exec(`
 		INSERT INTO event_exact_identities (
 			event_id,
