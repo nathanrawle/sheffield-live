@@ -1143,6 +1143,11 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		{name: "fix image focus", args: []string{"fix", "image-focus"}, wantCmd: ingestCommandFix, wantFix: fixCommandImageFocus},
 		{name: "fix media", args: []string{"fix", "media", "-dry-run"}, wantCmd: ingestCommandFix, wantFix: fixCommandMedia, wantDryRun: true},
 		{name: "fix snapshots", args: []string{"fix", "snapshots"}, wantCmd: ingestCommandFix, wantFix: fixCommandSnapshots},
+		{name: "live dry run local db", args: []string{"-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandLive, wantAll: true, wantDryRun: true},
+		{name: "fix historical duplicates local db", args: []string{"fix", "historical-duplicates", "-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandHistoricalDuplicates, wantDryRun: true},
+		{name: "fix image focus local db", args: []string{"fix", "image-focus", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandImageFocus},
+		{name: "fix media local db", args: []string{"fix", "media", "-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandMedia, wantDryRun: true},
+		{name: "fix snapshots local db", args: []string{"fix", "snapshots", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandSnapshots},
 	}
 
 	for _, tc := range cases {
@@ -1215,6 +1220,8 @@ func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 		{name: "replay extra args", args: []string{"replay", "42", "43"}},
 		{name: "replay repair conflict", args: []string{"replay", "-titles", "-descriptions"}},
 		{name: "unsupported description source", args: []string{"fix", "descriptions", "-source", ingest.LeadmillSource}},
+		{name: "conflicting fix db", args: []string{"-db", "global.db", "fix", "titles", "-db", "local.db"}},
+		{name: "fix extra args", args: []string{"fix", "snapshots", "extra"}},
 		{name: "conflicting global db", args: []string{"-db", "global.db", "replay", "-db", "local.db"}},
 	}
 	for _, tc := range cases {
