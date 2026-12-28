@@ -743,25 +743,21 @@ func validate(ctx context.Context, q queryer) error {
 
 func validateDanglingVenueRefs(ctx context.Context, q queryer) error {
 	row := q.QueryRowContext(ctx, `
-		SELECT e.slug, v.slug
+		SELECT e.slug, COALESCE(e.venue_id, 'NULL')
 		FROM events e
 		LEFT JOIN venues v ON v.id = e.venue_id
 		WHERE v.id IS NULL
 		ORDER BY e.id
 		LIMIT 1
 	`)
-	var eventSlug string
-	var venueSlug string
-	switch err := row.Scan(&eventSlug, &venueSlug); {
+	var eventSlug, venueID string
+	switch err := row.Scan(&eventSlug, &venueID); {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
 	}
-	if venueSlug == "" {
-		venueSlug = "<missing>"
-	}
-	return fmt.Errorf("event %q references missing venue %q", eventSlug, venueSlug)
+	return fmt.Errorf("event %q references missing venue ID %s", eventSlug, venueID)
 }
 
 func validateDanglingSourceRefs(ctx context.Context, q queryer) error {

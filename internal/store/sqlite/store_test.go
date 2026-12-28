@@ -2041,9 +2041,7 @@ func TestOpenRejectsDanglingVenueReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
-	}
+	const want = `event "dangling-venue-event" references missing venue ID 999999`
 
 	db := mustRawDB(t, path)
 	insertStoreTestEvent(t, db, "dangling-venue-event", "leadmill")
@@ -2057,8 +2055,18 @@ func TestOpenRejectsDanglingVenueReference(t *testing.T) {
 		t.Fatalf("close raw db: %v", err)
 	}
 
-	if _, err := Open(path); err == nil {
-		t.Fatal("expected open error")
+	if err := st.Validate(context.Background()); err == nil || err.Error() != want {
+		t.Errorf("Validate() error = %v, want %q", err, want)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if reopened, err := Open(path); err == nil {
+		reopened.Close()
+		t.Fatalf("Open() succeeded, want %q", want)
+	} else if !strings.Contains(err.Error(), want) {
+		t.Fatalf("Open() error = %v, want it to contain %q", err, want)
 	}
 }
 
