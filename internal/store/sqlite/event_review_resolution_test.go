@@ -28,10 +28,9 @@ type eventReviewResolutionSnapshotTest struct {
 }
 
 func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "discard-event-review-cluster", venueID, sourceID, domain.OriginLive)
@@ -116,10 +115,9 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 }
 
 func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 	beforeReviewGroups := mustCount(t, db, "review_groups")
@@ -149,10 +147,9 @@ func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T)
 }
 
 func TestSupersedeEventReviewClusterWritesSnapshotAndSetsSupersededByClusterID(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	supersedingClusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	beforeReviewGroups := mustCount(t, db, "review_groups")
@@ -199,10 +196,9 @@ func TestSupersedeEventReviewClusterWritesSnapshotAndSetsSupersededByClusterID(t
 }
 
 func TestSupersedeEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	supersedingClusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -243,10 +239,9 @@ type titleRepairResolutionFixture struct {
 }
 
 func TestResolveEventReviewClusterAppliesHistoricalDuplicateLiveActions(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 	beforeReviewGroups := mustCount(t, db, "review_groups")
 	beforeReviewCandidates := mustCount(t, db, "review_candidates")
@@ -343,10 +338,9 @@ func TestResolveEventReviewClusterAppliesHistoricalDuplicateLiveActions(t *testi
 }
 
 func TestResolveHistoricalDuplicateKeepSeparateRecordsSeparationsWithoutLiveMutation(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
 
@@ -433,10 +427,9 @@ func TestResolveHistoricalDuplicateKeepSeparateRecordsSeparationsWithoutLiveMuta
 }
 
 func TestResolveHistoricalDuplicateKeepSeparateUsesEvidenceEventsWhenNoCanonicalActionExists(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "historical-duplicate-first-false-positive", venueID, sourceID, domain.OriginLive)
@@ -479,10 +472,9 @@ func TestResolveHistoricalDuplicateKeepSeparateUsesEvidenceEventsWhenNoCanonical
 }
 
 func TestResolveHistoricalDuplicateKeepSeparateRequiresSubmittedKeptEventSet(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 
 	err := st.ResolveHistoricalDuplicateKeepSeparate(context.Background(), seedstore.EventReviewHistoricalDuplicateKeepSeparateInput{
@@ -501,10 +493,9 @@ func TestResolveHistoricalDuplicateKeepSeparateRequiresSubmittedKeptEventSet(t *
 }
 
 func TestResolveHistoricalDuplicateWithActionsOverridesCanonicalAndWithholdsSelectedDuplicate(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 
 	if err := st.ResolveHistoricalDuplicateWithActions(context.Background(), seedstore.EventReviewHistoricalDuplicateWithActionsInput{
@@ -573,10 +564,9 @@ func TestResolveHistoricalDuplicateWithActionsOverridesCanonicalAndWithholdsSele
 }
 
 func TestResolveHistoricalDuplicateWithActionsAllKeepDelegatesToKeepSeparate(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 
 	if err := st.ResolveHistoricalDuplicateWithActions(context.Background(), seedstore.EventReviewHistoricalDuplicateWithActionsInput{
@@ -663,10 +653,9 @@ func TestResolveHistoricalDuplicateWithActionsRejectsInvalidActionSets(t *testin
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, db := openEventReviewSchemaStore(t)
+			st, db := openEventReviewSchemaStore(t)
 			defer db.Close()
 
-			st := mustStoreFromDB(t, db)
 			fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 			input := tc.input(fixture)
 			input.EventReviewResolutionInput = seedstore.EventReviewResolutionInput{ClusterID: fixture.clusterID, ExpectedVersion: 1}
@@ -683,10 +672,9 @@ func TestResolveHistoricalDuplicateWithActionsRejectsInvalidActionSets(t *testin
 }
 
 func TestResolveHistoricalDuplicateWithActionsPreflightsSourceLinkGuardBeforeDetach(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 	if _, err := db.Exec(`
 		INSERT INTO event_source_links (
@@ -740,10 +728,9 @@ func TestResolveHistoricalDuplicateWithActionsPreflightsSourceLinkGuardBeforeDet
 }
 
 func TestResolveEventReviewClusterAppliesTitleRepairAndRefreshesExactIdentity(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedTitleRepairResolutionFixture(t, db)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
@@ -817,10 +804,9 @@ func TestResolveEventReviewClusterAppliesTitleRepairAndRefreshesExactIdentity(t 
 }
 
 func TestResolveTitleRepairSlugConflictMergesDuplicateIntoSlugOwner(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedTitleRepairResolutionFixture(t, db)
 	conflictID := mustInsertExactIdentityEvent(t, db, fixture.newSlug, "Clean duplicate title", fixture.venueID, fixture.sourceID, time.Date(2026, time.May, 18, 19, 0, 0, 0, time.UTC), time.Date(2026, time.May, 18, 21, 0, 0, 0, time.UTC), time.Date(2026, time.May, 18, 9, 5, 0, 0, time.UTC), domain.OriginLive)
 
@@ -878,10 +864,9 @@ func TestResolveTitleRepairSlugConflictMergesDuplicateIntoSlugOwner(t *testing.T
 }
 
 func TestResolveTitleRepairSlugConflictMergesWhenOldCanonicalOwnsDraftExactIdentity(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedTitleRepairResolutionFixture(t, db)
 	start := time.Date(2026, time.May, 18, 19, 0, 0, 0, time.UTC)
 	end := time.Date(2026, time.May, 18, 21, 0, 0, 0, time.UTC)
@@ -955,10 +940,9 @@ func TestResolveTitleRepairSlugConflictMergesWhenOldCanonicalOwnsDraftExactIdent
 }
 
 func TestResolveTitleRepairSlugConflictKeepsSeparateWithoutTitleChange(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedTitleRepairResolutionFixture(t, db)
 	conflictID := mustInsertExactIdentityEvent(t, db, fixture.newSlug, "Distinct event title", fixture.venueID, fixture.sourceID, time.Date(2026, time.May, 19, 19, 0, 0, 0, time.UTC), time.Date(2026, time.May, 19, 21, 0, 0, 0, time.UTC), time.Date(2026, time.May, 18, 9, 5, 0, 0, time.UTC), domain.OriginLive)
 
@@ -1086,10 +1070,9 @@ func TestResolveEventReviewClusterRejectsUnsupportedTitleRepairStates(t *testing
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, db := openEventReviewSchemaStore(t)
+			st, db := openEventReviewSchemaStore(t)
 			defer db.Close()
 
-			st := mustStoreFromDB(t, db)
 			fixture := seedTitleRepairResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
@@ -1215,9 +1198,8 @@ func TestResolveEventReviewClusterRejectsUnsupportedHistoricalDuplicateStates(t 
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, db := openEventReviewSchemaStore(t)
+			st, db := openEventReviewSchemaStore(t)
 			defer db.Close()
-			st := mustStoreFromDB(t, db)
 			fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
@@ -1303,10 +1285,9 @@ type importReviewResolutionFixture struct {
 }
 
 func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 	beforeReviewGroups := mustCount(t, db, "review_groups")
@@ -1415,10 +1396,9 @@ func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
 }
 
 func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMultipleEvidenceRows(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -1654,10 +1634,9 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 }
 
 func TestResolveEventReviewClusterSkipsMalformedNonSelectedSecondaryEvidence(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 
@@ -1700,10 +1679,9 @@ func TestResolveEventReviewClusterSkipsMalformedNonSelectedSecondaryEvidence(t *
 }
 
 func TestAcceptEventReviewSupportingSourceAppliesExactIdentityTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -1870,10 +1848,9 @@ func TestAcceptEventReviewSupportingSourceAppliesExactIdentityTarget(t *testing.
 }
 
 func TestAcceptEventReviewSupportingSourceResolvesSourceLinkThroughCanonicalTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	canonicalID := mustInsertExactIdentityEvent(t, db, "source-link-canonical-target", "Canonical Source Target", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	rawLinkedID := mustInsertExactIdentityEvent(t, db, "source-link-withheld-raw", "Withheld Raw Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
@@ -1937,10 +1914,9 @@ func TestAcceptEventReviewSupportingSourceResolvesSourceLinkThroughCanonicalTarg
 }
 
 func TestImportReviewReadinessResolvesNonLiveSourceLinkThroughCanonicalTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	canonicalID := mustInsertExactIdentityEvent(t, db, "non-live-source-link-canonical-target", "Non-live Canonical Source Target", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	rawLinkedID := mustInsertExactIdentityEvent(t, db, "non-live-source-link-raw", "Non-live Raw Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginSeed)
@@ -1989,10 +1965,9 @@ func TestImportReviewReadinessResolvesNonLiveSourceLinkThroughCanonicalTarget(t 
 }
 
 func TestImportReviewReadinessBlocksUnresolvedRawSourceLinkTargets(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	targetID := mustInsertExactIdentityEvent(t, db, fixture.expectedSlug, fixture.title, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	rawLinkedID := mustInsertExactIdentityEvent(t, db, "unresolved-raw-source-link", "Unresolved Raw Source Link", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginSeed)
@@ -2036,10 +2011,9 @@ func TestImportReviewReadinessBlocksUnresolvedRawSourceLinkTargets(t *testing.T)
 }
 
 func TestAcceptEventReviewSupportingSourceAppliesNearTitleTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	targetTitle := "Jane Doe"
@@ -2096,10 +2070,9 @@ func TestAcceptEventReviewSupportingSourceAppliesNearTitleTarget(t *testing.T) {
 }
 
 func TestImportReviewNearTitleReadinessIgnoresUnselectedSourceTargets(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	if _, err := db.Exec(`
@@ -2157,10 +2130,9 @@ func TestImportReviewNearTitleReadinessIgnoresUnselectedSourceTargets(t *testing
 
 func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 	t.Run("slug", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		targetID := mustInsertExactIdentityEvent(t, db, fixture.expectedSlug, "Slug Owner", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
@@ -2177,10 +2149,9 @@ func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 	})
 
 	t.Run("exact title venue start", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		targetID := mustInsertExactIdentityEvent(t, db, "manual-exact-title-target", fixture.title, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
@@ -2197,10 +2168,9 @@ func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 	})
 
 	t.Run("hard target blocks on near-title disagreement", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		incomingTitle := "Jane Doe + The Openers"
 		if _, err := db.Exec(`
@@ -2237,10 +2207,9 @@ func TestImportReviewReadinessExposesSlugAndExactTitleTargets(t *testing.T) {
 }
 
 func TestImportReviewReadinessBlocksDisagreeingHardTargets(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	exactTargetID := mustInsertExactIdentityEvent(t, db, "disagreeing-exact-target", fixture.title, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	sourceTargetID := mustInsertExactIdentityEvent(t, db, "disagreeing-source-target", "Disagreeing Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
@@ -2310,10 +2279,9 @@ func TestImportReviewReadinessBlocksDisagreeingHardTargets(t *testing.T) {
 }
 
 func TestAcceptEventReviewSupportingSourceRejectsStagedHardTargetDisagreement(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	slugTargetID := mustInsertExactIdentityEvent(t, db, fixture.expectedSlug, "Slug Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
 	exactTargetID := mustInsertExactIdentityEvent(t, db, "resolver-disagreeing-exact-target", fixture.title, fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
@@ -2367,10 +2335,9 @@ func TestAcceptEventReviewSupportingSourceRejectsStagedHardTargetDisagreement(t 
 }
 
 func TestResolveEventReviewImportSeparateAndInsertCreatesNearTitleSeparations(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	targetTitle := "Jane Doe"
@@ -2460,10 +2427,10 @@ func TestResolveEventReviewImportSeparateAndInsertCreatesNearTitleSeparations(t 
 }
 
 func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t *testing.T) {
-	setup := func(t *testing.T, db *sql.DB) (*Store, importReviewResolutionFixture, int64) {
+	setup := func(t *testing.T, st *Store) (importReviewResolutionFixture, int64) {
 		t.Helper()
 
-		st := mustStoreFromDB(t, db)
+		db := st.db
 		fixture := seedImportReviewResolutionFixture(t, db)
 		incomingTitle := "Jane Doe + The Openers"
 		if _, err := db.Exec(`
@@ -2474,14 +2441,14 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 			t.Fatalf("update near-title validation payload: %v", err)
 		}
 		targetID := mustInsertExactIdentityEvent(t, db, "near-title-validation-target", "Jane Doe", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
-		return st, fixture, targetID
+		return fixture, targetID
 	}
 
 	t.Run("unobserved source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st, fixture, targetID := setup(t, db)
+		fixture, targetID := setup(t, st)
 		err := st.ResolveEventReviewImportSeparateAndInsert(context.Background(), seedstore.EventReviewImportSeparateAndInsertInput{
 			EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
 				ClusterID:       fixture.clusterID,
@@ -2498,10 +2465,10 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 	})
 
 	t.Run("unselected source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st, fixture, targetID := setup(t, db)
+		fixture, targetID := setup(t, st)
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-selected-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-selected-source")
 		unselectedKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-unselected-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-unselected-source")
 		if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -2533,10 +2500,10 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 	})
 
 	t.Run("non-selected evidence", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st, fixture, targetID := setup(t, db)
+		fixture, targetID := setup(t, st)
 		selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-primary-selected-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-primary-selected-source")
 		if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
 			t.Fatalf("insert near-title primary selected source key: %v", err)
@@ -2563,10 +2530,10 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 	})
 
 	t.Run("posted subset cannot omit conflicting source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st, fixture, targetID := setup(t, db)
+		fixture, targetID := setup(t, st)
 		safeKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-safe-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-safe-source")
 		conflictKeyID := insertEventReviewIdentityKeyOK(t, db, "near-title-conflict-source-hash", seedstore.EventReviewIdentityKeyKindSource, "near-title-conflict-source")
 		if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, safeKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -2606,10 +2573,9 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 }
 
 func TestImportReviewNearTitleReadinessSkipsSeparatedTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Jane Doe + The Openers"
 	if _, err := db.Exec(`
@@ -2741,10 +2707,9 @@ func TestTerminalReplayMatchesHistoricalDuplicateKeepSeparateEventIDs(t *testing
 }
 
 func TestResolveEventReviewImportAuthoritativeInsertsNewEvent(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	if _, err := db.Exec(`
 		UPDATE event_review_evidence
@@ -2790,10 +2755,9 @@ func TestResolveEventReviewImportAuthoritativeInsertsNewEvent(t *testing.T) {
 
 func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *testing.T) {
 	t.Run("unobserved source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		if _, err := db.Exec(`
 			UPDATE event_review_evidence
@@ -2818,10 +2782,9 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 	})
 
 	t.Run("unselected source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		if _, err := db.Exec(`
 			UPDATE event_review_evidence
@@ -2860,10 +2823,9 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 	})
 
 	t.Run("forged insert update source key", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		st := mustStoreFromDB(t, db)
 		fixture := seedImportReviewResolutionFixture(t, db)
 		if _, err := db.Exec(`
 			UPDATE event_review_evidence
@@ -2913,10 +2875,9 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 }
 
 func TestResolveEventReviewImportAuthoritativeUsesSourceIdentityBeforeTitleMatching(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Source Wins"
 	if _, err := db.Exec(`
@@ -2987,10 +2948,9 @@ func TestResolveEventReviewImportAuthoritativeUsesSourceIdentityBeforeTitleMatch
 }
 
 func TestResolveEventReviewImportAuthoritativeUsesSelectedChoiceReadinessTarget(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Selected Choice"
 	payloadExternalID := "authoritative-payload-target-source"
@@ -3090,10 +3050,9 @@ func TestResolveEventReviewImportAuthoritativeUsesSelectedChoiceReadinessTarget(
 }
 
 func TestResolveEventReviewImportAuthoritativeRejectsAmbiguousSourceIdentity(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	if _, err := db.Exec(`
 		UPDATE event_review_evidence
@@ -3160,10 +3119,9 @@ func TestResolveEventReviewImportAuthoritativeRejectsAmbiguousSourceIdentity(t *
 }
 
 func TestResolveEventReviewImportAuthoritativeRejectsSubmittedSubsetOfAmbiguousSourceKeys(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	if _, err := db.Exec(`
 		UPDATE event_review_evidence
@@ -3245,10 +3203,9 @@ func TestResolveEventReviewImportAuthoritativeRejectsSubmittedSubsetOfAmbiguousS
 }
 
 func TestResolveEventReviewImportAuthoritativeRejectsExpectedTargetMismatchWithoutCommit(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	incomingTitle := "Authoritative Mismatch Incoming"
 	if _, err := db.Exec(`
@@ -3310,10 +3267,9 @@ func TestResolveEventReviewImportAuthoritativeRejectsExpectedTargetMismatchWitho
 }
 
 func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateIsPreempted(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
+	st, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -3583,10 +3539,9 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, db := openEventReviewSchemaStore(t)
+			st, db := openEventReviewSchemaStore(t)
 			defer db.Close()
 
-			st := mustStoreFromDB(t, db)
 			fixture := seedImportReviewResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
