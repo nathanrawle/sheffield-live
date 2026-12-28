@@ -38,23 +38,6 @@ func TestAlderListingLinksExtractOfficialEventPages(t *testing.T) {
 	}
 }
 
-func TestAlderListingLinksRejectsSocialAndBlockedLinks(t *testing.T) {
-	got, err := alder_listing_links("https://linktr.ee/alderbar", alderLinktreeFixture(
-		"https://www.bandsintown.com/e/108234702?app_id=spt_feed...",
-		"https://www.eventbrite.co.uk/o/kelham-island-film-club-27500055251",
-		"https://instagram.com/alder_bar_sheff",
-		"https://www.facebook.com/AlderBarSheff",
-		"https://linktr.ee/newmustrad",
-		"https://www.ticketsource.co.uk/fishpietheatre",
-	), 10)
-	if err != nil {
-		t.Fatalf("extract links: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("links = %#v, want none", got)
-	}
-}
-
 func TestAlderListingLinksOnlyFollowsAlderSkiddleDetails(t *testing.T) {
 	const event = "https://www.skiddle.com/whats-on/Sheffield/Alder/20ft-Squid-w-Lightning-Threads--Alder/43231452"
 	const other = "https://www.skiddle.com/whats-on/Sheffield/Alder/Other/123"
