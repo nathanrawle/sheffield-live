@@ -5273,7 +5273,7 @@ func TestAdminImportRunDetailMissingStoreSupport404(t *testing.T) {
 }
 
 func TestAdminImportRunDetailEventReviewStoreErrorReturns500(t *testing.T) {
-	server, err := NewServer(testServerDeps(importHistoryWithDetailEventReviewErrorStoreStub{}))
+	server, err := NewServer(testServerDeps(importHistoryWithEventReviewErrorStoreStub{}))
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -8304,10 +8304,6 @@ func (importHistoryOnlyStoreStub) LatestSuccessfulImport(context.Context) (*inge
 	}, nil
 }
 
-type importHistoryWithDetailEventReviewErrorStoreStub struct {
-	importHistoryOnlyStoreStub
-}
-
 type importHistoryWithEventReviewRowsStoreStub struct {
 	runs     []ingest.ImportRunSummary
 	clusters map[int64][]store.EventReviewClusterSummary
@@ -8347,19 +8343,6 @@ func (s failingGenreConfigurationStore) DeleteGenreRule(context.Context, int64) 
 
 func (s failingGenreConfigurationStore) RecomputeEventGenres(context.Context) error {
 	return s.recomputeErr
-}
-
-func (importHistoryWithDetailEventReviewErrorStoreStub) ListEventReviewClustersForImportRun(context.Context, int64) ([]store.EventReviewClusterSummary, error) {
-	return nil, fmt.Errorf("event review clusters failed")
-}
-
-func (importHistoryWithDetailEventReviewErrorStoreStub) LoadImportRun(context.Context, int64) (ingest.ReplayRun, error) {
-	return ingest.ReplayRun{
-		ID:        1,
-		StartedAt: time.Date(2026, time.April, 20, 10, 0, 0, 0, time.UTC),
-		Status:    "succeeded",
-		Notes:     "fixture",
-	}, nil
 }
 
 func (s importHistoryWithEventReviewRowsStoreStub) ListImportRuns(context.Context, int) ([]ingest.ImportRunSummary, error) {
