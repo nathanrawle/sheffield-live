@@ -1531,7 +1531,7 @@ func TestEventReviewReadModelsExactIdentityMatches(t *testing.T) {
 	liveStart := time.Date(2026, time.May, 15, 19, 0, 0, 0, time.UTC)
 	liveEnd := liveStart.Add(2 * time.Hour)
 	liveLastChecked := time.Date(2026, time.May, 15, 9, 0, 0, 0, time.UTC)
-	liveEventID := mustInsertExactIdentityEvent(t, db, "exact-live-match-event", "Alpha Live Match", venueID, sourceID, liveStart, liveEnd, liveLastChecked, domain.OriginLive)
+	liveEventID := mustInsertExactIdentityEvent(t, db, "exact-live-match-event", "  Alpha Live Match\t", venueID, sourceID, liveStart, liveEnd, liveLastChecked, domain.OriginLive)
 	liveKey := buildExactIdentityKey(exactIdentityKeyVersion, "event-review-exact-hall", liveStart, "Alpha Live Match")
 	if _, ok, err := exactIdentityMaterialForEvent(domain.Event{
 		Slug:             "exact-live-match-event",
@@ -1751,6 +1751,9 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 	defer db.Close()
 
 	sourceID := insertStoreTestSource(t, db)
+	if _, err := db.Exec(`UPDATE sources SET name = ?, url = ? WHERE id = ?`, " Store test source\t", "\nhttps://example.test/store-test ", sourceID); err != nil {
+		t.Fatalf("pad source fields: %v", err)
+	}
 	venueID := insertLegacyVenue(t, db, "event-review-observation-hall", "Event Review Observation Hall", domain.OriginLive)
 	insertLegacyEvent(t, db, "observation-event", venueID, sourceID, domain.OriginLive)
 	insertLegacyEvent(t, db, "observation-noise-event", venueID, sourceID, domain.OriginLive)
@@ -1778,7 +1781,7 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, "import:301", sourceID, "beta-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindEventReviewCluster), clusterID, "title", "Raw beta title", "Normalized beta title", "Canonical before beta", "Canonical normalized beta", "applied", 0, now.Format(time.RFC3339), later.Format(time.RFC3339)); err != nil {
+	`, "import:301", sourceID, "beta-identity", string(seedstore.SourceAuthoritySupporting), string(seedstore.ObservationTargetKindEventReviewCluster), clusterID, "title", " Raw beta title\t", " Normalized beta title ", " Canonical before beta ", " Canonical normalized beta\n", "applied", 0, now.Format(time.RFC3339), later.Format(time.RFC3339)); err != nil {
 		t.Fatalf("insert beta cluster observation: %v", err)
 	}
 	if _, err := db.Exec(`
@@ -1910,6 +1913,11 @@ func TestEventReviewReadModelsClusterObservations(t *testing.T) {
 	}
 	if detail.Observations[1].SourceIdentityKey != "beta-identity" || detail.Observations[1].FieldName != "title" || detail.Observations[1].Outcome != "applied" {
 		t.Fatalf("second observation fields = %#v", detail.Observations[1])
+	}
+	beta := detail.Observations[1]
+	if beta.IncomingRaw != "Raw beta title" || beta.IncomingNormalized != "Normalized beta title" ||
+		beta.CanonicalBeforeRaw != "Canonical before beta" || beta.CanonicalBeforeNormalized != "Canonical normalized beta" {
+		t.Fatalf("untrimmed observation values: %#v", beta)
 	}
 	if detail.Observations[2].SourceID != 999 || detail.Observations[2].SourceName != "" || detail.Observations[2].SourceURL != "" || detail.Observations[2].SourceIdentityKey != "missing-source-identity" || detail.Observations[2].FieldName != "venue" {
 		t.Fatalf("third observation sparse source fields = %#v", detail.Observations[2])
