@@ -1740,10 +1740,8 @@ func newEventReviewImportComparisonCandidate(row seedstore.EventReviewClusterEvi
 		start := candidate.StartAt.UTC()
 		analysis.NormalizedDate = start.Format("2006-01-02")
 		analysis.NormalizedStart = formatRFC3339UTC(start)
-	}
-	if analysis.NormalizedTitle != "" && analysis.NormalizedVenueSlug != "" && analysis.NormalizedStart != "" {
-		if start, err := parseRFC3339UTC(analysis.NormalizedStart); err == nil {
-			analysis.ExactIdentity = buildExactIdentityKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start.UTC(), analysis.NormalizedTitle)
+		if analysis.NormalizedTitle != "" && analysis.NormalizedVenueSlug != "" {
+			analysis.ExactIdentity = buildExactIdentityKey(exactIdentityKeyVersion, analysis.NormalizedVenueSlug, start, analysis.NormalizedTitle)
 		}
 	}
 	if analysis.NormalizedTitle == "" {
@@ -1994,18 +1992,9 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		} else if candidate.VenueText != "" {
 			status.VenueSlug = ingest.VenueSlugFromText(candidate.VenueText)
 		}
-		startValid := false
-		startBlockAdded := false
-		if startText := strings.TrimSpace(payload.StartAt); startText != "" {
-			startAt, err := parseRFC3339UTC(startText)
-			if err != nil {
-				readiness.BlockingReasons = append(readiness.BlockingReasons, "candidate start is required")
-				startBlockAdded = true
-			} else {
-				candidate.StartAt = &startAt
-				status.StartAt = &startAt
-				startValid = true
-			}
+		if startAt, err := parseRFC3339UTC(payload.StartAt); err == nil {
+			candidate.StartAt = &startAt
+			status.StartAt = &startAt
 		}
 		if endText := strings.TrimSpace(payload.EndAt); endText != "" {
 			endAt, err := parseRFC3339UTC(endText)
@@ -2016,7 +2005,7 @@ func loadEventReviewImportReadinessTx(summary seedstore.EventReviewClusterSummar
 		if candidate.Title == "" {
 			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate title is required")
 		}
-		if !startValid && !startBlockAdded {
+		if candidate.StartAt == nil {
 			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate start is required")
 		}
 		if candidate.VenueSlug == "" && candidate.VenueText == "" {

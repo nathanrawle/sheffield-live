@@ -593,7 +593,7 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	})
 
 	t.Run("comparison scope", func(t *testing.T) {
-		payloadA := importPayload("Same Show - Leadmill", "", "Leadmill", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-a")
+		payloadA := importPayload("Same Show - Leadmill", "", "Leadmill", "2026-05-11T00:00:00.123+05:00", "2026-05-10T21:00:00Z", "external-a")
 		payloadB := importPayload("Same Show", "leadmill", "Leadmill", "2026-05-10T19:00:00Z", "2026-05-10T21:00:00Z", "external-b")
 		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
@@ -626,6 +626,11 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		}
 		if venueRow.Values[0].Warning != "venue normalized from raw text" && venueRow.Values[1].Warning != "venue normalized from raw text" {
 			t.Fatalf("comparison venue warnings = %#v", venueRow)
+		}
+		dateRow := mustImportReadinessIdentityRow(t, detail.ImportReadiness.IdentityRows, "date")
+		startRow := mustImportReadinessIdentityRow(t, detail.ImportReadiness.IdentityRows, "start_time")
+		if !dateRow.Consensus || dateRow.Values[0].Normalized != "2026-05-10" || !startRow.Consensus || startRow.Values[0].Normalized != "2026-05-10T19:00:00Z" {
+			t.Fatalf("comparison date and start = %#v / %#v", dateRow, startRow)
 		}
 		exactRow := mustImportReadinessIdentityRow(t, detail.ImportReadiness.IdentityRows, "exact_identity")
 		if !exactRow.Consensus || exactRow.Values[0].Normalized == "" || exactRow.Values[0].Normalized != exactRow.Values[1].Normalized {
@@ -1385,7 +1390,9 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 	t.Run("comparison invalid start blocks", func(t *testing.T) {
 		payloadA := importPayload("Invalid Start Title", "event-review-import-ready", "Event Review Import Ready", "not-a-time", "", "external-invalid-start-a")
 		payloadB := importPayload("Invalid Start Title", "event-review-import-ready", "Event Review Import Ready", "2026-05-10T19:30:00Z", "", "external-invalid-start-b")
-		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB}, nil)
+		payloadC := importPayload("Invalid Start Title", "event-review-import-ready", "", "", "", "external-invalid-start-c")
+		payloadD := importPayload("Invalid Start Title", "event-review-import-ready", "", "bad", "", "external-invalid-start-d")
+		clusterID := stageImportCluster(t, string(seedstore.EventReviewClusterStatusOpen), nil, seedstore.EventReviewConflictReasonIngestCandidate, []string{payloadA, payloadB, payloadC, payloadD}, nil)
 		detail, ok, err := st.LoadEventReviewCluster(context.Background(), clusterID)
 		if err != nil {
 			t.Fatalf("load invalid start comparison cluster: %v", err)
@@ -1396,7 +1403,10 @@ func TestEventReviewReadModelsImportReadiness(t *testing.T) {
 		if detail.ImportReadiness.CandidateComparisonScope {
 			t.Fatalf("invalid start comparison readiness = %#v, want blocked", detail.ImportReadiness)
 		}
-		if !hasString(detail.ImportReadiness.ComparisonBlockingReasons, "candidate start is required") {
+		if countString(detail.ImportReadiness.BlockingReasons, "candidate start is required") != 1 {
+			t.Fatalf("invalid start blockers = %#v", detail.ImportReadiness.BlockingReasons)
+		}
+		if countString(detail.ImportReadiness.ComparisonBlockingReasons, "candidate start is required") != 1 {
 			t.Fatalf("invalid start comparison blockers = %#v", detail.ImportReadiness.ComparisonBlockingReasons)
 		}
 	})
