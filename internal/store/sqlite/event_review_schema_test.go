@@ -1038,33 +1038,6 @@ func insertEventReviewLiveActionOK(t *testing.T, db *sql.DB, clusterID, eventID 
 func insertEventReviewSeparation(t *testing.T, db *sql.DB, endpointA, endpointB seedstore.EventReviewSeparationEndpoint, active bool, reason string, createdAt, updatedAt time.Time) (int64, error) {
 	t.Helper()
 
-	var endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID any
-	var endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID any
-	if endpointA.EventID != nil {
-		endpointAEventID = *endpointA.EventID
-	}
-	if endpointA.EvidenceID != nil {
-		endpointAEvidenceID = *endpointA.EvidenceID
-	}
-	if endpointA.IdentityKeyID != nil {
-		endpointAIdentityKeyID = *endpointA.IdentityKeyID
-	}
-	if endpointA.CanonicalEventID != nil {
-		endpointACanonicalEventID = *endpointA.CanonicalEventID
-	}
-	if endpointB.EventID != nil {
-		endpointBEventID = *endpointB.EventID
-	}
-	if endpointB.EvidenceID != nil {
-		endpointBEvidenceID = *endpointB.EvidenceID
-	}
-	if endpointB.IdentityKeyID != nil {
-		endpointBIdentityKeyID = *endpointB.IdentityKeyID
-	}
-	if endpointB.CanonicalEventID != nil {
-		endpointBCanonicalEventID = *endpointB.CanonicalEventID
-	}
-
 	res, err := db.Exec(`
 		INSERT INTO event_review_separations (
 			endpoint_a_kind,
@@ -1084,7 +1057,11 @@ func insertEventReviewSeparation(t *testing.T, db *sql.DB, endpointA, endpointB 
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, string(endpointA.Kind), endpointA.Key, endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID, string(endpointB.Kind), endpointB.Key, endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID, boolInt(active), reason, formatRFC3339UTC(createdAt), formatRFC3339UTC(updatedAt))
+	`,
+		string(endpointA.Kind), endpointA.Key, endpointA.EventID, endpointA.EvidenceID, endpointA.IdentityKeyID, endpointA.CanonicalEventID,
+		string(endpointB.Kind), endpointB.Key, endpointB.EventID, endpointB.EvidenceID, endpointB.IdentityKeyID, endpointB.CanonicalEventID,
+		boolInt(active), reason, formatRFC3339UTC(createdAt), formatRFC3339UTC(updatedAt),
+	)
 	if err != nil {
 		return 0, err
 	}
