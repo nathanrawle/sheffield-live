@@ -144,7 +144,7 @@ func TestBuildImportReviewCandidateMaterialPreservesIdentityFlags(t *testing.T) 
 		"candidate_end_at":     formatRFC3339UTC(end),
 	})
 
-	material, err := buildImportReviewCandidateMaterialTx(ctx, db, st, seedstore.EventReviewCluster{ID: 123}, seedstore.EventReviewClusterEvidenceSummary{
+	material, err := buildImportReviewCandidateMaterialTx(ctx, db, st, 123, seedstore.EventReviewClusterEvidenceSummary{
 		EvidenceID: 1,
 		SourceID:   2,
 		SourceName: "Fallback source",

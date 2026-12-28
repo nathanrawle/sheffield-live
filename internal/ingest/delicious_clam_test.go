@@ -28,11 +28,6 @@ func TestExtractDeliciousClamTicketLinks(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("links = %#v, want %#v", got, want)
 	}
-	for _, link := range got {
-		if link == "https://www.skiddle.com/e/40000000" {
-			t.Fatalf("links include stale delegated link %q", link)
-		}
-	}
 }
 
 func TestExtractDeliciousClamTicketLinksRequiresOfficialEventsPage(t *testing.T) {
@@ -144,93 +139,35 @@ func TestParseDeliciousClamTicketPage(t *testing.T) {
 	}
 }
 
-func TestParseDeliciousClamTicketPageRejectsMissingVenueEvidence(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_missing_venue.html"), deliciousClamFixtureTime())
+func TestParseDeliciousClamTicketPageRejections(t *testing.T) {
+	tests := []struct {
+		fixture  string
+		url      string
+		reason   string
+		filtered bool
+	}{
+		{"delicious_clam_detail_missing_venue.html", "https://www.skiddle.com/e/42261454", "unsupported venue", false},
+		{"delicious_clam_detail_title_only_venue.html", "https://www.skiddle.com/e/42261454", "unsupported venue", false},
+		{"delicious_clam_detail_date_only.html", "https://www.skiddle.com/e/42138536", "missing event start time", false},
+		{"delicious_clam_detail_multiday.html", "https://www.skiddle.com/e/99999999", "multi-day event", true},
+		{"delicious_clam_detail_non_music.html", "https://www.skiddle.com/e/88888888", "non-music event", true},
+		{"delicious_clam_detail_past.html", "https://www.skiddle.com/e/40000000", "past event", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.fixture, func(t *testing.T) {
+			result := parseDeliciousClamTicketPageAt(tt.url, readFixture(t, tt.fixture), deliciousClamFixtureTime())
 
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if got, want := result.Skips[0].Reason, "unsupported venue"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
-	}
-}
-
-func TestParseDeliciousClamTicketPageRejectsTitleOnlyVenueEvidence(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42261454", readFixture(t, "delicious_clam_detail_title_only_venue.html"), deliciousClamFixtureTime())
-
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if got, want := result.Skips[0].Reason, "unsupported venue"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
-	}
-}
-
-func TestParseDeliciousClamTicketPageRejectsDateOnlyItems(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/42138536", readFixture(t, "delicious_clam_detail_date_only.html"), deliciousClamFixtureTime())
-
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if got, want := result.Skips[0].Reason, "missing event start time"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
-	}
-}
-
-func TestParseDeliciousClamTicketPageRejectsMultiDayItems(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/99999999", readFixture(t, "delicious_clam_detail_multiday.html"), deliciousClamFixtureTime())
-
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if got, want := result.Skips[0].Reason, "multi-day event"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
-	}
-	if !result.Skips[0].Filtered {
-		t.Fatal("expected multi-day event to be intentionally filtered")
-	}
-}
-
-func TestParseDeliciousClamTicketPageRejectsNonMusicItems(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/88888888", readFixture(t, "delicious_clam_detail_non_music.html"), deliciousClamFixtureTime())
-
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if got, want := result.Skips[0].Reason, "non-music event"; got != want {
-		t.Fatalf("skip reason = %q, want %q", got, want)
-	}
-	if !result.Skips[0].Filtered {
-		t.Fatal("expected non-music event to be intentionally filtered")
-	}
-}
-
-func TestParseDeliciousClamTicketPageRejectsPastItems(t *testing.T) {
-	result := parseDeliciousClamTicketPageAt("https://www.skiddle.com/e/40000000", readFixture(t, "delicious_clam_detail_past.html"), deliciousClamFixtureTime())
-
-	if got, want := len(result.Candidates), 0; got != want {
-		t.Fatalf("candidates = %d, want %d", got, want)
-	}
-	if got, want := len(result.Skips), 1; got != want {
-		t.Fatalf("skips = %#v, want 1", result.Skips)
-	}
-	if skip := result.Skips[0]; skip.Reason != "past event" || skip.Filtered {
-		t.Fatalf("expected a stale ticket link, got %+v", skip)
+			if got := len(result.Candidates); got != 0 {
+				t.Fatalf("candidates = %d, want 0", got)
+			}
+			if len(result.Skips) != 1 {
+				t.Fatalf("skips = %#v, want 1", result.Skips)
+			}
+			skip := result.Skips[0]
+			if skip.Reason != tt.reason || skip.Filtered != tt.filtered {
+				t.Fatalf("skip reason = %q, filtered = %t, want %q, %t", skip.Reason, skip.Filtered, tt.reason, tt.filtered)
+			}
+		})
 	}
 }
 
@@ -297,5 +234,25 @@ func TestDeliciousClamSummerTicketTimeWithoutOffsetIsLocal(t *testing.T) {
 	result := parseDeliciousClamTicketPageAt(ticket, raw, deliciousClamFixtureTime())
 	if len(result.Candidates) != 1 || result.Candidates[0].StartAt != "2027-06-15T18:30:00Z" {
 		t.Fatalf("expected BST time, got %+v", result)
+	}
+}
+
+func TestDeliciousClamStartAtUsesFirstDateWindow(t *testing.T) {
+	lines := []string{"Heading", "24 July 2026", "24/07/26", "Lineup", "Doors", "7:30pm"}
+	start, multiDay, ok := deliciousClamStartAt(lines)
+	if !ok || multiDay || start.Format(time.RFC3339) != "2026-07-24T19:30:00+01:00" {
+		t.Fatalf("repeated date with clock on fifth line: start = %v, multiDay = %v, ok = %v", start, multiDay, ok)
+	}
+
+	lines = []string{"Heading", "24 July 2026", "24/07/26", "Lineup", "Doors", "Tickets", "7:30pm"}
+	if _, multiDay, ok := deliciousClamStartAt(lines); ok || multiDay {
+		t.Fatalf("clock on sixth line: multiDay = %v, ok = %v", multiDay, ok)
+	}
+}
+
+func TestDeliciousClamStartAtValidatesDatesAfterSecondDay(t *testing.T) {
+	lines := []string{"24 July 2026", "25 July 2026", "31 February 2026"}
+	if _, multiDay, ok := deliciousClamStartAt(lines); ok || multiDay {
+		t.Fatalf("invalid third date: multiDay = %v, ok = %v", multiDay, ok)
 	}
 }

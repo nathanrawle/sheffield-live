@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,9 +10,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,10 +36,6 @@ func main() {
 		logger.Error("ingest exited", "error", err)
 		os.Exit(1)
 	}
-}
-
-func run() error {
-	return runWithArgs(os.Args[1:], os.Stdout, os.Stderr)
 }
 
 type ingestCommandConfig struct {
@@ -120,35 +119,7 @@ var (
 	}
 )
 
-func runWithArgs(args []string, stdout, stderr io.Writer) error {
-	if stdout == nil {
-		stdout = io.Discard
-	}
-	if stderr == nil {
-		stderr = io.Discard
-	}
-	logger, err := logging.NewLoggerFromEnv(stderr)
-	if err != nil {
-		return err
-	}
-	return runWithArgsAndLogger(args, stdout, stderr, logger)
-}
-
 func runWithArgsAndLogger(args []string, stdout, stderr io.Writer, logger *slog.Logger) (err error) {
-	if stdout == nil {
-		stdout = io.Discard
-	}
-	if stderr == nil {
-		stderr = io.Discard
-	}
-	if logger == nil {
-		logger, err = logging.NewLoggerFromEnv(stderr)
-		if err != nil {
-			return err
-		}
-	} else {
-		logger = logging.EnsureLogger(logger)
-	}
 	cfg, err := parseIngestArgs(args)
 	if err != nil {
 		return err
@@ -166,12 +137,10 @@ func runWithArgsAndLogger(args []string, stdout, stderr io.Writer, logger *slog.
 	summary := newIngestLogSummary(cfg, path)
 	logger.Info("ingest starting", summary.startAttrs()...)
 	defer func() {
-		if summary.Status == "" {
-			if err != nil {
-				summary.Status = "failed"
-			} else {
-				summary.Status = "succeeded"
-			}
+		if err != nil {
+			summary.Status = "failed"
+		} else if summary.Status == "" {
+			summary.Status = "succeeded"
 		}
 		attrs := summary.finishAttrs(time.Since(started))
 		if err != nil {
@@ -233,9 +202,7 @@ func runLiveIngestCommand(ctx context.Context, st *sqlite.Store, catalog *ingest
 		return runAllSources(ctx, st, fetcher, catalog, cfg, stdout, logger, summary)
 	}
 	result := runSingleManualSource(ctx, st, fetcher, catalog, cfg, cfg.source)
-	if summary != nil {
-		summary.applyManualRun(result)
-	}
+	summary.applyManualRun(result)
 	err = encodeManualRunResult(stdout, result)
 	if err == nil && !cfg.dryRun {
 		runAutomaticMediaCleanup(ctx, st, logger)
@@ -266,15 +233,11 @@ func runReplayCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Cat
 		Limit: cfg.limit,
 	})
 	if cfg.repairDescriptions {
-		if summary != nil {
-			summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
-		}
+		summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
 		return runDescriptionRepair(ctx, st, stdout, catalog, report, runErr, !cfg.dryRun)
 	}
 	if cfg.repairEventTitles {
-		if summary != nil {
-			summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
-		}
+		summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
 		return runEventTitleRepair(ctx, st, stdout, catalog, report, runErr, !cfg.dryRun)
 	}
 	result := manualRunExecution{Report: report, Err: runErr}
@@ -288,35 +251,22 @@ func runReplayCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Cat
 		stageReport := disabledEventReviewClusterReport()
 		result.EventReviewClusters = &stageReport
 	}
-	if summary != nil {
-		summary.applyManualRun(result)
-	}
+	summary.applyManualRun(result)
 	return encodeManualRunResult(stdout, result)
 }
 
 func runFixCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	switch cfg.fixKind {
-	case fixCommandTitles:
-		return runLiveSourceRepairs(ctx, st, catalog, cfg, repairKindTitles, stdout, logger, summary)
-	case fixCommandDescriptions:
-		return runLiveSourceRepairs(ctx, st, catalog, cfg, repairKindDescriptions, stdout, logger, summary)
+	case fixCommandTitles, fixCommandDescriptions:
+		return runLiveSourceRepairs(ctx, st, catalog, cfg, stdout, logger, summary)
 	case fixCommandHistoricalDuplicates:
 		return runHistoricalDuplicateRepair(ctx, st, stdout, !cfg.dryRun)
 	case fixCommandImageFocus:
-		mediaRoot := strings.TrimSpace(cfg.mediaRoot)
-		if mediaRoot == "" {
-			mediaRoot = env("MEDIA_ROOT", "./data/media")
-		}
+		mediaRoot := cmp.Or(strings.TrimSpace(cfg.mediaRoot), env("MEDIA_ROOT", "./data/media"))
 		return runImageFocusBackfill(ctx, st, stdout, mediaRoot, !cfg.dryRun)
 	case fixCommandMedia:
-		mediaRoot := strings.TrimSpace(cfg.mediaRoot)
-		if mediaRoot == "" {
-			mediaRoot = env("MEDIA_ROOT", "./data/media")
-		}
-		mediaURLPrefix := strings.TrimSpace(cfg.mediaURLPrefix)
-		if mediaURLPrefix == "" {
-			mediaURLPrefix = env("MEDIA_URL_PREFIX", "/media")
-		}
+		mediaRoot := cmp.Or(strings.TrimSpace(cfg.mediaRoot), env("MEDIA_ROOT", "./data/media"))
+		mediaURLPrefix := cmp.Or(strings.TrimSpace(cfg.mediaURLPrefix), env("MEDIA_URL_PREFIX", "/media"))
 		return runMediaCleanup(ctx, st, stdout, mediaRoot, mediaURLPrefix, !cfg.dryRun)
 	case fixCommandSnapshots:
 		return runSnapshotCleanup(ctx, st, stdout)
@@ -343,9 +293,6 @@ func validateLimit(limit int) error {
 }
 
 func configureImageIngest(cfg *ingestCommandConfig) error {
-	if cfg == nil {
-		return nil
-	}
 	imageFetcher, err := newHTTPImageFetcher(cfg.timeout, cfg.httpUserAgent)
 	if err != nil {
 		return err
@@ -399,16 +346,13 @@ func runSnapshotCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer)
 			report.Vacuumed = true
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(report); err != nil {
+	if err := writeJSON(stdout, report); err != nil {
 		return err
 	}
 	return vacuumErr
 }
 
 func runAutomaticSnapshotCleanup(ctx context.Context, st *sqlite.Store, logger *slog.Logger) {
-	logger = logging.EnsureLogger(logger)
 	report, err := st.DeleteStaleImportRunSnapshots(ctx, sqlite.SnapshotCleanupOptions{Now: nowUTC()})
 	if err != nil {
 		logger.Warn("snapshot cleanup failed", "error", err)
@@ -444,9 +388,6 @@ func parseIngestArgs(args []string) (ingestCommandConfig, error) {
 }
 
 func parseSubcommandArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	if len(args) == 0 {
-		return ingestCommandConfig{}, errors.New("subcommand is required")
-	}
 	switch args[0] {
 	case string(ingestCommandReplay):
 		return parseReplayArgs(args[1:], globalDB)
@@ -458,7 +399,7 @@ func parseSubcommandArgs(args []string, globalDB trackedStringFlag) (ingestComma
 }
 
 func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandLive)
+	cfg := ingestCommandConfig{command: ingestCommandLive}
 	var sourceFlag, userAgentFlag, dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest")
 	fs.Var(&sourceFlag, "source", "source to ingest")
@@ -468,17 +409,9 @@ func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestComma
 	fs.StringVar(&cfg.contact, "contact", "", "contact detail for the default HTTP User-Agent header; use none|null|false to suppress contact info")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "skip event-review staging; import snapshots are still written")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	cfg.httpUserAgent = userAgentFlag.value
 	cfg.sourceSet = sourceFlag.set
 	cfg.allSources = !sourceFlag.set
@@ -490,8 +423,7 @@ func parseLiveIngestArgs(args []string, globalDB trackedStringFlag) (ingestComma
 }
 
 func parseReplayArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandReplay)
-	cfg.replayUseLatest = true
+	cfg := ingestCommandConfig{command: ingestCommandReplay, replayUseLatest: true}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest replay")
 	fs.Var(&dbFlag, "db", "SQLite database path")
@@ -550,10 +482,7 @@ func parseFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfi
 }
 
 func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = kind
-	cfg.repairEventTitles = kind == fixCommandTitles
-	cfg.repairDescriptions = kind == fixCommandDescriptions
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: kind}
 	var sourceFlag, userAgentFlag, dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix " + string(kind))
 	fs.Var(&sourceFlag, "source", "source to repair")
@@ -563,17 +492,9 @@ func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedString
 	fs.StringVar(&cfg.contact, "contact", "", "contact detail for the default HTTP User-Agent header; use none|null|false to suppress contact info")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "skip repair writes; import snapshots are still written")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	cfg.httpUserAgent = userAgentFlag.value
 	cfg.sourceSet = sourceFlag.set
 	cfg.allSources = !sourceFlag.set
@@ -587,103 +508,74 @@ func parseLiveFixArgs(kind fixCommandKind, args []string, globalDB trackedString
 }
 
 func parseHistoricalDuplicateFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandHistoricalDuplicates
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandHistoricalDuplicates}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix historical-duplicates")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report historical duplicate repairs without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
 func parseImageFocusFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandImageFocus
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandImageFocus}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix image-focus")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.StringVar(&cfg.mediaRoot, "media-root", "", "local media root")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report image focus repairs without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
 func parseMediaFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandMedia
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandMedia}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix media")
 	fs.Var(&dbFlag, "db", "SQLite database path")
 	fs.StringVar(&cfg.mediaRoot, "media-root", "", "local media root")
 	fs.StringVar(&cfg.mediaURLPrefix, "media-url-prefix", "", "public media URL prefix")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "report media cleanup without writing")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
 }
 
 func parseSnapshotFixArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	cfg := defaultCommandConfig(ingestCommandFix)
-	cfg.fixKind = fixCommandSnapshots
+	cfg := ingestCommandConfig{command: ingestCommandFix, fixKind: fixCommandSnapshots}
 	var dbFlag trackedStringFlag
 	fs := newIngestFlagSet("ingest fix snapshots")
 	fs.Var(&dbFlag, "db", "SQLite database path")
-	if err := fs.Parse(args); err != nil {
+	if err := cfg.parseFlags(fs, args, globalDB, &dbFlag); err != nil {
 		return ingestCommandConfig{}, err
 	}
-	if fs.NArg() > 0 {
-		return ingestCommandConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	dbPath, err := mergeDBPath(globalDB, dbFlag)
-	if err != nil {
-		return ingestCommandConfig{}, err
-	}
-	cfg.dbPath = dbPath
 	return cfg, nil
-}
-
-func defaultCommandConfig(command ingestCommand) ingestCommandConfig {
-	return ingestCommandConfig{
-		command: command,
-		limit:   ingest.DefaultLimit,
-		timeout: 10 * time.Second,
-	}
 }
 
 func newIngestFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return fs
+}
+
+func (cfg *ingestCommandConfig) parseFlags(fs *flag.FlagSet, args []string, globalDB trackedStringFlag, localDB *trackedStringFlag) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	dbPath, err := mergeDBPath(globalDB, *localDB)
+	if err != nil {
+		return err
+	}
+	cfg.dbPath = dbPath
+	return nil
 }
 
 func leadingGlobalDBForSubcommand(args []string) (trackedStringFlag, []string, bool, error) {
@@ -730,10 +622,7 @@ func mergeDBPath(global, local trackedStringFlag) (string, error) {
 	if local.set {
 		return local.value, nil
 	}
-	if global.set {
-		return global.value, nil
-	}
-	return "", nil
+	return global.value, nil
 }
 
 func descriptionRepairSourceSupported(source string) bool {
@@ -785,21 +674,11 @@ func (f *trackedStringFlag) Set(value string) error {
 	return nil
 }
 
-func conflictOnTrackedValues[T comparable](valueSets ...[]T) bool {
-	total := 0
-	for _, values := range valueSets {
-		total += len(values)
-	}
-	if total == 0 {
-		return false
-	}
-	seen := make(map[T]struct{}, total)
-	for _, values := range valueSets {
-		for _, value := range values {
-			seen[value] = struct{}{}
-		}
-	}
-	return len(seen) > 1
+func conflictOnTrackedValues(valueSets ...[]string) bool {
+	values := slices.Concat(valueSets...)
+	return len(values) > 0 && slices.ContainsFunc(values[1:], func(value string) bool {
+		return value != values[0]
+	})
 }
 
 type eventReviewClusterStore interface {
@@ -880,9 +759,8 @@ type batchManualIngestResult struct {
 }
 
 type batchSourceResult struct {
-	Result    batchManualIngestResult
-	LogResult manualRunExecution
-	Err       error
+	Result batchManualIngestResult
+	Err    error
 }
 
 type eventReviewClusterReport struct {
@@ -901,7 +779,6 @@ type eventReviewClusterReport struct {
 }
 
 type eventReviewClusterReportItem struct {
-	ID                   int64   `json:"-"`
 	ClusterID            int64   `json:"cluster_id,omitempty"`
 	Title                string  `json:"title"`
 	CandidateCount       int     `json:"candidate_count"`
@@ -1021,9 +898,6 @@ func (s ingestLogSummary) finishAttrs(duration time.Duration) []any {
 }
 
 func (s *ingestLogSummary) applyManualRun(result manualRunExecution) {
-	if s == nil {
-		return
-	}
 	s.Source = result.Report.Source
 	s.ImportRunID = result.Report.ImportRunID
 	s.Status = result.Report.Status
@@ -1065,17 +939,21 @@ func runSingleManualSource(ctx context.Context, st *sqlite.Store, fetcher ingest
 	return manualRunExecution{Report: report, EventReviewClusters: &stageReport, Err: runErr}
 }
 
+func writeJSON(w io.Writer, value any) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
 func encodeManualRunResult(stdout io.Writer, result manualRunExecution) error {
 	if result.Err != nil && result.Report.ImportRunID == 0 {
 		return result.Err
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
 	stage := disabledEventReviewClusterReport()
 	if result.EventReviewClusters != nil {
 		stage = *result.EventReviewClusters
 	}
-	if err := encoder.Encode(manualIngestReport{
+	if err := writeJSON(stdout, manualIngestReport{
 		Report:              result.Report,
 		EventReviewClusters: stage,
 	}); err != nil {
@@ -1102,9 +980,7 @@ func runDescriptionRepair(ctx context.Context, st *sqlite.Store, stdout io.Write
 			return err
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(descriptionRepairRunReport{
+	if err := writeJSON(stdout, descriptionRepairRunReport{
 		Report:            report,
 		DescriptionRepair: repair,
 	}); err != nil {
@@ -1129,9 +1005,7 @@ func runEventTitleRepair(ctx context.Context, st *sqlite.Store, stdout io.Writer
 			return err
 		}
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(titleRepairRunReport{
+	if err := writeJSON(stdout, titleRepairRunReport{
 		Report:      report,
 		TitleRepair: repair,
 	}); err != nil {
@@ -1151,9 +1025,7 @@ func runHistoricalDuplicateRepair(ctx context.Context, st *sqlite.Store, stdout 
 	if err != nil {
 		return err
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(historicalDuplicateRepairRunReport{HistoricalDuplicateRepair: repair})
+	return writeJSON(stdout, historicalDuplicateRepairRunReport{HistoricalDuplicateRepair: repair})
 }
 
 func runImageFocusBackfill(ctx context.Context, st *sqlite.Store, stdout io.Writer, mediaRoot string, apply bool) error {
@@ -1195,9 +1067,7 @@ func runImageFocusBackfill(ctx context.Context, st *sqlite.Store, stdout io.Writ
 		}
 		report.Updated++
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(imageFocusRepairRunReport{ImageFocus: report}); err != nil {
+	if err := writeJSON(stdout, imageFocusRepairRunReport{ImageFocus: report}); err != nil {
 		return err
 	}
 	if len(report.Errors) > 0 {
@@ -1211,9 +1081,7 @@ func runMediaCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer, me
 	if cleanupErr != nil {
 		return cleanupErr
 	}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(mediaCleanupRunReport{MediaCleanup: report}); err != nil {
+	if err := writeJSON(stdout, mediaCleanupRunReport{MediaCleanup: report}); err != nil {
 		return err
 	}
 	if len(report.Errors) > 0 {
@@ -1223,7 +1091,6 @@ func runMediaCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer, me
 }
 
 func runAutomaticMediaCleanup(ctx context.Context, st *sqlite.Store, logger *slog.Logger) {
-	logger = logging.EnsureLogger(logger)
 	report, err := cleanupLocalMedia(ctx, st, env("MEDIA_ROOT", "./data/media"), env("MEDIA_URL_PREFIX", "/media"), true)
 	attrs := []any{
 		"cleared_event_images", report.ClearedEventImages,
@@ -1265,13 +1132,9 @@ func cleanupLocalMedia(ctx context.Context, st *sqlite.Store, mediaRoot, mediaUR
 }
 
 func completeLocalMediaCleanup(report *sqlite.MediaCleanupReport, mediaRoot, mediaURLPrefix string, existingFiles []string, apply bool) {
-	if report == nil {
-		return
-	}
 	knownStorage := stringSetFromSlice(report.KnownStoragePaths)
 	retainedStorage := stringSetFromSlice(report.RetainedStoragePaths)
 	retainedPublicURLs := stringSetFromSlice(report.RetainedPublicURLs)
-	deleteCandidates := stringSetFromSlice(report.FilesToDelete)
 
 	for _, storagePath := range report.FilesToDelete {
 		if _, ok := retainedStorage[storagePath]; ok {
@@ -1302,9 +1165,6 @@ func completeLocalMediaCleanup(report *sqlite.MediaCleanupReport, mediaRoot, med
 		publicURL := localMediaPublicURL(mediaURLPrefix, storagePath)
 		if _, ok := retainedPublicURLs[publicURL]; ok {
 			report.RetainedFiles++
-			continue
-		}
-		if _, ok := deleteCandidates[storagePath]; ok {
 			continue
 		}
 		recordMediaFileDeletion(report, mediaRoot, mediaURLPrefix, storagePath, "orphan_file", apply)
@@ -1411,17 +1271,7 @@ func localMediaPublicURL(mediaURLPrefix, storagePath string) string {
 	if storagePath == "" {
 		return ""
 	}
-	prefix := strings.TrimSpace(mediaURLPrefix)
-	if prefix == "" {
-		prefix = "/media"
-	}
-	if !strings.HasPrefix(prefix, "/") {
-		prefix = "/" + prefix
-	}
-	prefix = strings.TrimRight(prefix, "/")
-	if prefix == "" {
-		prefix = "/media"
-	}
+	prefix := sqlite.NormalizeMediaCleanupURLPrefix(mediaURLPrefix)
 	return prefix + "/" + storagePath
 }
 
@@ -1453,7 +1303,6 @@ func localMediaAssetPath(mediaRoot, storagePath string) (string, error) {
 }
 
 func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary, failureErr error, runSource func(source string) batchSourceResult) error {
-	logger = logging.EnsureLogger(logger)
 	results := make([]batchManualIngestResult, 0, len(sources))
 	var failed bool
 	failedSources := 0
@@ -1468,14 +1317,11 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 		}
 		results = append(results, batchResult)
 
-		logResult := sourceResult.LogResult
-		if logResult.Report.Source == "" && logResult.Report.ImportRunID == 0 {
-			logResult.Report = batchResult.Report
-		}
-		if logResult.Err == nil {
-			logResult.Err = sourceResult.Err
-		}
-		logIngestSourceFinished(logger, source, logResult)
+		logIngestSourceFinished(logger, source, manualRunExecution{
+			Report:              batchResult.Report,
+			EventReviewClusters: batchResult.EventReviewClusters,
+			Err:                 sourceResult.Err,
+		})
 	}
 	if summary != nil {
 		summary.Source = ""
@@ -1501,9 +1347,7 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 		}
 	}
 
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(batchManualIngestReport{Results: results}); err != nil {
+	if err := writeJSON(stdout, batchManualIngestReport{Results: results}); err != nil {
 		return err
 	}
 	if failed {
@@ -1515,17 +1359,12 @@ func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, sum
 func runAllSources(ctx context.Context, st *sqlite.Store, fetcher ingest.Fetcher, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	err := runSourceBatch(catalog.Keys(), stdout, logger, summary, errors.New("one or more source ingests failed"), func(source string) batchSourceResult {
 		result := runSingleManualSource(ctx, st, fetcher, catalog, cfg, source)
-		batchResult := batchManualIngestResult{
-			Report: result.Report,
-		}
-		if result.EventReviewClusters != nil {
-			stageCopy := *result.EventReviewClusters
-			batchResult.EventReviewClusters = &stageCopy
-		}
 		return batchSourceResult{
-			Result:    batchResult,
-			LogResult: result,
-			Err:       result.Err,
+			Result: batchManualIngestResult{
+				Report:              result.Report,
+				EventReviewClusters: result.EventReviewClusters,
+			},
+			Err: result.Err,
 		}
 	})
 	if err == nil && !cfg.dryRun {
@@ -1535,14 +1374,7 @@ func runAllSources(ctx context.Context, st *sqlite.Store, fetcher ingest.Fetcher
 	return err
 }
 
-type sourceRepairKind string
-
-const (
-	repairKindTitles       sourceRepairKind = "titles"
-	repairKindDescriptions sourceRepairKind = "descriptions"
-)
-
-func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, kind sourceRepairKind, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
+func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalog, cfg ingestCommandConfig, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary) error {
 	if err := validateFetchConfig(cfg); err != nil {
 		return err
 	}
@@ -1551,8 +1383,8 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 	if err != nil {
 		return err
 	}
-	sources := repairSourcesForConfig(catalog, cfg, kind)
-	err = runSourceBatch(sources, stdout, logger, summary, fmt.Errorf("one or more source %s repairs failed", kind), func(source string) batchSourceResult {
+	sources := repairSourcesForConfig(catalog, cfg)
+	err = runSourceBatch(sources, stdout, logger, summary, fmt.Errorf("one or more source %s repairs failed", cfg.fixKind), func(source string) batchSourceResult {
 		report, runErr := runLiveManualImportWithRetention(ctx, st, fetcher, catalog, ingest.Options{
 			Source: source,
 			Limit:  cfg.limit,
@@ -1561,15 +1393,15 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 			Report: report,
 		}
 		if runErr == nil {
-			switch kind {
-			case repairKindTitles:
+			switch cfg.fixKind {
+			case fixCommandTitles:
 				repair, err := st.RepairEventTitlesFromReport(ctx, catalog, report, !cfg.dryRun)
 				if err != nil {
 					runErr = err
 				} else {
 					batchResult.TitleRepair = &repair
 				}
-			case repairKindDescriptions:
+			case fixCommandDescriptions:
 				repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, catalog, report, !cfg.dryRun)
 				if err != nil {
 					runErr = err
@@ -1577,24 +1409,23 @@ func runLiveSourceRepairs(ctx context.Context, st *sqlite.Store, catalog *ingest
 					batchResult.DescriptionRepair = &repair
 				}
 			default:
-				runErr = fmt.Errorf("unsupported source repair kind %q", kind)
+				runErr = fmt.Errorf("unsupported source repair kind %q", cfg.fixKind)
 			}
 		}
 		return batchSourceResult{
-			Result:    batchResult,
-			LogResult: manualRunExecution{Report: report, Err: runErr},
-			Err:       runErr,
+			Result: batchResult,
+			Err:    runErr,
 		}
 	})
 	runAutomaticSnapshotCleanup(ctx, st, logger)
 	return err
 }
 
-func repairSourcesForConfig(catalog *ingest.Catalog, cfg ingestCommandConfig, kind sourceRepairKind) []string {
+func repairSourcesForConfig(catalog *ingest.Catalog, cfg ingestCommandConfig) []string {
 	if cfg.sourceSet {
 		return []string{cfg.source}
 	}
-	if kind == repairKindDescriptions {
+	if cfg.fixKind == fixCommandDescriptions {
 		return []string{ingest.DefaultSource, ingest.CafeNo9Source}
 	}
 	return catalog.Keys()
@@ -1743,7 +1574,6 @@ func createEventReviewClustersFromReport(ctx context.Context, st eventReviewClus
 		}
 		supersededClusterIDs := mergeStageSupersededClusterIDs(results)
 		stage.EventReviewClusters = append(stage.EventReviewClusters, eventReviewClusterReportItem{
-			ID:                   clusterID,
 			ClusterID:            clusterID,
 			Title:                cluster.Title,
 			CandidateCount:       len(cluster.Candidates),
@@ -1752,35 +1582,23 @@ func createEventReviewClustersFromReport(ctx context.Context, st eventReviewClus
 			SupersededClusterIDs: supersededClusterIDs,
 		})
 
-		if len(openClusterEvidenceIDs) > 0 {
-			openClusterIDs := make([]int64, 0, len(openClusterEvidenceIDs))
-			for openClusterID := range openClusterEvidenceIDs {
-				openClusterIDs = append(openClusterIDs, openClusterID)
+		for _, openClusterID := range slices.Sorted(maps.Keys(openClusterEvidenceIDs)) {
+			evidenceIDs := slices.Sorted(maps.Keys(openClusterEvidenceIDs[openClusterID]))
+			resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, openClusterID, evidenceIDs)
+			if err != nil {
+				message := fmt.Sprintf("finalize event-review cluster %q: %v", cluster.Title, err)
+				stage.Errors = append(stage.Errors, message)
+				return stage, errors.New(message)
 			}
-			sort.Slice(openClusterIDs, func(i, j int) bool { return openClusterIDs[i] < openClusterIDs[j] })
-			for _, openClusterID := range openClusterIDs {
-				ids := openClusterEvidenceIDs[openClusterID]
-				evidenceIDs := make([]int64, 0, len(ids))
-				for evidenceID := range ids {
-					evidenceIDs = append(evidenceIDs, evidenceID)
-				}
-				sort.Slice(evidenceIDs, func(i, j int) bool { return evidenceIDs[i] < evidenceIDs[j] })
-				resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, openClusterID, evidenceIDs)
-				if err != nil {
-					message := fmt.Sprintf("finalize event-review cluster %q: %v", cluster.Title, err)
-					stage.Errors = append(stage.Errors, message)
-					return stage, errors.New(message)
-				}
-				if resolution != nil && resolution.AppliedAutoResolution != nil {
-					stage.EventReviewClustersAutoResolvedCount++
-					stage.EventReviewClustersAutoResolved = append(stage.EventReviewClustersAutoResolved, eventReviewClusterAutoResolvedReport{
-						Title:              cluster.Title,
-						Result:             resolution.AppliedAutoResolution.Result,
-						ClusterID:          resolution.ClusterID,
-						CandidateCount:     len(cluster.Candidates),
-						CanonicalEventSlug: resolution.AppliedAutoResolution.EventSlug,
-					})
-				}
+			if resolution != nil && resolution.AppliedAutoResolution != nil {
+				stage.EventReviewClustersAutoResolvedCount++
+				stage.EventReviewClustersAutoResolved = append(stage.EventReviewClustersAutoResolved, eventReviewClusterAutoResolvedReport{
+					Title:              cluster.Title,
+					Result:             resolution.AppliedAutoResolution.Result,
+					ClusterID:          resolution.ClusterID,
+					CandidateCount:     len(cluster.Candidates),
+					CanonicalEventSlug: resolution.AppliedAutoResolution.EventSlug,
+				})
 			}
 		}
 	}
@@ -1832,23 +1650,15 @@ func emptyEventReviewClusterReport() eventReviewClusterReport {
 }
 
 func disabledEventReviewClusterReport() eventReviewClusterReport {
-	return eventReviewClusterReport{
-		Enabled:                         false,
-		Applied:                         false,
-		EventReviewClusters:             []eventReviewClusterReportItem{},
-		AutoPromoted:                    []eventReviewClusterAutoPromotedReport{},
-		EventReviewClustersAutoResolved: []eventReviewClusterAutoResolvedReport{},
-		Errors:                          []string{},
-	}
+	report := emptyEventReviewClusterReport()
+	report.Enabled = false
+	report.Applied = false
+	return report
 }
 
 func skippedEventReviewClusterReport(reason string) eventReviewClusterReport {
 	report := emptyEventReviewClusterReport()
 	report.Applied = false
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		reason = "skipped event review staging"
-	}
 	report.Errors = []string{reason}
 	return report
 }

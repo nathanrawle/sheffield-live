@@ -15,15 +15,12 @@ import (
 	"unicode"
 
 	"sheffield-live/internal/domain"
+	"sheffield-live/internal/eventidentity"
 	"sheffield-live/internal/ingest"
 	seedstore "sheffield-live/internal/store"
 )
 
-const historicalDuplicateRepairMaxWindow = 75 * time.Minute
-
 const (
-	historicalDuplicateRepairSourceName        = "Historical duplicate repair"
-	historicalDuplicateRepairSourceURL         = "sqlite:historical-duplicate-repair"
 	historicalDuplicateRepairNotes             = "historical duplicate repair"
 	historicalDuplicateRepairKeyPrefix         = "historical-duplicate:v1:"
 	historicalDuplicateRepairStagingKeyVersion = 1
@@ -42,11 +39,8 @@ const (
 )
 
 var historicalDuplicateRepairRepeatMarkerPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\brepeat\b(?:[-_/.\s]+)?\bperformance\b(?:[-_/.\s]+)?\bmarker\b`),
 	regexp.MustCompile(`\brepeat\b(?:[-_/.\s]+)?\bperformance\b`),
-	regexp.MustCompile(`\bearly\b(?:[-_/.\s]+)?\bshow\b`),
 	regexp.MustCompile(`\bearly\b`),
-	regexp.MustCompile(`\blate\b(?:[-_/.\s]+)?\bshow\b`),
 	regexp.MustCompile(`\blate\b`),
 	regexp.MustCompile(`\bmatinee\b`),
 	regexp.MustCompile(`\bafternoon\b`),
@@ -62,8 +56,7 @@ var historicalDuplicateRepairRepeatMarkerPatterns = []*regexp.Regexp{
 }
 
 type HistoricalDuplicateRepairOptions struct {
-	Apply      bool
-	NearWindow time.Duration
+	Apply bool
 }
 
 type HistoricalDuplicateRepairReport struct {
@@ -155,13 +148,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 	if s == nil || s.db == nil {
 		return report, errors.New("sqlite store is not open")
 	}
-	window := opts.NearWindow
-	if window <= 0 {
-		window = historicalDuplicateRepairMaxWindow
-	}
-	if window > historicalDuplicateRepairMaxWindow {
-		return report, fmt.Errorf("historical duplicate near window must not exceed %s", historicalDuplicateRepairMaxWindow)
-	}
+	const window = 75 * time.Minute
 	report.WindowMinutes = int(window / time.Minute)
 
 	var err error
@@ -170,7 +157,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 	if opts.Apply {
 		startedAt := time.Now().UTC()
 		repairRunNotes = historicalDuplicateRepairRunNotes(startedAt, window)
-		repairRunID, err = s.createHistoricalDuplicateRepairRun(ctx, startedAt, repairRunNotes)
+		repairRunID, err = createHistoricalDuplicateRepairRunTx(ctx, s.db, startedAt, repairRunNotes)
 		if err != nil {
 			return report, err
 		}
@@ -208,7 +195,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 			if decision.mode == "auto" {
 				decision.change.Result = "would_withhold"
 			} else {
-				existing, ok, loadErr := loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx, s.db, decision.change.StagingKey)
+				existing, ok, loadErr := loadEventReviewClusterByStagingKeyVersionTx(ctx, s.db, decision.change.StagingKey, historicalDuplicateRepairStagingKeyVersion)
 				if loadErr != nil {
 					report.addHistoricalDuplicateRepairChange(HistoricalDuplicateRepairChange{
 						Result:  "failed",
@@ -266,9 +253,6 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 			decision.change.EventReviewClusterID = stageResult.ClusterID
 			decision.change.EventReviewClusterStatus = string(stageResult.Status)
 			report.addHistoricalDuplicateRepairChange(decision.change)
-		default:
-			decision.change.Result = "skipped"
-			report.addHistoricalDuplicateRepairChange(decision.change)
 		}
 	}
 
@@ -277,7 +261,7 @@ func (s *Store) RepairHistoricalDuplicateEvents(ctx context.Context, opts Histor
 		if report.Failed > 0 {
 			status = historicalDuplicateRepairRunStatusCompletedWithErrors
 		}
-		if err := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, repairRunNotes); err != nil {
+		if err := finishHistoricalDuplicateRepairRunTx(ctx, s.db, repairRunID, status, repairRunNotes); err != nil {
 			return report, err
 		}
 	}
@@ -477,7 +461,16 @@ func (s *Store) normalizeHistoricalDuplicateRepairWithheldStateTx(ctx context.Co
 		_ = tx.Rollback()
 	}()
 
-	now := time.Now().UTC()
+	if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, eventID, slug, canonicalID, repairRunID, time.Now().UTC()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func writeHistoricalDuplicateWithheldStateTx(ctx context.Context, tx interface {
+	execer
+	queryer
+}, eventID int64, slug string, canonicalID, repairRunID int64, now time.Time) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE events
 		SET publication_state = ?,
@@ -496,16 +489,10 @@ func (s *Store) normalizeHistoricalDuplicateRepairWithheldStateTx(ctx context.Co
 	if rowsAffected != 1 {
 		return fmt.Errorf("event %d not found", eventID)
 	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, eventID, repairRunID, now); err != nil {
+	if err := deactivateActiveExactIdentitiesForEventTx(ctx, tx, eventID, "historical duplicate listing", repairRunID, now); err != nil {
 		return err
 	}
-	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return nil
+	return historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, slug, canonicalID, repairRunID, now)
 }
 
 type historicalDuplicateRepairCanonicalChainRow struct {
@@ -674,34 +661,7 @@ func historicalDuplicateRepairReviewedEventHasUniqueAuthoritativeSourceLinkTx(ct
 }
 
 func loadHistoricalDuplicateRepairEventsTx(ctx context.Context, q queryer) ([]historicalDuplicateRepairEvent, error) {
-	records, err := loadEventRecords(ctx, q, `
-		SELECT
-			e.id,
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	records, err := loadEventRecords(ctx, q, eventRecordSelectWithJoins+`
 		WHERE e.origin = ?
 			AND TRIM(COALESCE(e.publication_state, '')) <> ?
 		ORDER BY v.slug, e.start_at, e.id
@@ -718,9 +678,9 @@ func loadHistoricalDuplicateRepairEventsTx(ctx context.Context, q queryer) ([]hi
 		}
 		event := historicalDuplicateRepairEvent{record: record}
 		if ok {
-			event.exactKey = buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
+			event.exactKey = eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)
 		}
-		event.cleanTitle = normalizeHistoricalDuplicateCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, record.Event.VenueSlug))
+		event.cleanTitle = historicalDuplicateRepairCleanTitle(ingest.CleanEventTitleForVenue(record.Event.Name, record.Event.VenueSlug))
 		event.titleVariantKey = historicalDuplicateRepairTitleVariantKey(event.cleanTitle)
 		event.headlinerKey = historicalDuplicateRepairHeadlinerKey(event.cleanTitle)
 		switch normalizedPublicationState(record.Event.PublicationState) {
@@ -754,9 +714,8 @@ func buildHistoricalDuplicateRepairClusters(events []historicalDuplicateRepairEv
 				if diff := right.record.Event.Start.Sub(left.record.Event.Start); diff > window {
 					break
 				}
-				if tier, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
+				if _, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
 					parents.union(indexes[i], indexes[j])
-					_ = tier
 				}
 			}
 		}
@@ -811,12 +770,6 @@ func (s *Store) analyzeHistoricalDuplicateCluster(ctx context.Context, cluster h
 			EvidenceTiers: []string{},
 			Candidates:    []HistoricalDuplicateRepairCandidate{},
 		},
-	}
-	if len(cluster.events) < 2 {
-		decision.mode = "skip"
-		decision.change.Result = "skipped"
-		decision.change.Reason = "cluster contains fewer than two events"
-		return decision, nil
 	}
 	allSeparated, err := historicalDuplicateRepairClusterAllEventPairsSeparatedTx(ctx, s.db, cluster)
 	if err != nil {
@@ -907,19 +860,6 @@ func (s *Store) historicalDuplicateRepairCanonicalSelection(ctx context.Context,
 	}
 }
 
-func historicalDuplicateRepairReviewedTarget(cluster historicalDuplicateCluster) (int, int) {
-	reviewedIndex := -1
-	reviewedCount := 0
-	for i, event := range cluster.events {
-		if event.reviewState != historicalDuplicateRepairStateReviewed {
-			continue
-		}
-		reviewedIndex = i
-		reviewedCount++
-	}
-	return reviewedIndex, reviewedCount
-}
-
 func historicalDuplicateRepairCanonicalEventID(cluster historicalDuplicateCluster, targetIndex int) int64 {
 	if targetIndex < 0 || targetIndex >= len(cluster.events) {
 		return 0
@@ -948,29 +888,15 @@ func historicalDuplicateRepairCandidates(cluster historicalDuplicateCluster, tar
 			Title:           event.record.Event.Name,
 			VenueSlug:       event.record.Event.VenueSlug,
 			StartAt:         formatRFC3339UTC(event.record.Event.Start),
-		}
-		if i == targetIndex {
-			candidate.EvidenceTier = "canonical"
-		} else if targetIndex >= 0 && targetIndex < len(cluster.events) {
-			candidate.EvidenceTier = historicalDuplicateRepairPairEvidenceTier(cluster.events[targetIndex], event, window)
-		} else {
-			candidate.EvidenceTier = historicalDuplicateRepairBestClusterEvidenceTier(event, cluster.events, window)
+			EvidenceTier:    historicalDuplicateRepairEvidenceTierForEvent(cluster, i, targetIndex, window),
 		}
 		candidates = append(candidates, candidate)
 	}
 	return candidates
 }
 
-func historicalDuplicateRepairPairEvidenceTier(left, right historicalDuplicateRepairEvent, window time.Duration) string {
-	if tier, ok := historicalDuplicateEvidenceTier(left, right, window); ok {
-		return tier
-	}
-	return ""
-}
-
 func historicalDuplicateRepairBestClusterEvidenceTier(event historicalDuplicateRepairEvent, cluster []historicalDuplicateRepairEvent, window time.Duration) string {
 	bestTier := ""
-	bestRank := -1
 	for _, other := range cluster {
 		if other.record.ID == event.record.ID {
 			continue
@@ -979,9 +905,7 @@ func historicalDuplicateRepairBestClusterEvidenceTier(event historicalDuplicateR
 		if !ok {
 			continue
 		}
-		rank := historicalDuplicateEvidenceTierRank(tier)
-		if rank > bestRank {
-			bestRank = rank
+		if bestTier == "" || historicalDuplicateEvidenceTierRank(tier) < historicalDuplicateEvidenceTierRank(bestTier) {
 			bestTier = tier
 		}
 	}
@@ -1070,68 +994,6 @@ func historicalDuplicateRepairRunNotes(startedAt time.Time, window time.Duration
 	return fmt.Sprintf("%s started_at=%s window=%dm", historicalDuplicateRepairNotes, formatRFC3339UTC(startedAt), int(window/time.Minute))
 }
 
-func (s *Store) createHistoricalDuplicateRepairRun(ctx context.Context, startedAt time.Time, notes string) (int64, error) {
-	if s == nil || s.db == nil {
-		return 0, errors.New("sqlite store is not open")
-	}
-	if startedAt.IsZero() {
-		return 0, errors.New("repair run started time is required")
-	}
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
-		return 0, errors.New("repair run notes are required")
-	}
-
-	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO repair_runs (
-			started_at,
-			status,
-			notes
-		) VALUES (?, ?, ?)
-	`, formatRFC3339UTC(startedAt), historicalDuplicateRepairRunStatusRunning, notes)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func (s *Store) finishHistoricalDuplicateRepairRun(ctx context.Context, repairRunID int64, status, notes string) error {
-	if s == nil || s.db == nil {
-		return errors.New("sqlite store is not open")
-	}
-	if repairRunID <= 0 {
-		return errors.New("repair run ID is required")
-	}
-	status = strings.TrimSpace(status)
-	if status == "" {
-		return errors.New("repair run status is required")
-	}
-	notes = strings.TrimSpace(notes)
-	if notes == "" {
-		return errors.New("repair run notes are required")
-	}
-
-	finishedAt := time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE repair_runs
-		SET finished_at = ?,
-			status = ?,
-			notes = ?
-		WHERE id = ?
-	`, formatRFC3339UTC(finishedAt), status, notes, repairRunID)
-	if err != nil {
-		return err
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return fmt.Errorf("repair run %d not found", repairRunID)
-	}
-	return nil
-}
-
 func finishHistoricalDuplicateRepairRunTx(ctx context.Context, tx execer, repairRunID int64, status, notes string) error {
 	if repairRunID <= 0 {
 		return errors.New("repair run ID is required")
@@ -1199,7 +1061,7 @@ func historicalDuplicateRepairAutoEligibleCluster(ctx context.Context, q queryer
 		default:
 			return false, "historical duplicate cluster has no canonical target", nil
 		}
-		tier := historicalDuplicateRepairPairEvidenceTier(canonical, loser, window)
+		tier, _ := historicalDuplicateEvidenceTier(canonical, loser, window)
 		if tier != "exact_identity" && tier != "clean_title_near" && tier != "title_variant_near" {
 			return false, "loser has review-only evidence", nil
 		}
@@ -1268,9 +1130,6 @@ func historicalDuplicateRepairSourceLinkGuardTx(ctx context.Context, q queryer, 
 }
 
 func (s *Store) withholdHistoricalDuplicateCluster(ctx context.Context, cluster historicalDuplicateCluster, canonicalIndex int, repairRunID int64, opts historicalDuplicateWithholdOptions) (string, error) {
-	if len(cluster.events) < 2 {
-		return "skipped", nil
-	}
 	if repairRunID <= 0 {
 		return "", errors.New("repair run ID is required")
 	}
@@ -1353,20 +1212,7 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 				return "", err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE events
-			SET publication_state = ?,
-				withheld_reason = ?,
-				canonical_event_id = ?,
-				withheld_repair_run_id = ?
-			WHERE id = ?
-		`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
-			return "", err
-		}
-		if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
-			return "", err
-		}
-		if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
+		if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, loserID, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
 			return "", err
 		}
 		return "already_withheld", nil
@@ -1393,29 +1239,13 @@ func withholdHistoricalDuplicateEventTx(ctx context.Context, tx interface {
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE events
-		SET publication_state = ?,
-			withheld_reason = ?,
-			canonical_event_id = ?,
-			withheld_repair_run_id = ?
-		WHERE id = ?
-	`, string(domain.PublicationStateWithheld), "historical duplicate listing", canonicalID, nullableRepairRunID(repairRunID), loserID); err != nil {
-		return "", err
-	}
-	if err := historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx, tx, loserID, repairRunID, now); err != nil {
-		return "", err
-	}
-	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, tx, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
+	if err := writeHistoricalDuplicateWithheldStateTx(ctx, tx, loserID, loserRecord.Event.Slug, canonicalID, repairRunID, now); err != nil {
 		return "", err
 	}
 	return "auto_withheld", nil
 }
 
 func detachHistoricalDuplicateLoserSourceLinksTx(ctx context.Context, tx execer, loserID int64) error {
-	if loserID <= 0 {
-		return errors.New("loser event ID is required")
-	}
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM event_source_links
 		WHERE event_id = ?
@@ -1457,20 +1287,6 @@ func historicalDuplicateRepairCanonicalEventIDFromDB(ctx context.Context, q quer
 		return canonicalID.Int64
 	}
 	return 0
-}
-
-func historicalDuplicateRepairEnsureExactIdentitiesInactive(ctx context.Context, tx interface {
-	execer
-	queryer
-}, loserID int64, repairRunID int64, now time.Time) error {
-	rows, err := loadActiveExactIdentityRowsByEventTx(ctx, tx, loserID)
-	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return deactivateActiveExactIdentitiesForEventTx(ctx, tx, loserID, "historical duplicate listing", repairRunID, now)
 }
 
 func historicalDuplicateRepairEnsureSlugAliasTx(ctx context.Context, tx interface {
@@ -1552,9 +1368,6 @@ func historicalDuplicateRepairAliasConflictTx(ctx context.Context, tx queryer, a
 }
 
 func historicalDuplicateRepairClusterAllEventPairsSeparatedTx(ctx context.Context, q queryer, cluster historicalDuplicateCluster) (bool, error) {
-	if len(cluster.events) < 2 {
-		return false, nil
-	}
 	for i := 0; i < len(cluster.events); i++ {
 		for j := i + 1; j < len(cluster.events); j++ {
 			separated, err := hasActiveEventReviewSeparationBetweenKeysTx(ctx, q,
@@ -1590,10 +1403,6 @@ func historicalDuplicateRepairStagingKey(cluster historicalDuplicateCluster) str
 	return historicalDuplicateRepairKeyPrefix + hex.EncodeToString(sum[:])
 }
 
-func loadHistoricalDuplicateReviewClusterByStagingKeyVersion(ctx context.Context, q queryer, stagingKey string) (seedstore.EventReviewCluster, bool, error) {
-	return loadEventReviewClusterByStagingKeyVersionTx(ctx, q, stagingKey, historicalDuplicateRepairStagingKeyVersion)
-}
-
 func (s *Store) stageHistoricalDuplicateEventReviewCluster(ctx context.Context, cluster historicalDuplicateCluster, decision historicalDuplicateClusterDecision, window time.Duration, repairRunID int64) (seedstore.StageRepairEventReviewClusterResult, error) {
 	if repairRunID <= 0 {
 		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
@@ -1602,14 +1411,11 @@ func (s *Store) stageHistoricalDuplicateEventReviewCluster(ctx context.Context, 
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, err
 	}
-	input.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: repairRunID}
+	input.RepairRunID = repairRunID
 	return s.StageRepairEventReviewCluster(ctx, input)
 }
 
 func (s *Store) buildHistoricalDuplicateRepairEventReviewClusterInput(ctx context.Context, q queryer, cluster historicalDuplicateCluster, decision historicalDuplicateClusterDecision, window time.Duration) (seedstore.StageRepairEventReviewClusterInput, error) {
-	if len(cluster.events) == 0 {
-		return seedstore.StageRepairEventReviewClusterInput{}, errors.New("historical duplicate cluster is empty")
-	}
 	stagingKey := historicalDuplicateRepairStagingKey(cluster)
 	canonicalIndex := decision.canonicalIndex
 	var canonicalEventID *int64
@@ -1658,7 +1464,6 @@ func (s *Store) buildHistoricalDuplicateRepairEventReviewClusterInput(ctx contex
 			Payload:             string(encoded),
 			SourceIdentityKeys:  sourceKeys,
 			ExactIdentityKeys:   exactKeys,
-			WeakEvidence:        false,
 		})
 	}
 
@@ -1722,11 +1527,11 @@ func historicalDuplicateRepairExactIdentityKeys(event domain.Event) []string {
 	if err != nil || !ok {
 		return nil
 	}
-	return []string{buildExactIdentityKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)}
+	return []string{eventidentity.BuildKey(exactIdentityKeyVersion, material.venueSlug, material.start, material.cleanTitle)}
 }
 
 func historicalDuplicateRepairSourceIdentityKeys(event domain.Event) []string {
-	return reviewCandidateSourceIdentities(reviewCandidateInputFromEvent(event, "", historicalDuplicateRepairNotes)).Keys()
+	return repairEventSourceIdentityKeys(event)
 }
 
 type historicalDuplicateRepairEvidenceSource struct {
@@ -1768,7 +1573,7 @@ func historicalDuplicateRepairEvidenceSnapshotFromEvent(eventID int64, event dom
 		Name:             strings.TrimSpace(event.Name),
 		VenueSlug:        strings.TrimSpace(event.VenueSlug),
 		StartAt:          formatRFC3339UTC(event.Start),
-		EndAt:            formatOptionalTime(event.End),
+		EndAt:            observationTimeText(event.End),
 		SourceName:       strings.TrimSpace(event.SourceName),
 		SourceURL:        strings.TrimSpace(event.SourceURL),
 		CalendarURL:      strings.TrimSpace(event.CalendarURL),
@@ -1778,28 +1583,21 @@ func historicalDuplicateRepairEvidenceSnapshotFromEvent(eventID int64, event dom
 }
 
 func historicalDuplicateRepairEvidenceTierForEvent(cluster historicalDuplicateCluster, index, canonicalIndex int, window time.Duration) string {
-	if canonicalIndex >= 0 && index == canonicalIndex {
+	if index == canonicalIndex {
 		return "canonical"
 	}
-	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) && index >= 0 && index < len(cluster.events) {
-		return historicalDuplicateRepairPairEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
+	if canonicalIndex >= 0 && canonicalIndex < len(cluster.events) {
+		tier, _ := historicalDuplicateEvidenceTier(cluster.events[canonicalIndex], cluster.events[index], window)
+		return tier
 	}
-	if index >= 0 && index < len(cluster.events) {
-		return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
-	}
-	return ""
+	return historicalDuplicateRepairBestClusterEvidenceTier(cluster.events[index], cluster.events, window)
 }
 
 func historicalDuplicateRepairCleanTitle(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(historicalDuplicateRepairNormalizeTitleForMatching(value))), " "))
 }
 
-func normalizeHistoricalDuplicateCleanTitle(title string) string {
-	return historicalDuplicateRepairCleanTitle(title)
-}
-
 func historicalDuplicateRepairTitleVariantKey(title string) string {
-	title = normalizeHistoricalDuplicateCleanTitle(title)
 	if title == "" {
 		return ""
 	}
@@ -1813,7 +1611,6 @@ func historicalDuplicateRepairTitleVariantKey(title string) string {
 }
 
 func historicalDuplicateRepairHeadlinerKey(title string) string {
-	title = normalizeHistoricalDuplicateCleanTitle(title)
 	if title == "" {
 		return ""
 	}

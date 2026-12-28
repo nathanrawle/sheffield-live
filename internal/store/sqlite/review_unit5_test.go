@@ -16,7 +16,7 @@ const (
 	reviewUnit5SourceURL  = "https://example.test/review-test"
 )
 
-func TestAuthoritativeLinkedEventIDTxResolvesAllowlistedCalendarIdentity(t *testing.T) {
+func TestResolveLiveEventIDBySourceIdentitiesTxResolvesAllowlistedCalendarIdentity(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
@@ -46,22 +46,21 @@ func TestAuthoritativeLinkedEventIDTxResolvesAllowlistedCalendarIdentity(t *test
 	}
 	mustInsertAuthoritativeSourceLink(t, db, slug, sourceName, sourceURL, sourceKey)
 
-	targetID, ok, ambiguous, err := authoritativeLinkedEventIDTx(ctx, db, reviewGroupAuthoritativeLink{
-		SourceName:     sourceName,
-		SourceURL:      sourceURL,
-		SourceEventKey: sourceKey,
-	})
+	targetID, ok, ambiguous, err := resolveLiveEventIDBySourceIdentitiesTx(ctx, db, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{
+		SourceURL:   sourceURL,
+		CalendarURL: calendarURL,
+	}))
 	if err != nil {
-		t.Fatalf("authoritative linked event id: %v", err)
+		t.Fatalf("resolved event id: %v", err)
 	}
 	if ambiguous {
-		t.Fatal("authoritative linked event ambiguous = true, want false")
+		t.Fatal("resolved event ambiguous = true, want false")
 	}
 	if !ok {
-		t.Fatal("authoritative link not resolved")
+		t.Fatal("calendar source identity not resolved")
 	}
 	if got, want := targetID, eventID; got != want {
-		t.Fatalf("authoritative linked event id = %d, want %d", got, want)
+		t.Fatalf("resolved event id = %d, want %d", got, want)
 	}
 }
 
@@ -89,22 +88,8 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 	conflictID := mustInsertExactIdentityEvent(t, db, conflictSlug, "Ambiguous Target B", venueID, sourceID, start.Add(30*time.Minute), end.Add(30*time.Minute), start.Add(-24*time.Hour), domain.OriginLive)
 	mustActivateExactIdentity(t, db, conflictID, conflictSlug, "Ambiguous Target B", "leadmill", start.Add(30*time.Minute))
 
-	conflictKey, ok := ingest.SourceIdentityKey("conflict-uid")
-	if !ok {
-		t.Fatal("conflict source identity key not derived")
-	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, conflictID, sourceID, conflictKey, "2026-05-01T10:00:00Z", "2026-05-01T10:00:00Z"); err != nil {
-		t.Fatalf("insert conflicting source link: %v", err)
-	}
+	conflictKey := mustSourceIdentityKey(t, "conflict-uid")
+	mustInsertAuthoritativeSourceLink(t, db, conflictSlug, reviewUnit5SourceName, reviewUnit5SourceURL, conflictKey)
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -114,18 +99,15 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 		_ = tx.Rollback()
 	}()
 
-	writeResult, err := ensureEventSourceLinkTx(ctx, tx, targetID, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{ExternalID: "conflict-uid"}), sourceLinkAuthorityAuthoritative, sourceLinkConflictPolicyNoMove, time.Now().UTC())
+	writeResult, err := ensureEventSourceLinkTx(ctx, tx, targetID, sourceID, ingest.SourceIdentities(ingest.SourceIdentityInput{ExternalID: "conflict-uid"}), sourceLinkAuthorityAuthoritative, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("ensure event source link: %v", err)
 	}
 	if !writeResult.Ambiguous {
 		t.Fatal("write result ambiguous = false, want true")
 	}
-	if writeResult.Applied {
-		t.Fatal("write result applied = true, want false")
-	}
 
-	gotEventID, authoritative := mustEventSourceLinkState(t, db, sourceID, conflictKey)
+	gotEventID, authoritative := mustEventSourceLinkState(t, tx, sourceID, conflictKey)
 	if got, want := gotEventID, conflictID; got != want {
 		t.Fatalf("conflicting source link event_id = %d, want %d", got, want)
 	}
@@ -134,12 +116,12 @@ func TestEnsureEventSourceLinkTxReturnsAmbiguousForDifferentLiveTarget(t *testin
 	}
 }
 
-func mustEventSourceLinkState(t *testing.T, db *sql.DB, sourceID int64, sourceEventKey string) (int64, bool) {
+func mustEventSourceLinkState(t *testing.T, tx *sql.Tx, sourceID int64, sourceEventKey string) (int64, bool) {
 	t.Helper()
 
 	var eventID int64
 	var authoritative int
-	if err := db.QueryRow(`
+	if err := tx.QueryRow(`
 		SELECT event_id, is_authoritative
 		FROM event_source_links
 		WHERE source_id = ? AND source_event_key = ?

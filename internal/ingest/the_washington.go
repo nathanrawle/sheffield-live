@@ -100,9 +100,6 @@ func theWashingtonCalendarAPIKey(body []byte) string {
 }
 
 func theWashingtonCalendarAPIURL(calendarID, apiKey string, limit int, now time.Time) string {
-	if limit <= 0 {
-		limit = 1
-	}
 	return "https://www.googleapis.com/calendar/v3/calendars/" +
 		url.QueryEscape(strings.TrimSpace(calendarID)) +
 		"/events?key=" + url.QueryEscape(strings.TrimSpace(apiKey)) +

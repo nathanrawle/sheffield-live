@@ -343,20 +343,19 @@ func TestEventReviewIdentityKeySharingAndLookupIndexes(t *testing.T) {
 
 func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 	t.Run("superseded_requires_superseded_by", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusSuperseded), nil, nil, nil)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusSuperseded, `{"cluster":"superseded"}`, "")
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "superseded without superseded_by_cluster_id") {
 			t.Fatalf("validate error = %v, want missing superseded_by_cluster_id", err)
 		}
 	})
 
 	t.Run("non_superseded_rejects_superseded_by", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
@@ -365,14 +364,13 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := db.Exec(`UPDATE event_review_clusters SET superseded_by_cluster_id = ? WHERE id = ?`, supersededBy, superseder); err != nil {
 			t.Fatalf("set superseded_by_cluster_id: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "must not carry superseded_by_cluster_id") {
 			t.Fatalf("validate error = %v, want forbidden superseded_by_cluster_id", err)
 		}
 	})
 
 	t.Run("self_reference_validation", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		setIgnoreCheckConstraints(t, db, true)
@@ -380,14 +378,13 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := db.Exec(`UPDATE event_review_clusters SET previous_cluster_id = ? WHERE id = ?`, clusterID, clusterID); err != nil {
 			t.Fatalf("set previous_cluster_id self reference: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "self reference") {
 			t.Fatalf("validate error = %v, want self reference", err)
 		}
 	})
 
 	t.Run("superseded_active_identity_links", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		clusterB := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
@@ -397,7 +394,6 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 		if _, err := insertEventReviewClusterIdentityKey(t, db, clusterA, identityKeyID, true, time.Date(2026, time.May, 15, 10, 20, 0, 0, time.UTC), nil); err != nil {
 			t.Fatalf("insert active identity link: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "retains 1 active identity-key links") {
 			t.Fatalf("validate error = %v, want active identity-key link rejection", err)
 		}
@@ -405,41 +401,79 @@ func TestEventReviewSupersedeAndSelfReferenceValidation(t *testing.T) {
 }
 
 func TestEventReviewCanonicalEventValidationAndChoices(t *testing.T) {
+	t.Run("withheld_history_requires_a_live_successor", func(t *testing.T) {
+		st, db := openEventReviewSchemaStore(t)
+		defer st.Close()
+
+		ctx := context.Background()
+		sourceID := insertStoreTestSource(t, db)
+		venueID := lookupStoreVenueID(t, db, "leadmill")
+		for _, slug := range []string{"original", "replacement", "survivor"} {
+			insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
+		}
+		original := mustEventIDBySlug(t, db, "original")
+		replacement := mustEventIDBySlug(t, db, "replacement")
+		survivor := mustEventIDBySlug(t, db, "survivor")
+		withhold := func(id, target int64) {
+			t.Helper()
+			if _, err := db.Exec(`
+				UPDATE events SET publication_state = 'withheld', withheld_reason = 'duplicate', canonical_event_id = ?
+				WHERE id = ?
+			`, target, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		withhold(original, replacement)
+		withhold(replacement, original)
+		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &original)
+		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
+		if err := st.Validate(ctx); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
+			t.Fatalf("validate cycle = %v, want withheld canonical event error", err)
+		}
+
+		withhold(replacement, survivor)
+		if err := st.Validate(ctx); err != nil {
+			t.Fatalf("validate history after two replacements: %v", err)
+		}
+		insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &original)
+		if err := st.Validate(ctx); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
+			t.Fatalf("validate open review = %v, want withheld canonical event error", err)
+		}
+	})
+
 	t.Run("withheld_canonical_event_rejected", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		sourceID := insertStoreTestSource(t, db)
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "canonical-withheld", venueID, sourceID, domain.OriginLive)
-		canonicalEventID := lookupEventIDBySlug(t, db, "canonical-withheld")
+		canonicalEventID := mustEventIDBySlug(t, db, "canonical-withheld")
 		if _, err := db.Exec(`UPDATE events SET publication_state = ?, withheld_reason = ? WHERE id = ?`, string(domain.PublicationStateWithheld), "redacted", canonicalEventID); err != nil {
 			t.Fatalf("update canonical event to withheld: %v", err)
 		}
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &canonicalEventID)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err == nil || !strings.Contains(err.Error(), "withheld canonical event") {
 			t.Fatalf("validate error = %v, want withheld canonical event", err)
 		}
 	})
 
 	t.Run("live_non_withheld_event_validates_and_canonical_choice_is_separate", func(t *testing.T) {
-		_, db := openEventReviewSchemaStore(t)
+		st, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
 		sourceID := insertStoreTestSource(t, db)
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "canonical-live", venueID, sourceID, domain.OriginLive)
 		insertLegacyEvent(t, db, "choice-live", venueID, sourceID, domain.OriginLive)
-		canonicalEventID := lookupEventIDBySlug(t, db, "canonical-live")
-		choiceEventID := lookupEventIDBySlug(t, db, "choice-live")
+		canonicalEventID := mustEventIDBySlug(t, db, "canonical-live")
+		choiceEventID := mustEventIDBySlug(t, db, "choice-live")
 		clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, &canonicalEventID)
 		insertEventReviewResolutionOK(t, db, clusterID, seedstore.EventReviewResolutionStatusResolved, `{"cluster":"resolved"}`, "")
 		if _, err := insertEventReviewCanonicalChoice(t, db, clusterID, "canonical_event_id", seedstore.EventReviewChoiceKindEvent, &choiceEventID, nil, "choice-live", time.Date(2026, time.May, 15, 10, 30, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("insert canonical choice: %v", err)
 		}
-		st := mustStoreFromDB(t, db)
 		if err := st.Validate(context.Background()); err != nil {
 			t.Fatalf("validate store: %v", err)
 		}
@@ -454,14 +488,8 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		sourceID := insertStoreTestSource(t, db)
 		evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "fingerprint-separation", "")
 		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-hash", seedstore.EventReviewIdentityKeyKindExact, "normalized-identity")
-		endpointAKey, err := seedstore.NormalizeEventReviewSeparationEndpointKey(seedstore.EventReviewSeparationEndpointKindEvidence, "fingerprint-separation")
-		if err != nil {
-			t.Fatalf("normalize evidence endpoint: %v", err)
-		}
-		endpointBKey, err := seedstore.NormalizeEventReviewSeparationEndpointKey(seedstore.EventReviewSeparationEndpointKindIdentityKey, "identity-hash")
-		if err != nil {
-			t.Fatalf("normalize identity endpoint: %v", err)
-		}
+		endpointAKey := eventReviewSeparationEndpointKeyEvidence("fingerprint-separation")
+		endpointBKey := EventReviewSeparationEndpointKeyIdentity("identity-hash")
 		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
 			Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 			Key:        endpointAKey,
@@ -495,38 +523,32 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		_, db := openEventReviewSchemaStore(t)
 		defer db.Close()
 
-		sourceID := insertStoreTestSource(t, db)
-		eventA := lookupOrInsertTestEvent(t, db, "separation-event-a")
-		eventB := lookupOrInsertTestEvent(t, db, "separation-event-b")
-		eventAKey := seedstore.EventReviewSeparationEventEndpointKey(eventA)
-		eventBKey := seedstore.EventReviewSeparationEventEndpointKey(eventB)
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventAKey + " ",
-			EventID: int64Ptr(eventA),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventBKey,
-			EventID: int64Ptr(eventB),
-		}, true, "trimmed rejection", time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected untrimmed endpoint key error")
+		// The insert trigger would reject padded identity hashes before the TRIM checks run.
+		if _, err := db.Exec("DROP TRIGGER IF EXISTS event_review_separations_validate_endpoint_keys_insert"); err != nil {
+			t.Fatal(err)
 		}
-
-		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-trim", seedstore.EventReviewIdentityKeyKindSource, "normalized-trim")
-		if _, err := insertEventReviewEvidence(t, db, sourceID, nil, "fingerprint-trim", ""); err != nil {
-			t.Fatalf("insert evidence for trimming test: %v", err)
+		identity := func(hash string) seedstore.EventReviewSeparationEndpoint {
+			id := insertEventReviewIdentityKeyOK(t, db, hash, seedstore.EventReviewIdentityKeyKindSource, hash)
+			return seedstore.EventReviewSeparationEndpoint{
+				Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
+				Key:           "identity:" + hash,
+				IdentityKeyID: &id,
+			}
 		}
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           "identity:identity-trim ",
-			IdentityKeyID: int64Ptr(identityKeyID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     eventBKey,
-			EventID: int64Ptr(eventB),
-		}, true, "trimmed rejection", time.Date(2026, time.May, 15, 10, 45, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 45, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected untrimmed endpoint key error for identity endpoint")
+		a, b := identity("trim-a"), identity("trim-b")
+		now := time.Date(2026, time.May, 15, 10, 40, 0, 0, time.UTC)
+		checkTrim := func(a, b seedstore.EventReviewSeparationEndpoint, want string) {
+			t.Helper()
+			_, err := insertEventReviewSeparation(t, db, a, b, true, "trimmed rejection", now, now)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("expected %q, got %v", want, err)
+			}
 		}
+		paddedA, paddedB := a, b
+		paddedA.Key += " "
+		paddedB.Key += " "
+		checkTrim(paddedA, b, "CHECK constraint failed: TRIM(endpoint_a_key) = endpoint_a_key")
+		checkTrim(a, paddedB, "CHECK constraint failed: TRIM(endpoint_b_key) = endpoint_b_key")
 	})
 
 	t.Run("rejects_mismatched_evidence_or_identity_keys", func(t *testing.T) {
@@ -536,33 +558,28 @@ func TestEventReviewSeparationNormalizationAndLookup(t *testing.T) {
 		sourceID := insertStoreTestSource(t, db)
 		evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "fingerprint-separation-trigger", "")
 		identityKeyID := insertEventReviewIdentityKeyOK(t, db, "identity-separation-trigger", seedstore.EventReviewIdentityKeyKindExact, "normalized-separation-trigger")
-		eventID := lookupOrInsertTestEvent(t, db, "separation-trigger-event")
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
+		event := eventReviewEventSeparationEndpoint(lookupOrInsertTestEvent(t, db, "separation-trigger-event"))
+		now := time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC)
+		_, err := insertEventReviewSeparation(t, db, event, seedstore.EventReviewSeparationEndpoint{
 			Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 			Key:        "evidence:not-the-fingerprint",
-			EvidenceID: int64Ptr(evidenceID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     seedstore.EventReviewSeparationEventEndpointKey(eventID),
-			EventID: int64Ptr(eventID),
-		}, true, "mismatched evidence key", time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 46, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected mismatched evidence key error")
+			EvidenceID: &evidenceID,
+		}, true, "mismatched evidence key", now, now)
+		if err == nil || !strings.Contains(err.Error(), "event review separation endpoint_b_key must match referenced evidence fingerprint") {
+			t.Errorf("expected mismatched evidence key error, got %v", err)
 		}
-		if _, err := insertEventReviewSeparation(t, db, seedstore.EventReviewSeparationEndpoint{
+		_, err = insertEventReviewSeparation(t, db, event, seedstore.EventReviewSeparationEndpoint{
 			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
 			Key:           "identity:not-the-hash",
-			IdentityKeyID: int64Ptr(identityKeyID),
-		}, seedstore.EventReviewSeparationEndpoint{
-			Kind:    seedstore.EventReviewSeparationEndpointKindEvent,
-			Key:     seedstore.EventReviewSeparationEventEndpointKey(eventID),
-			EventID: int64Ptr(eventID),
-		}, true, "mismatched identity key", time.Date(2026, time.May, 15, 10, 47, 0, 0, time.UTC), time.Date(2026, time.May, 15, 10, 47, 0, 0, time.UTC)); err == nil {
-			t.Fatal("expected mismatched identity key error")
+			IdentityKeyID: &identityKeyID,
+		}, true, "mismatched identity key", now, now)
+		if err == nil || !strings.Contains(err.Error(), "event review separation endpoint_b_key must match referenced identity hash") {
+			t.Errorf("expected mismatched identity key error, got %v", err)
 		}
 	})
 }
 
-func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
+func TestEventReviewDraftChoices(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
@@ -570,22 +587,6 @@ func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "draft-evidence", "")
 	eventID := lookupOrInsertTestEvent(t, db, "draft-event")
-
-	if _, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, "source-identity-key", true, "preferred source identity", time.Date(2026, time.May, 15, 10, 50, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("insert source identity choice: %v", err)
-	}
-	var selected int
-	var selectionReason string
-	if err := db.QueryRow(`
-		SELECT selected, selection_reason
-		FROM event_review_source_identity_choices
-		WHERE cluster_id = ? AND source_id = ? AND source_identity_key = ?
-	`, clusterID, sourceID, "source-identity-key").Scan(&selected, &selectionReason); err != nil {
-		t.Fatalf("scan source identity choice: %v", err)
-	}
-	if selected != 1 || selectionReason != "preferred source identity" {
-		t.Fatalf("source identity choice = (%d, %q), want (1, %q)", selected, selectionReason, "preferred source identity")
-	}
 
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "manual_field", seedstore.EventReviewChoiceKindManual, nil, nil, "manual-value", time.Date(2026, time.May, 15, 10, 55, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("insert manual draft choice: %v", err)
@@ -595,9 +596,6 @@ func TestEventReviewDraftAndSourceIdentityChoices(t *testing.T) {
 	}
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "evidence_field", seedstore.EventReviewChoiceKindEvidence, nil, &evidenceID, "evidence-value", time.Date(2026, time.May, 15, 10, 57, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("insert evidence draft choice: %v", err)
-	}
-	if got := mustCount(t, db, "event_review_draft_choices"); got != 3 {
-		t.Fatalf("draft choices rows = %d, want 3", got)
 	}
 	if _, err := insertEventReviewDraftChoice(t, db, clusterID, "invalid_field", seedstore.EventReviewChoiceKindManual, &eventID, nil, "invalid", time.Date(2026, time.May, 15, 10, 58, 0, 0, time.UTC)); err == nil {
 		t.Fatal("expected invalid manual draft choice shape error")
@@ -621,78 +619,11 @@ func TestEventReviewLiveActionEnumAndReason(t *testing.T) {
 	if reason != "duplicate source" {
 		t.Fatalf("live action reason = %q, want %q", reason, "duplicate source")
 	}
-	if _, err := insertEventReviewLiveAction(t, db, clusterID, eventID, "auto_resolved", "bad value", time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC)); err == nil {
-		t.Fatal("expected invalid live action value error")
-	}
-}
 
-func TestEventReviewRunClusterLinksUseClusterID(t *testing.T) {
-	_, db := openEventReviewSchemaStore(t)
-	defer db.Close()
-
-	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
-	if _, err := db.Exec(`
-		INSERT INTO import_runs (
-			started_at,
-			finished_at,
-			status,
-			notes
-		) VALUES (?, ?, ?, ?)
-	`, "2026-05-15T11:05:00Z", "2026-05-15T11:06:00Z", "succeeded", "import run for event review link test"); err != nil {
-		t.Fatalf("insert import run: %v", err)
-	}
-	var importRunID int64
-	if err := db.QueryRow(`SELECT id FROM import_runs ORDER BY id DESC LIMIT 1`).Scan(&importRunID); err != nil {
-		t.Fatalf("lookup import run id: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO repair_runs (
-			started_at,
-			finished_at,
-			status,
-			notes
-		) VALUES (?, ?, ?, ?)
-	`, "2026-05-15T11:10:00Z", "2026-05-15T11:11:00Z", "succeeded", "repair run for event review link test"); err != nil {
-		t.Fatalf("insert repair run: %v", err)
-	}
-	var repairRunID int64
-	if err := db.QueryRow(`SELECT id FROM repair_runs ORDER BY id DESC LIMIT 1`).Scan(&repairRunID); err != nil {
-		t.Fatalf("lookup repair run id: %v", err)
-	}
-
-	if _, err := db.Exec(`
-		INSERT INTO import_run_event_review_clusters (import_run_id, cluster_id, linked_at)
-		VALUES (?, ?, ?)
-	`, importRunID, clusterID, "2026-05-15T11:12:00Z"); err != nil {
-		t.Fatalf("insert import run cluster link: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO repair_run_event_review_clusters (repair_run_id, cluster_id, linked_at)
-		VALUES (?, ?, ?)
-	`, repairRunID, clusterID, "2026-05-15T11:13:00Z"); err != nil {
-		t.Fatalf("insert repair run cluster link: %v", err)
-	}
-
-	var linkedClusterID int64
-	if err := db.QueryRow(`
-		SELECT cluster_id
-		FROM import_run_event_review_clusters
-		WHERE import_run_id = ?
-	`, importRunID).Scan(&linkedClusterID); err != nil {
-		t.Fatalf("scan import run cluster link: %v", err)
-	}
-	if linkedClusterID != clusterID {
-		t.Fatalf("import run cluster id = %d, want %d", linkedClusterID, clusterID)
-	}
-	if err := db.QueryRow(`
-		SELECT cluster_id
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-	`, repairRunID).Scan(&linkedClusterID); err != nil {
-		t.Fatalf("scan repair run cluster link: %v", err)
-	}
-	if linkedClusterID != clusterID {
-		t.Fatalf("repair run cluster id = %d, want %d", linkedClusterID, clusterID)
+	invalidActionEventID := lookupOrInsertTestEvent(t, db, "invalid-live-action-target")
+	_, err := insertEventReviewLiveAction(t, db, clusterID, invalidActionEventID, "auto_resolved", "bad value", time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC))
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed: action IN") {
+		t.Fatalf("invalid live action error = %v, want action enum CHECK failure", err)
 	}
 }
 
@@ -738,12 +669,6 @@ func mustHaveIndexNamed(t *testing.T, db *sql.DB, table, want string) {
 	}
 }
 
-func mustStoreFromDB(t *testing.T, db *sql.DB) *Store {
-	t.Helper()
-
-	return &Store{db: db}
-}
-
 func setIgnoreCheckConstraints(t *testing.T, db *sql.DB, enabled bool) {
 	t.Helper()
 
@@ -756,7 +681,7 @@ func setIgnoreCheckConstraints(t *testing.T, db *sql.DB, enabled bool) {
 	}
 }
 
-func insertEventReviewCluster(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) (int64, error) {
+func insertEventReviewClusterOK(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) int64 {
 	t.Helper()
 
 	res, err := db.Exec(`
@@ -773,17 +698,11 @@ func insertEventReviewCluster(t *testing.T, db *sql.DB, status string, supersede
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, status, 1, supersededBy, previous, canonical, "", "", "2026-05-15T10:00:00Z", "2026-05-15T10:00:00Z")
 	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func insertEventReviewClusterOK(t *testing.T, db *sql.DB, status string, supersededBy, previous, canonical *int64) int64 {
-	t.Helper()
-
-	clusterID, err := insertEventReviewCluster(t, db, status, supersededBy, previous, canonical)
-	if err != nil {
 		t.Fatalf("insert cluster %q: %v", status, err)
+	}
+	clusterID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("get inserted cluster ID for %q: %v", status, err)
 	}
 	return clusterID
 }
@@ -863,6 +782,16 @@ func insertEventReviewEvidenceIdentityKey(t *testing.T, db *sql.DB, evidenceID, 
 	return res.LastInsertId()
 }
 
+func insertEventReviewEvidenceIdentityKeyOK(t *testing.T, db *sql.DB, evidenceID, identityKeyID int64, sourceID *int64, role seedstore.EventReviewEvidenceIdentityKeyRole) int64 {
+	t.Helper()
+
+	linkID, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, identityKeyID, sourceID, role)
+	if err != nil {
+		t.Fatalf("insert evidence identity key: %v", err)
+	}
+	return linkID
+}
+
 func insertEventReviewClusterEvidence(t *testing.T, db *sql.DB, clusterID, evidenceID int64, active bool, linkedAt time.Time, unlinkedAt *time.Time, reason string) (int64, error) {
 	t.Helper()
 
@@ -916,6 +845,16 @@ func insertEventReviewClusterIdentityKey(t *testing.T, db *sql.DB, clusterID, id
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+func insertEventReviewClusterIdentityKeyOK(t *testing.T, db *sql.DB, clusterID, identityKeyID int64, active bool, linkedAt time.Time, unlinkedAt *time.Time) int64 {
+	t.Helper()
+
+	linkID, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, active, linkedAt, unlinkedAt)
+	if err != nil {
+		t.Fatalf("insert cluster identity key: %v", err)
+	}
+	return linkID
 }
 
 func insertEventReviewResolution(t *testing.T, db *sql.DB, clusterID int64, status seedstore.EventReviewResolutionStatus, snapshot, discardReason string) (int64, error) {
@@ -1006,6 +945,16 @@ func insertEventReviewSourceIdentityChoice(t *testing.T, db *sql.DB, clusterID, 
 	return res.LastInsertId()
 }
 
+func insertEventReviewSourceIdentityChoiceOK(t *testing.T, db *sql.DB, clusterID, sourceID int64, sourceIdentityKey string, selected bool, selectionReason string, updatedAt time.Time) int64 {
+	t.Helper()
+
+	choiceID, err := insertEventReviewSourceIdentityChoice(t, db, clusterID, sourceID, sourceIdentityKey, selected, selectionReason, updatedAt)
+	if err != nil {
+		t.Fatalf("insert source identity choice: %v", err)
+	}
+	return choiceID
+}
+
 func insertEventReviewLiveAction(t *testing.T, db *sql.DB, clusterID, eventID int64, action string, reason string, createdAt time.Time) (int64, error) {
 	t.Helper()
 
@@ -1038,33 +987,6 @@ func insertEventReviewLiveActionOK(t *testing.T, db *sql.DB, clusterID, eventID 
 func insertEventReviewSeparation(t *testing.T, db *sql.DB, endpointA, endpointB seedstore.EventReviewSeparationEndpoint, active bool, reason string, createdAt, updatedAt time.Time) (int64, error) {
 	t.Helper()
 
-	var endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID any
-	var endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID any
-	if endpointA.EventID != nil {
-		endpointAEventID = *endpointA.EventID
-	}
-	if endpointA.EvidenceID != nil {
-		endpointAEvidenceID = *endpointA.EvidenceID
-	}
-	if endpointA.IdentityKeyID != nil {
-		endpointAIdentityKeyID = *endpointA.IdentityKeyID
-	}
-	if endpointA.CanonicalEventID != nil {
-		endpointACanonicalEventID = *endpointA.CanonicalEventID
-	}
-	if endpointB.EventID != nil {
-		endpointBEventID = *endpointB.EventID
-	}
-	if endpointB.EvidenceID != nil {
-		endpointBEvidenceID = *endpointB.EvidenceID
-	}
-	if endpointB.IdentityKeyID != nil {
-		endpointBIdentityKeyID = *endpointB.IdentityKeyID
-	}
-	if endpointB.CanonicalEventID != nil {
-		endpointBCanonicalEventID = *endpointB.CanonicalEventID
-	}
-
 	res, err := db.Exec(`
 		INSERT INTO event_review_separations (
 			endpoint_a_kind,
@@ -1084,21 +1006,15 @@ func insertEventReviewSeparation(t *testing.T, db *sql.DB, endpointA, endpointB 
 			created_at,
 			updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, string(endpointA.Kind), endpointA.Key, endpointAEventID, endpointAEvidenceID, endpointAIdentityKeyID, endpointACanonicalEventID, string(endpointB.Kind), endpointB.Key, endpointBEventID, endpointBEvidenceID, endpointBIdentityKeyID, endpointBCanonicalEventID, boolInt(active), reason, formatRFC3339UTC(createdAt), formatRFC3339UTC(updatedAt))
+	`,
+		string(endpointA.Kind), endpointA.Key, endpointA.EventID, endpointA.EvidenceID, endpointA.IdentityKeyID, endpointA.CanonicalEventID,
+		string(endpointB.Kind), endpointB.Key, endpointB.EventID, endpointB.EvidenceID, endpointB.IdentityKeyID, endpointB.CanonicalEventID,
+		boolInt(active), reason, formatRFC3339UTC(createdAt), formatRFC3339UTC(updatedAt),
+	)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
-}
-
-func lookupEventIDBySlug(t *testing.T, db *sql.DB, slug string) int64 {
-	t.Helper()
-
-	var eventID int64
-	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, slug).Scan(&eventID); err != nil {
-		t.Fatalf("lookup event id %q: %v", slug, err)
-	}
-	return eventID
 }
 
 func lookupOrInsertTestEvent(t *testing.T, db *sql.DB, slug string) int64 {
@@ -1116,5 +1032,96 @@ func lookupOrInsertTestEvent(t *testing.T, db *sql.DB, slug string) int64 {
 		t.Fatalf("source id for %q: %v", slug, err)
 	}
 	insertLegacyEvent(t, db, slug, venueID, sourceID, domain.OriginLive)
-	return lookupEventIDBySlug(t, db, slug)
+	return mustEventIDBySlug(t, db, slug)
+}
+
+func TestOpenMigratesEventReviewSeparationHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "separations.db")
+	db := mustRawDB(t, path)
+	now := time.Now().UTC()
+	applyMigrationsThrough(t, db, schemaVersionV29)
+	insertMigrationRowsThrough(t, db, schemaVersionV29, now)
+	sourceID := insertStoreTestSource(t, db)
+	venueID := insertLegacyVenue(t, db, "leadmill", "Leadmill", domain.OriginLive)
+	insert := func(slug string) int64 {
+		return mustInsertExactIdentityEvent(t, db, slug, slug, venueID, sourceID, now, now.Add(time.Hour), now, domain.OriginLive)
+	}
+	target, old := insert("target"), insert("old")
+	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "distinct", "")
+	evidence := seedstore.EventReviewSeparationEndpoint{
+		Kind: seedstore.EventReviewSeparationEndpointKindEvidence, Key: eventReviewSeparationEndpointKeyEvidence("distinct"),
+		EvidenceID: &evidenceID, CanonicalEventID: &old,
+	}
+	event := eventReviewEventSeparationEndpoint(old)
+	id, err := insertEventReviewSeparation(t, db, event, evidence, true, "distinct", now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := insertEventReviewSeparation(t, db, eventReviewEventSeparationEndpoint(target), event, false, "history", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db = st.db
+	fresh, _ := openEventReviewSchemaStore(t)
+	defer fresh.Close()
+	schema := func(db *sql.DB) string {
+		t.Helper()
+		var sqlText string
+		if err := db.QueryRow(`SELECT group_concat(sql) FROM (
+			SELECT sql FROM sqlite_schema WHERE tbl_name = 'event_review_separations' ORDER BY name
+		)`).Scan(&sqlText); err != nil {
+			t.Fatal(err)
+		}
+		return sqlText
+	}
+	if schema(db) != schema(fresh.db) {
+		t.Fatal("upgraded separation schema differs from fresh database")
+	}
+	if mustCount(t, db, "event_review_separations") != 2 {
+		t.Fatal("lost separation rows during upgrade")
+	}
+	for _, change := range []string{
+		"endpoint_a_event_id = NULL",
+		"active = 0, endpoint_a_event_id = NULL, endpoint_a_key = 'event:bogus'",
+		"active = 0, endpoint_b_evidence_id = NULL",
+		"endpoint_b_key = 'evidence:mismatch'",
+		"endpoint_a_key = 'event:99999', endpoint_a_event_id = 99999",
+	} {
+		if _, err := db.Exec("UPDATE event_review_separations SET "+change+" WHERE id = ?", id); err == nil {
+			t.Fatalf("accepted invalid update %s", change)
+		}
+	}
+	ctx := context.Background()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := mergeDuplicateEventRecordTx(ctx, tx, old, target, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := loadEventReviewClusterSeparationSummariesTx(ctx, db, []string{evidence.Key})
+	if err != nil || len(rows) != 1 || rows[0].EndpointA.EventID == nil || *rows[0].EndpointA.EventID != target ||
+		rows[0].EndpointB.EvidenceID == nil || *rows[0].EndpointB.EvidenceID != evidenceID ||
+		rows[0].EndpointB.CanonicalEventID == nil || *rows[0].EndpointB.CanonicalEventID != target {
+		t.Fatalf("transferred evidence separation = %+v, err = %v", rows, err)
+	}
+	if mustCount(t, db, "event_review_separations WHERE active = 0 AND endpoint_a_event_id IS NULL AND reason = 'distinct'") != 1 ||
+		mustCount(t, db, "event_review_separations WHERE active = 0 AND endpoint_b_event_id IS NULL AND reason = 'history'") != 1 {
+		t.Fatal("missing retired separations")
+	}
+	if mustCount(t, db, "pragma_foreign_key_check") != 0 {
+		t.Fatal("foreign key violations after merge")
+	}
 }

@@ -29,37 +29,38 @@ func TestNetworkSheffieldDetailLinksExtractEventPages(t *testing.T) {
 
 func TestNetworkSheffieldDetailPageParsesNetworkAndRoomLabels(t *testing.T) {
 	tests := []struct {
-		name          string
-		pageURL       string
-		fixture       string
-		wantSummary   string
-		wantLocation  string
-		wantRoomText  string
-		wantRoomSlugs string
-		wantUID       string
+		name         string
+		pageURL      string
+		fixture      string
+		wantSummary  string
+		wantLocation string
+		wantRoomText string
+		wantRooms    []RoomCandidate
+		wantUID      string
 	}{
 		{
-			name:          "room",
-			pageURL:       "https://www.networksheffield.co.uk/event/godeth-network-sheffield/",
-			fixture:       "network_sheffield_detail_room.html",
-			wantSummary:   "GODETH | Network 3",
-			wantLocation:  "Network",
-			wantRoomText:  "Network 3",
-			wantRoomSlugs: "network-3",
-			wantUID:       "https://www.networksheffield.co.uk/event/godeth-network-sheffield/",
+			name:         "room",
+			pageURL:      "https://www.networksheffield.co.uk/event/godeth-network-sheffield/",
+			fixture:      "network_sheffield_detail_room.html",
+			wantSummary:  "GODETH | Network 3",
+			wantLocation: "Network",
+			wantRoomText: "Network 3",
+			wantRooms:    []RoomCandidate{{Slug: "network-3", Name: "Network 3"}},
+			wantUID:      "https://www.networksheffield.co.uk/event/godeth-network-sheffield/",
 		},
 		{
-			name:          "plain",
-			pageURL:       "https://www.networksheffield.co.uk/event/park-drive/",
-			fixture:       "network_sheffield_detail_plain.html",
-			wantSummary:   "Park Drive",
-			wantLocation:  "Network",
-			wantRoomText:  "",
-			wantRoomSlugs: "",
-			wantUID:       "https://www.networksheffield.co.uk/event/park-drive/",
+			name:         "plain",
+			pageURL:      "https://www.networksheffield.co.uk/event/park-drive/",
+			fixture:      "network_sheffield_detail_plain.html",
+			wantSummary:  "Park Drive",
+			wantLocation: "Network",
+			wantRoomText: "",
+			wantRooms:    nil,
+			wantUID:      "https://www.networksheffield.co.uk/event/park-drive/",
 		},
 	}
 
+	catalog := mustLoadRepoCatalog(t)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			result := ParseNetworkSheffieldDetailPage(tc.pageURL, readFixture(t, tc.fixture))
@@ -83,7 +84,7 @@ func TestNetworkSheffieldDetailPageParsesNetworkAndRoomLabels(t *testing.T) {
 			if got, want := candidate.RoomText, tc.wantRoomText; got != want {
 				t.Fatalf("room text = %q, want %q", got, want)
 			}
-			if got, want := candidate.Rooms, roomCandidatesFromSlugs(tc.wantRoomSlugs); !reflect.DeepEqual(got, want) {
+			if got, want := candidate.Rooms, tc.wantRooms; !reflect.DeepEqual(got, want) {
 				t.Fatalf("rooms = %#v, want %#v", got, want)
 			}
 			if got, want := candidate.UID, tc.wantUID; got != want {
@@ -92,7 +93,7 @@ func TestNetworkSheffieldDetailPageParsesNetworkAndRoomLabels(t *testing.T) {
 			if got, want := candidate.URL, tc.pageURL; got != want {
 				t.Fatalf("url = %q, want %q", got, want)
 			}
-			if got, want := VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
+			if got, want := catalog.VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
 				t.Fatalf("venue slug = %q, want %q", got, want)
 			}
 		})
@@ -129,7 +130,8 @@ func TestNetworkSheffieldDetailPageMapsAllExplicitRoomLabels(t *testing.T) {
 			if got, want := candidate.RoomText, tc.label; got != want {
 				t.Fatalf("room text = %q, want %q", got, want)
 			}
-			if got, want := candidate.Rooms, roomCandidatesFromSlugs(tc.slug); !reflect.DeepEqual(got, want) {
+			wantRooms := []RoomCandidate{{Slug: tc.slug, Name: tc.label}}
+			if got, want := candidate.Rooms, wantRooms; !reflect.DeepEqual(got, want) {
 				t.Fatalf("rooms = %#v, want %#v", got, want)
 			}
 		})
@@ -175,6 +177,7 @@ func TestNetworkSheffieldDetailPageDoesNotCreateRoomsForWholeVenueWording(t *tes
 }
 
 func TestNetworkSheffieldDetailPageAcceptsNetworkSheffieldVenueLabel(t *testing.T) {
+	catalog := mustLoadRepoCatalog(t)
 	body := networkSheffieldDetailFixture(
 		"Network Sheffield Launch Party",
 		"Network Sheffield",
@@ -197,53 +200,46 @@ func TestNetworkSheffieldDetailPageAcceptsNetworkSheffieldVenueLabel(t *testing.
 	if got, want := candidate.Summary, "Network Sheffield Launch Party"; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
-	if got, want := VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
+	if got, want := catalog.VenueSlugForSourceLocation(NetworkSheffieldSource, candidate.Location), networkVenueSlug; got != want {
 		t.Fatalf("venue slug = %q, want %q", got, want)
 	}
 }
 
 func TestNetworkSheffieldDetailPageRejectsAdjacentAndUnknownVenues(t *testing.T) {
 	tests := []struct {
-		name        string
-		title       string
-		venue       string
-		wantSummary string
+		name  string
+		title string
+		venue string
 	}{
 		{
-			name:        "arundel emporium",
-			title:       "As It Is - Album Launch Show - Matinee | Arundel Emporium",
-			venue:       "The Arundel Emporium",
-			wantSummary: "As It Is - Album Launch Show - Matinee | Arundel Emporium",
+			name:  "arundel emporium",
+			title: "As It Is - Album Launch Show - Matinee | Arundel Emporium",
+			venue: "The Arundel Emporium",
 		},
 		{
-			name:        "earls yard",
-			title:       "Example | Earl's Yard",
-			venue:       "Earl's Yard",
-			wantSummary: "Example | Earl's Yard",
+			name:  "earls yard",
+			title: "Example | Earl's Yard",
+			venue: "Earl's Yard",
 		},
 		{
-			name:        "record junkee",
-			title:       "Example | Record Junkee",
-			venue:       "Record Junkee",
-			wantSummary: "Example | Record Junkee",
+			name:  "record junkee",
+			title: "Example | Record Junkee",
+			venue: "Record Junkee",
 		},
 		{
-			name:        "unknown venue",
-			title:       "Example | Somewhere Else",
-			venue:       "Somewhere Else",
-			wantSummary: "Example | Somewhere Else",
+			name:  "unknown venue",
+			title: "Example | Somewhere Else",
+			venue: "Somewhere Else",
 		},
 		{
-			name:        "unknown venue with network title",
-			title:       "Network Sheffield Presents Example",
-			venue:       "Somewhere Else",
-			wantSummary: "Network Sheffield Presents Example",
+			name:  "unknown venue with network title",
+			title: "Network Sheffield Presents Example",
+			venue: "Somewhere Else",
 		},
 		{
-			name:        "unknown venue with network room title",
-			title:       "Example | Network 3",
-			venue:       "Somewhere Else",
-			wantSummary: "Example | Network 3",
+			name:  "unknown venue with network room title",
+			title: "Example | Network 3",
+			venue: "Somewhere Else",
 		},
 	}
 
@@ -260,7 +256,7 @@ func TestNetworkSheffieldDetailPageRejectsAdjacentAndUnknownVenues(t *testing.T)
 			if got, want := len(result.Skips), 1; got != want {
 				t.Fatalf("skips = %d, want %d", got, want)
 			}
-			if got, want := result.Skips[0].Summary, tc.wantSummary; got != want {
+			if got, want := result.Skips[0].Summary, tc.title; got != want {
 				t.Fatalf("skip summary = %q, want %q", got, want)
 			}
 			if got, want := result.Skips[0].Reason, "unsupported venue"; got != want {
@@ -553,7 +549,8 @@ func TestReplayImportRunRebuildsNetworkSheffieldReportFromLinkedDetailSnapshots(
 	if got, want := roomCalendar.Candidates[0].RoomText, "Network 3"; got != want {
 		t.Fatalf("room text = %q, want %q", got, want)
 	}
-	if got, want := roomCalendar.Candidates[0].Rooms, roomCandidatesFromSlugs("network-3"); !reflect.DeepEqual(got, want) {
+	wantRooms := []RoomCandidate{{Slug: "network-3", Name: "Network 3"}}
+	if got, want := roomCalendar.Candidates[0].Rooms, wantRooms; !reflect.DeepEqual(got, want) {
 		t.Fatalf("rooms = %#v, want %#v", got, want)
 	}
 	if got, want := roomCalendar.Candidates[0].UID, godethURL; got != want {
@@ -610,21 +607,4 @@ func networkSheffieldDetailFixture(title, venue, externalURL, description string
     </h1>
   </body>
 </html>`, title, title, externalURL, description, venue, externalURL, title, title))
-}
-
-func roomCandidatesFromSlugs(value string) []RoomCandidate {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil
-	}
-	switch value {
-	case "network-1":
-		return []RoomCandidate{{Slug: "network-1", Name: "Network 1"}}
-	case "network-2":
-		return []RoomCandidate{{Slug: "network-2", Name: "Network 2"}}
-	case "network-3":
-		return []RoomCandidate{{Slug: "network-3", Name: "Network 3"}}
-	default:
-		return nil
-	}
 }

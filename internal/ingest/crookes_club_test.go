@@ -75,6 +75,40 @@ func TestParseCrookesClubSourcePageParsesHomepageMusicEventAndSkipsNonMusic(t *t
 	}
 }
 
+func TestCrookesClubHomepageWholeWords(t *testing.T) {
+	for _, tc := range []struct {
+		title, body, reason string
+	}{
+		{"The Liverpool Beatles Tribute", "Live in concert", ""},
+		{"Kat Eaton", "With support from Blackpool", ""},
+		{"Pool Night", "Club championship", "non-music social event"},
+		{"Club Night", "Tonight: POOL!", "non-music social event"},
+		{"Pool Night", "Plus CoMeDy!", "comedy"},
+		{"Comedy Night", "England vs France", "non-music social event"},
+	} {
+		t.Run(tc.title+" "+tc.body, func(t *testing.T) {
+			raw := []byte(`<h2>Upcoming Dates For Your Diary</h2>
+				<h4>` + tc.title + `</h4><p>` + tc.body + `</p>
+				<p>Thursday 31st December 2026</p><p>8pm</p>
+				<h2>What We Offer</h2>`)
+			result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/", raw, 20)
+			if len(result.Errors) != 0 {
+				t.Fatalf("errors = %v", result.Errors)
+			}
+			if tc.reason == "" {
+				if len(result.Skips) != 0 || len(result.Candidates) != 1 || result.Candidates[0].Summary != tc.title {
+					t.Fatalf("expected music card, got %+v", result)
+				}
+				return
+			}
+			want := ParseSkip{Summary: tc.title, Reason: tc.reason, Filtered: true}
+			if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0] != want {
+				t.Fatalf("expected skip %+v, got %+v", want, result)
+			}
+		})
+	}
+}
+
 func TestCrookesClubHomepageCardsWithoutStartTimes(t *testing.T) {
 	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/", readFixture(t, "crookes_club_home_cards.html"), 20)
 	if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 3 {
@@ -142,6 +176,15 @@ func TestCrookesClubUnrecognizedRowsAreNotFiltered(t *testing.T) {
 		if skip.Filtered {
 			t.Errorf("unexpected intentional exclusion: %+v", skip)
 		}
+	}
+}
+
+func TestCrookesClubLoungeTrailingDateWithoutArtist(t *testing.T) {
+	raw := []byte(`<h4>Upcoming Artistes</h4><p>Saturday 12th September 2026</p><p>Copyright</p>`)
+	result := ParseCrookesClubSourcePage("https://crookesclub.co.uk/lounge-live-music", raw, 20)
+	if len(result.Errors) != 0 || len(result.Candidates) != 0 || len(result.Skips) != 1 ||
+		result.Skips[0].Filtered || result.Skips[0].Reason != "missing artist" {
+		t.Fatalf("unexpected result: %+v", result)
 	}
 }
 

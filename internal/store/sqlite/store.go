@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,8 @@ const (
 	schemaVersionV27     = 27
 	schemaVersionV28     = 28
 	schemaVersionV29     = 29
-	schemaVersionCurrent = schemaVersionV29
+	schemaVersionV30     = 30
+	schemaVersionCurrent = schemaVersionV30
 	rfc3339Timestamp     = time.RFC3339
 	foreignKeysPragma    = "PRAGMA foreign_keys = ON"
 )
@@ -87,6 +89,7 @@ var migrations = []struct {
 	{version: schemaVersionV27, path: "migrations/0027_event_review_cluster_staging_key.sql"},
 	{version: schemaVersionV28, path: "migrations/0028_import_run_snapshot_retention.sql"},
 	{version: schemaVersionV29, path: "migrations/0029_event_source_images.sql"},
+	{version: schemaVersionV30, path: "migrations/0030_event_review_separation_history.sql"},
 }
 
 //go:embed migrations/*.sql
@@ -107,6 +110,11 @@ type queryer interface {
 
 type execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+type execQueryer interface {
+	execer
+	queryer
 }
 
 func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store, err error) {
@@ -162,7 +170,11 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 		_ = tx.Rollback()
 	}()
 
-	if err := migrate(ctx, tx); err != nil {
+	previousVersion, err := schemaVersion(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite store %q: read schema version: %w", path, err)
+	}
+	if err := migrate(ctx, tx, previousVersion); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: migrate: %w", path, err)
 	}
 	if err := bootstrapIfEmpty(ctx, tx); err != nil {
@@ -180,17 +192,17 @@ func Open(path string, sourceMetadata ...ingest.SourceMetadataLookup) (st *Store
 	if err := backfillUnit2Schema(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: backfill unit 2 schema: %w", path, err)
 	}
-	if err := auditCanonicalEqualTimeEnds(ctx, tx); err != nil {
-		return nil, fmt.Errorf("open sqlite store %q: audit canonical equal-time ends: %w", path, err)
-	}
 	if err := syncGenreDefaultsTx(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: sync genre defaults: %w", path, err)
 	}
-	if err := backfillEventGenresTx(ctx, tx); err != nil {
+	if err := recomputeAllEventGenresTx(ctx, tx, time.Now().UTC()); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: backfill event genres: %w", path, err)
 	}
-	if err := backfillEventSourceImagesTx(ctx, tx); err != nil {
-		return nil, fmt.Errorf("open sqlite store %q: backfill event source images: %w", path, err)
+	// Resolved review payloads can predate edits and removals made after migration 0029.
+	if previousVersion < schemaVersionV29 {
+		if err := backfillEventSourceImagesTx(ctx, tx); err != nil {
+			return nil, fmt.Errorf("open sqlite store %q: backfill event source images: %w", path, err)
+		}
 	}
 	if err := validate(ctx, tx); err != nil {
 		return nil, fmt.Errorf("open sqlite store %q: validate store: %w", path, err)
@@ -231,33 +243,7 @@ func (s *Store) ListEvents(ctx context.Context) ([]domain.Event, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
-	events, err := loadEvents(ctx, s.db, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	events, err := loadEvents(ctx, s.db, eventSelect+`
 		ORDER BY e.start_at, e.slug
 	`)
 	if err != nil {
@@ -411,33 +397,7 @@ func (s *Store) ListEventsForVenue(ctx context.Context, venueSlug string) ([]dom
 	if s == nil || s.db == nil {
 		return nil, errors.New("sqlite store is not open")
 	}
-	events, err := loadEvents(ctx, s.db, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	events, err := loadEvents(ctx, s.db, eventSelect+`
 		WHERE v.slug = ?
 		ORDER BY e.start_at, e.slug
 	`, venueSlug)
@@ -466,11 +426,7 @@ func (s *Store) Ready(ctx context.Context) error {
 	return nil
 }
 
-func migrate(ctx context.Context, tx *sql.Tx) error {
-	version, err := schemaVersion(ctx, tx)
-	if err != nil {
-		return err
-	}
+func migrate(ctx context.Context, tx *sql.Tx, version int) error {
 	if version > schemaVersionCurrent {
 		return fmt.Errorf("database schema version %d is newer than supported version %d; reset or recreate the local DB", version, schemaVersionCurrent)
 	}
@@ -480,7 +436,7 @@ func migrate(ctx context.Context, tx *sql.Tx) error {
 	if err := reconcileRebasedEventImageMigrations(ctx, tx, version); err != nil {
 		return err
 	}
-	version, err = schemaVersion(ctx, tx)
+	version, err := schemaVersion(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -637,43 +593,8 @@ func bootstrapIfEmpty(ctx context.Context, tx *sql.Tx) error {
 
 func bootstrapSeedData(ctx context.Context, tx *sql.Tx) error {
 	seed := seedstore.NewSeedStore()
-	venueIDs := make(map[string]int64, len(seed.Venues()))
 	for _, venue := range seed.Venues() {
-		id, err := insertVenue(ctx, tx, venue)
-		if err != nil {
-			return err
-		}
-		venueIDs[venue.Slug] = id
-	}
-
-	type sourceKey struct {
-		name string
-		url  string
-	}
-	sourceIDs := make(map[sourceKey]int64)
-	for _, event := range seed.Events() {
-		key := sourceKey{name: event.SourceName, url: event.SourceURL}
-		if _, ok := sourceIDs[key]; ok {
-			continue
-		}
-		id, err := insertSource(ctx, tx, event.SourceName, event.SourceURL)
-		if err != nil {
-			return err
-		}
-		sourceIDs[key] = id
-	}
-
-	for _, event := range seed.Events() {
-		venueID, ok := venueIDs[event.VenueSlug]
-		if !ok {
-			return fmt.Errorf("bootstrap seed data: missing venue %q for event %q", event.VenueSlug, event.Slug)
-		}
-		key := sourceKey{name: event.SourceName, url: event.SourceURL}
-		sourceID, ok := sourceIDs[key]
-		if !ok {
-			return fmt.Errorf("bootstrap seed data: missing source %q for event %q", event.SourceName, event.Slug)
-		}
-		if err := insertEvent(ctx, tx, event, venueID, sourceID); err != nil {
+		if _, err := insertVenue(ctx, tx, venue); err != nil {
 			return err
 		}
 	}
@@ -703,62 +624,11 @@ func insertVenue(ctx context.Context, tx execer, venue domain.Venue) (int64, err
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO venues (slug, name, address, neighbourhood, description, website, validation_state, coverage_kind, coverage_note, origin)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, venue.Slug, venue.Name, venue.Address, venue.Neighbourhood, venue.Description, venue.Website, string(normalizedValidationState(venue.ValidationState)), normalizedCoverageKind(venue), strings.TrimSpace(venue.CoverageNote), string(venue.Origin))
+	`, venue.Slug, venue.Name, venue.Address, venue.Neighbourhood, venue.Description, venue.Website, string(normalizedValidationState(venue.ValidationState)), normalizedCoverageKindValue(string(venue.CoverageKind)), strings.TrimSpace(venue.CoverageNote), string(venue.Origin))
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
-}
-
-func insertSource(ctx context.Context, tx execer, name, url string) (int64, error) {
-	res, err := tx.ExecContext(ctx, `
-		INSERT INTO sources (name, url)
-		VALUES (?, ?)
-	`, name, url)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func insertEvent(ctx context.Context, tx execer, event domain.Event, venueID, sourceID int64) error {
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO events (
-			slug,
-			venue_id,
-			source_id,
-			name,
-			start_at,
-			end_at,
-			genre,
-			status,
-			description,
-			image_url,
-			image_source_url,
-			image_alt,
-			image_width,
-			image_height,
-			image_focus_x,
-			image_focus_y,
-			official_listing_url,
-			calendar_url,
-			last_checked_at,
-			origin,
-			publication_state
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, event.Slug, venueID, sourceID, event.Name,
-		formatRFC3339UTC(event.Start),
-		nullableRFC3339UTC(event.End),
-		event.Genre, event.Status, event.Description,
-		event.ImageURL, event.ImageSourceURL, event.ImageAlt, event.ImageWidth, event.ImageHeight,
-		normalizedImageFocusValue(event.ImageFocusX),
-		normalizedImageFocusValue(event.ImageFocusY),
-		event.OfficialListingURL,
-		event.CalendarURL,
-		formatRFC3339UTC(event.LastChecked),
-		string(event.Origin),
-		string(normalizedPublicationState(event.PublicationState)))
-	return err
 }
 
 func validate(ctx context.Context, q queryer) error {
@@ -789,33 +659,7 @@ func validate(ctx context.Context, q queryer) error {
 	if err := auditCanonicalEqualTimeEnds(ctx, q); err != nil {
 		return err
 	}
-	if _, err := loadEvents(ctx, q, `
-		SELECT
-			e.slug,
-			e.name,
-			v.slug,
-			e.start_at,
-			e.end_at,
-			e.genre,
-			e.status,
-			e.description,
-			e.image_url,
-			e.image_source_url,
-			e.image_alt,
-			e.image_width,
-			e.image_height,
-			e.image_focus_x,
-			e.image_focus_y,
-			s.name,
-			s.url,
-			COALESCE(e.official_listing_url, ''),
-			COALESCE(e.calendar_url, ''),
-			e.last_checked_at,
-			e.origin,
-			e.publication_state
-		FROM events e
-		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+	if _, err := loadEvents(ctx, q, eventSelect+`
 		ORDER BY e.start_at, e.slug
 	`); err != nil {
 		return err
@@ -825,25 +669,21 @@ func validate(ctx context.Context, q queryer) error {
 
 func validateDanglingVenueRefs(ctx context.Context, q queryer) error {
 	row := q.QueryRowContext(ctx, `
-		SELECT e.slug, v.slug
+		SELECT e.slug, COALESCE(e.venue_id, 'NULL')
 		FROM events e
 		LEFT JOIN venues v ON v.id = e.venue_id
 		WHERE v.id IS NULL
 		ORDER BY e.id
 		LIMIT 1
 	`)
-	var eventSlug string
-	var venueSlug string
-	switch err := row.Scan(&eventSlug, &venueSlug); {
+	var eventSlug, venueID string
+	switch err := row.Scan(&eventSlug, &venueID); {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
 	}
-	if venueSlug == "" {
-		venueSlug = "<missing>"
-	}
-	return fmt.Errorf("event %q references missing venue %q", eventSlug, venueSlug)
+	return fmt.Errorf("event %q references missing venue ID %s", eventSlug, venueID)
 }
 
 func validateDanglingSourceRefs(ctx context.Context, q queryer) error {
@@ -1029,32 +869,7 @@ func loadVenueBySlug(ctx context.Context, q queryer, slug string) (domain.Venue,
 	return venue, true, nil
 }
 
-func loadEvents(ctx context.Context, q queryer, query string, args ...any) ([]domain.Event, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	events := []domain.Event{}
-	for rows.Next() {
-		event, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := hydrateEventRooms(ctx, q, events); err != nil {
-		return nil, err
-	}
-	return events, nil
-}
-
-func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event, bool, error) {
-	events, err := loadEvents(ctx, q, `
+const eventSelect = `
 		SELECT
 			e.slug,
 			e.name,
@@ -1080,7 +895,34 @@ func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event,
 			e.publication_state
 		FROM events e
 		JOIN venues v ON v.id = e.venue_id
-		JOIN sources s ON s.id = e.source_id
+		JOIN sources s ON s.id = e.source_id`
+
+func loadEvents(ctx context.Context, q queryer, query string, args ...any) ([]domain.Event, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events := []domain.Event{}
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := hydrateEventRooms(ctx, q, events); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func loadEventBySlug(ctx context.Context, q queryer, slug string) (domain.Event, bool, error) {
+	events, err := loadEvents(ctx, q, eventSelect+`
 		WHERE e.slug = ?
 		LIMIT 1
 	`, slug)
@@ -1154,17 +996,10 @@ func appendUniqueString(values []string, candidate string) []string {
 }
 
 func normalizedImageFocus(x, y int) ingest.ImageFocus {
-	if x == 0 && y == 0 {
-		return ingest.ImageFocus{}
-	}
 	return ingest.ImageFocus{
 		X: ingest.NormalizeExplicitImageFocusValue(x),
 		Y: ingest.NormalizeExplicitImageFocusValue(y),
 	}
-}
-
-func normalizedImageFocusValue(value int) int {
-	return ingest.NormalizeExplicitImageFocusValue(value)
 }
 
 type decoratedEventLinks struct {
@@ -1335,11 +1170,12 @@ func readMigration(path string) (string, error) {
 }
 
 func dsnForPath(path string) string {
-	slashed := filepath.ToSlash(path)
-	if filepath.IsAbs(path) {
-		return "file://" + slashed + "?_pragma=foreign_keys(1)"
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "_pragma=foreign_keys(1)"}
+	if !filepath.IsAbs(path) {
+		// Keep relative paths in SQLite's file:path form without a leading slash.
+		u.Opaque = u.EscapedPath()
 	}
-	return "file:" + slashed + "?_pragma=foreign_keys(1)"
+	return u.String()
 }
 
 func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
@@ -1349,7 +1185,6 @@ func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT
 			e.id,
-			e.slug,
 			v.slug,
 			s.name,
 			EXISTS(
@@ -1375,11 +1210,10 @@ func backfillCanonicalUnknownEnds(ctx context.Context, tx interface {
 	var ids []int64
 	for rows.Next() {
 		var eventID int64
-		var eventSlug string
 		var venueSlug string
 		var sourceName string
 		var authoritative int
-		if err := rows.Scan(&eventID, &eventSlug, &venueSlug, &sourceName, &authoritative); err != nil {
+		if err := rows.Scan(&eventID, &venueSlug, &sourceName, &authoritative); err != nil {
 			return err
 		}
 		if authoritative != 1 {
@@ -1486,10 +1320,6 @@ func backfillEventPublicLinks(ctx context.Context, tx interface {
 		}
 	}
 	return nil
-}
-
-func normalizedCoverageKind(venue domain.Venue) string {
-	return normalizedCoverageKindValue(string(venue.CoverageKind))
 }
 
 func normalizedCoverageKindValue(value string) string {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 
 	"sheffield-live/internal/domain"
 )
@@ -122,9 +121,7 @@ func NewSeedStore() *Store {
 		},
 	}
 
-	events := []domain.Event{}
-
-	return NewStore(venues, events)
+	return NewStore(venues, nil)
 }
 
 func (s *Store) Venues() []domain.Venue {
@@ -161,11 +158,6 @@ func (s *Store) LoadVenueBySlug(_ context.Context, slug string) (domain.Venue, b
 		}
 	}
 	return domain.Venue{}, false, nil
-}
-
-func (s *Store) EventBySlug(slug string) (domain.Event, bool) {
-	event, ok, _ := s.LoadEventBySlug(context.Background(), slug)
-	return event, ok
 }
 
 func (s *Store) LoadEventBySlug(_ context.Context, slug string) (domain.Event, bool, error) {
@@ -206,13 +198,6 @@ func (s *Store) Validate(_ context.Context) error {
 
 func (s *Store) Ready(context.Context) error {
 	return nil
-}
-
-func VenueCoverageKind(venue domain.Venue) domain.CoverageKind {
-	if strings.TrimSpace(string(venue.CoverageKind)) == "" {
-		return domain.CoverageKindVenue
-	}
-	return venue.CoverageKind
 }
 
 func sortEvents(events []domain.Event) {

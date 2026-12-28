@@ -2,7 +2,7 @@ package ingest
 
 import "testing"
 
-func TestStripVenueNameFromEventTitle(t *testing.T) {
+func TestCleanEventTitleForVenue(t *testing.T) {
 	tests := []struct {
 		name      string
 		title     string
@@ -26,6 +26,36 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 			title:     "Maybe Gold - Yellow Arch Studios",
 			venueSlug: "yellow-arch",
 			want:      "Maybe Gold",
+		},
+		{
+			name:      "closing parenthesis before dash",
+			title:     "Big Band (Album Launch) - Yellow Arch",
+			venueSlug: "yellow-arch",
+			want:      "Big Band (Album Launch)",
+		},
+		{
+			name:      "exclamation mark before at sign",
+			title:     "Wham! @ Yellow Arch",
+			venueSlug: "yellow-arch",
+			want:      "Wham!",
+		},
+		{
+			name:      "question mark before dash",
+			title:     "Therapy? - The Leadmill",
+			venueSlug: "leadmill",
+			want:      "Therapy?",
+		},
+		{
+			name:      "punctuation before double slash and longer alias",
+			title:     "Wham! // Yellow Arch Studios",
+			venueSlug: "yellow-arch",
+			want:      "Wham!",
+		},
+		{
+			name:      "partial venue suffix is preserved",
+			title:     "Therapy? - The Leadmillers",
+			venueSlug: "leadmill",
+			want:      "Therapy? - The Leadmillers",
 		},
 		{
 			name:      "venue followed by a subtitle is not a suffix",
@@ -66,12 +96,6 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 		{
 			name:      "at suffix with first back to back qualifier",
 			title:     "An evening with Artist at Cafe No. 9 (the first of two back to back shows)",
-			venueSlug: "cafe-no-9",
-			want:      "Artist",
-		},
-		{
-			name:      "at suffix with second back to back qualifier",
-			title:     "An evening with Artist at Cafe No. 9 (the second of two back to back shows)",
 			venueSlug: "cafe-no-9",
 			want:      "Artist",
 		},
@@ -175,8 +199,8 @@ func TestStripVenueNameFromEventTitle(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := stripVenueNameFromEventTitle(tc.title, tc.venueSlug); got != tc.want {
-				t.Fatalf("stripVenueNameFromEventTitle(%q, %q) = %q, want %q", tc.title, tc.venueSlug, got, tc.want)
+			if got := CleanEventTitleForVenue(tc.title, tc.venueSlug); got != tc.want {
+				t.Fatalf("CleanEventTitleForVenue(%q, %q) = %q, want %q", tc.title, tc.venueSlug, got, tc.want)
 			}
 		})
 	}

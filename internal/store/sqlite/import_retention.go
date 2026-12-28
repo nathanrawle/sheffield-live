@@ -25,9 +25,7 @@ type ImportRunSnapshotRetentionInput struct {
 }
 
 type SnapshotCleanupOptions struct {
-	Now          time.Time
-	Location     *time.Location
-	UnknownGrace time.Duration
+	Now time.Time
 }
 
 type SnapshotCleanupReport struct {
@@ -48,7 +46,6 @@ type SnapshotCleanupRun struct {
 type snapshotCleanupCandidate struct {
 	importRunID         int64
 	finishedAt          time.Time
-	snapshotCount       int64
 	hasRetention        bool
 	latestStartAt       *time.Time
 	parseableStartCount int
@@ -112,19 +109,23 @@ func (s *Store) DeleteStaleImportRunSnapshots(ctx context.Context, opts Snapshot
 	if s == nil || s.db == nil {
 		return SnapshotCleanupReport{}, errors.New("sqlite store is not open")
 	}
-	opts, err := normalizeSnapshotCleanupOptions(opts)
-	if err != nil {
-		return SnapshotCleanupReport{}, err
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
 	}
-	candidates, err := s.snapshotCleanupCandidates(ctx, opts)
+	now := opts.Now.UTC()
+	loc, err := time.LoadLocation(snapshotRetentionLocationName)
+	if err != nil {
+		return SnapshotCleanupReport{}, fmt.Errorf("load %s location: %w", snapshotRetentionLocationName, err)
+	}
+	candidates, err := s.snapshotCleanupCandidates(ctx)
 	if err != nil {
 		return SnapshotCleanupReport{}, err
 	}
 
 	report := SnapshotCleanupReport{ScannedRuns: len(candidates)}
 	toDelete := make([]snapshotCleanupCandidate, 0)
-	cutoffUTC := snapshotRetentionTodayCutoffUTC(opts.Now, opts.Location)
-	unknownCutoff := opts.Now.UTC().Add(-opts.UnknownGrace)
+	cutoffUTC := snapshotRetentionTodayCutoffUTC(now, loc)
+	unknownCutoff := now.Add(-DefaultSnapshotUnknownRetentionGrace)
 	for _, candidate := range candidates {
 		switch {
 		case candidate.latestStartAt != nil && candidate.parseableStartCount > 0:
@@ -156,7 +157,6 @@ func (s *Store) DeleteStaleImportRunSnapshots(ctx context.Context, opts Snapshot
 		_ = tx.Rollback()
 	}()
 
-	prunedAt := opts.Now.UTC()
 	for _, candidate := range toDelete {
 		res, err := tx.ExecContext(ctx, `
 			DELETE FROM snapshots
@@ -172,7 +172,7 @@ func (s *Store) DeleteStaleImportRunSnapshots(ctx context.Context, opts Snapshot
 		if deleted == 0 {
 			continue
 		}
-		if err := upsertSnapshotPruneMetadataTx(ctx, tx, candidate, prunedAt, deleted); err != nil {
+		if err := upsertSnapshotPruneMetadataTx(ctx, tx, candidate, now, deleted); err != nil {
 			return report, err
 		}
 		report.DeletedRuns++
@@ -197,39 +197,17 @@ func (s *Store) Vacuum(ctx context.Context) error {
 	return err
 }
 
-func normalizeSnapshotCleanupOptions(opts SnapshotCleanupOptions) (SnapshotCleanupOptions, error) {
-	if opts.Now.IsZero() {
-		opts.Now = time.Now().UTC()
-	}
-	opts.Now = opts.Now.UTC()
-	if opts.UnknownGrace == 0 {
-		opts.UnknownGrace = DefaultSnapshotUnknownRetentionGrace
-	}
-	if opts.UnknownGrace < 0 {
-		return SnapshotCleanupOptions{}, errors.New("unknown snapshot retention grace must be non-negative")
-	}
-	if opts.Location == nil {
-		loc, err := time.LoadLocation(snapshotRetentionLocationName)
-		if err != nil {
-			return SnapshotCleanupOptions{}, fmt.Errorf("load %s location: %w", snapshotRetentionLocationName, err)
-		}
-		opts.Location = loc
-	}
-	return opts, nil
-}
-
 func snapshotRetentionTodayCutoffUTC(now time.Time, loc *time.Location) time.Time {
 	localNow := now.In(loc)
 	localMidnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
 	return localMidnight.UTC()
 }
 
-func (s *Store) snapshotCleanupCandidates(ctx context.Context, opts SnapshotCleanupOptions) ([]snapshotCleanupCandidate, error) {
+func (s *Store) snapshotCleanupCandidates(ctx context.Context) ([]snapshotCleanupCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
 			ir.id,
 			ir.finished_at,
-			COUNT(sn.id) AS snapshot_count,
 			r.import_run_id,
 			r.latest_start_at,
 			COALESCE(r.parseable_start_count, 0)
@@ -254,7 +232,6 @@ func (s *Store) snapshotCleanupCandidates(ctx context.Context, opts SnapshotClea
 		if err := rows.Scan(
 			&candidate.importRunID,
 			&finishedAtText,
-			&candidate.snapshotCount,
 			&retentionImportRunID,
 			&latestStartText,
 			&candidate.parseableStartCount,

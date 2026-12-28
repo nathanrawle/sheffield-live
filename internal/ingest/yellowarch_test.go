@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"net/url"
 	"testing"
 	"time"
 )
@@ -193,5 +194,52 @@ func TestParseYellowArchDetailPageFailsClosedOnMissingOrAmbiguousBoundary(t *tes
 				t.Fatalf("description = %q, want empty", detail.Description)
 			}
 		})
+	}
+}
+
+func TestYellowArchAndNetworkSheffieldKeepEventsWithEncodedQuotes(t *testing.T) {
+	raw := []byte(`<script type="application/ld+json">[
+		{"@type":"Event","name":"Fish &quot;Chips&quot;","location":"Network",
+		 "startDate":"2026-05-10T18:30","endDate":"2026-05-10T20:00"},
+		{"@type":"Event","name":"Second act","location":"Network",
+		 "startDate":"2026-05-10T20:30","endDate":"2026-05-10T22:00"}
+	]</script>`)
+	for name, result := range map[string]ParseResult{
+		"Yellow Arch":       ParseYellowArchPage(raw),
+		"Network Sheffield": ParseNetworkSheffieldDetailPage("https://www.networksheffield.co.uk/event/show/", raw),
+	} {
+		if len(result.Errors) != 0 || len(result.Candidates) != 2 {
+			t.Errorf("%s: got %d candidates, errors %v, skips %v", name, len(result.Candidates), result.Errors, result.Skips)
+			continue
+		}
+		if result.Candidates[0].Summary != `Fish "Chips"` || result.Candidates[1].Summary != "Second act" {
+			t.Errorf("%s: unexpected titles %q and %q", name, result.Candidates[0].Summary, result.Candidates[1].Summary)
+		}
+	}
+}
+
+func TestParseYellowArchJSONLDScriptEscapedMarkup(t *testing.T) {
+	raw := []byte(`{&quot;@type&quot;:&quot;Event&quot;,&quot;name&quot;:&quot;Show&quot;}`)
+	nodes, found, err := parseYellowArchJSONLDScript(raw)
+	if err != nil || !found || len(nodes) != 1 || nodes[0]["name"] != "Show" {
+		t.Fatalf("escaped script: nodes %v, found %v, error %v", nodes, found, err)
+	}
+}
+
+func TestYellowArchAndTicketJSONLDEventSelection(t *testing.T) {
+	const payload = `[{"@type":"Event","name":"parent","url":"/show","@graph":[
+		{"@type":"MusicEvent","name":"music","url":"/show"},
+		{"@type":["Thing"," event "],"name":"child","url":"/show"}
+	]}]`
+	events, ok, err := parseYellowArchJSONLDScript([]byte(payload))
+	if err != nil || !ok || len(events) != 2 || events[0]["name"] != "child" || events[1]["name"] != "parent" {
+		t.Fatalf("Yellow Arch events = %v, %v", events, err)
+	}
+
+	page := &url.URL{Scheme: "https", Host: "example.com", Path: "/show"}
+	raw := []byte(`<script type="application/ld+json">` + payload + `</script>`)
+	event, err := ticketJSONLDEventForPage(page, raw)
+	if err != nil || event["name"] != "music" {
+		t.Fatalf("first matching ticket event = %v, %v", event, err)
 	}
 }

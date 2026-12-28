@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var (
@@ -40,6 +41,11 @@ func semanticDescriptionText(raw string) string {
 	return normalizeDescriptionLines(text)
 }
 
+func escapedSemanticInlineText(value string) string {
+	// Later passes still strip tags and decode entities, so keep literal text escaped.
+	return html.EscapeString(semanticInlineText(value))
+}
+
 func replaceSemanticHeadingTags(value string) string {
 	return descriptionHeadingPattern.ReplaceAllStringFunc(value, func(match string) string {
 		parts := descriptionHeadingPattern.FindStringSubmatch(match)
@@ -47,7 +53,7 @@ func replaceSemanticHeadingTags(value string) string {
 			return "\n\n"
 		}
 		level := int(parts[1][0] - '0')
-		inner := semanticInlineText(parts[2])
+		inner := escapedSemanticInlineText(parts[2])
 		if inner == "" {
 			return "\n\n"
 		}
@@ -64,7 +70,7 @@ func replaceSemanticInlineTags(value, names, marker string) string {
 			if len(parts) < 2 {
 				return ""
 			}
-			inner := semanticInlineText(parts[1])
+			inner := escapedSemanticInlineText(parts[1])
 			if inner == "" {
 				return ""
 			}
@@ -84,31 +90,14 @@ func semanticInlineBoundarySpaces(value string) (string, string) {
 	value = descriptionTagPattern.ReplaceAllString(value, " ")
 	value = html.UnescapeString(value)
 	prefix := ""
-	if first, ok := firstRune(value); ok && unicode.IsSpace(first) {
+	if first, _ := utf8.DecodeRuneInString(value); unicode.IsSpace(first) {
 		prefix = " "
 	}
 	suffix := ""
-	if last, ok := lastRune(value); ok && unicode.IsSpace(last) {
+	if last, _ := utf8.DecodeLastRuneInString(value); unicode.IsSpace(last) {
 		suffix = " "
 	}
 	return prefix, suffix
-}
-
-func firstRune(value string) (rune, bool) {
-	for _, r := range value {
-		return r, true
-	}
-	return 0, false
-}
-
-func lastRune(value string) (rune, bool) {
-	var last rune
-	ok := false
-	for _, r := range value {
-		last = r
-		ok = true
-	}
-	return last, ok
 }
 
 func semanticInlineText(value string) string {

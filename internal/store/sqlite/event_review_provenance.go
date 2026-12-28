@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,19 +72,7 @@ func loadTerminalEventReviewClusterForEvidenceTx(ctx context.Context, q queryer,
 		return seedstore.EventReviewCluster{}, false, nil
 	}
 	row := q.QueryRowContext(ctx, `
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT `+eventReviewClusterColumns+`
 		FROM (
 			SELECT cluster_id, linked_at
 			FROM event_review_cluster_evidence
@@ -161,19 +151,7 @@ func loadTerminalEventReviewClusterByIdentityHashesTx(ctx context.Context, q que
 	statusClause := "?, ?, ?"
 	hashClause := placeholders(len(identityKeyHashes))
 	query := fmt.Sprintf(`
-		SELECT
-			c.id,
-			c.status,
-			c.version,
-			c.staging_key,
-			c.staging_key_version,
-			c.superseded_by_cluster_id,
-			c.previous_cluster_id,
-			c.canonical_event_id,
-			c.conflict_type,
-			c.conflict_reason,
-			c.created_at,
-			c.updated_at
+		SELECT `+eventReviewClusterColumns+`
 		FROM (
 			SELECT ce.cluster_id, ce.linked_at
 			FROM event_review_cluster_evidence ce
@@ -212,22 +190,7 @@ func loadTerminalEventReviewClusterByIdentityHashesTx(ctx context.Context, q que
 		}
 	}
 
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return seedstore.EventReviewCluster{}, false, err
-		}
-		return seedstore.EventReviewCluster{}, false, nil
-	}
-	cluster, err := scanEventReviewClusterRows(rows)
-	if err != nil {
-		return seedstore.EventReviewCluster{}, false, err
-	}
-	return cluster, true, nil
+	return scanEventReviewClusterRow(q.QueryRowContext(ctx, query, args...))
 }
 
 func uniqueNonEmptyStrings(values []string) []string {
@@ -262,40 +225,55 @@ func terminalEvidenceIdentityHashesForInput(input seedstore.StageEventReviewEvid
 	return uniqueNonEmptyStrings(hashes)
 }
 
+func terminalImportStartMatchesTx(ctx context.Context, q queryer, clusterID int64, input seedstore.StageEventReviewEvidenceInput) (bool, error) {
+	start, ok := explicitImportStart(input.Payload)
+	if !ok || len(input.SourceIdentityKeys) == 0 {
+		return true, nil
+	}
+
+	// A source UID can survive a reschedule. Compare only evidence sharing that identity.
+	ids, err := loadEventReviewClusterEvidenceIDsTx(ctx, q, clusterID)
+	if err != nil {
+		return false, err
+	}
+	conflict := false
+	for _, id := range ids {
+		prior, err := loadEventReviewEvidenceMaterialTx(ctx, q, id)
+		if err != nil {
+			return false, err
+		}
+		if !slices.ContainsFunc(prior.SourceIdentityKeys, func(key string) bool {
+			return slices.Contains(input.SourceIdentityKeys, key)
+		}) {
+			continue
+		}
+		previous, ok := explicitImportStart(prior.Payload)
+		if !ok {
+			continue
+		}
+		if start.Equal(previous) {
+			return true, nil
+		}
+		conflict = true
+	}
+	return !conflict, nil
+}
+
+func explicitImportStart(payload string) (time.Time, bool) {
+	var candidate eventReviewClusterEvidencePayload
+	if json.Unmarshal([]byte(payload), &candidate) != nil || candidate.CandidateStartAtInferred {
+		return time.Time{}, false
+	}
+	start, err := parseRFC3339UTC(candidate.CandidateStartAt)
+	return start, err == nil
+}
+
 func terminalEvidenceOutcomeMatchesInputTx(ctx context.Context, q queryer, cluster seedstore.EventReviewCluster, resolution *seedstore.EventReviewResolutionSummary, input seedstore.StageEventReviewEvidenceInput) (bool, error) {
 	if input.EventID == nil {
 		return true, nil
 	}
-	if cluster.CanonicalEventID != nil && *cluster.CanonicalEventID == *input.EventID {
+	if terminalResolutionReferencesEventID(cluster, resolution, *input.EventID) {
 		return true, nil
-	}
-	if resolution != nil {
-		if resolution.AppliedAutoResolution != nil && resolution.AppliedAutoResolution.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedImportListing != nil && resolution.AppliedImportListing.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedSupportingSource != nil && resolution.AppliedSupportingSource.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedAuthoritativeImport != nil && resolution.AppliedAuthoritativeImport.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedTitleRepair != nil && resolution.AppliedTitleRepair.EventID == *input.EventID {
-			return true, nil
-		}
-		if resolution.AppliedTitleSlugConflict != nil && titleSlugConflictResolutionReferencesEventID(*resolution.AppliedTitleSlugConflict, *input.EventID) {
-			return true, nil
-		}
-		if resolution.AppliedHistoricalKeepSeparate != nil && historicalDuplicateKeepSeparateResolutionReferencesEventID(*resolution.AppliedHistoricalKeepSeparate, *input.EventID) {
-			return true, nil
-		}
-		for _, action := range resolution.AppliedLiveActions {
-			if action.EventID == *input.EventID {
-				return true, nil
-			}
-		}
 	}
 	canonicalChoices, err := loadEventReviewClusterChoiceSummariesTx(ctx, q, cluster.ID, "event_review_canonical_choices")
 	if err != nil {
@@ -349,14 +327,11 @@ func loadOrCreateTerminalSuccessorClusterTx(ctx context.Context, tx interface {
 		return seedstore.EventReviewCluster{}, false, err
 	}
 	if ok {
-		if cluster.Status != seedstore.EventReviewClusterStatusOpen {
-			return seedstore.EventReviewCluster{}, false, fmt.Errorf("event review terminal successor cluster %q is not open", stagingKey)
-		}
 		return cluster, false, nil
 	}
 
 	previousClusterID := terminalCluster.ID
-	newClusterID, err := createEventReviewClusterTx(ctx, tx, seedstore.EventReviewClusterStatusOpen, &stagingKey, 1, &previousClusterID, terminalCluster.CanonicalEventID, terminalCluster.ConflictType, terminalCluster.ConflictReason, now)
+	newClusterID, err := createOpenEventReviewClusterTx(ctx, tx, stagingKey, 1, &previousClusterID, terminalCluster.CanonicalEventID, terminalCluster.ConflictType, terminalCluster.ConflictReason, now)
 	if err != nil {
 		return seedstore.EventReviewCluster{}, false, err
 	}
@@ -378,9 +353,6 @@ func loadEventReviewClusterEvidenceMaterialsTx(ctx context.Context, q queryer, c
 	if err != nil {
 		return nil, err
 	}
-	if len(evidenceIDs) == 0 {
-		return nil, nil
-	}
 	out := make([]eventReviewEvidenceMaterial, 0, len(evidenceIDs))
 	for _, evidenceID := range evidenceIDs {
 		material, err := loadEventReviewEvidenceMaterialTx(ctx, q, evidenceID)
@@ -394,9 +366,6 @@ func loadEventReviewClusterEvidenceMaterialsTx(ctx context.Context, q queryer, c
 }
 
 func loadEventReviewClusterEvidenceIDsTx(ctx context.Context, q queryer, clusterID int64) ([]int64, error) {
-	if clusterID <= 0 {
-		return nil, nil
-	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT evidence_id, linked_at
 		FROM event_review_cluster_evidence
@@ -440,8 +409,6 @@ func loadEventReviewEvidenceMaterialTx(ctx context.Context, q queryer, evidenceI
 		eventID  sql.NullInt64
 	)
 	material.EvidenceID = evidenceID
-	material.SourceIdentityKeys = nil
-	material.ExactIdentityKeys = nil
 
 	rows, err := q.QueryContext(ctx, `
 		SELECT
@@ -513,10 +480,10 @@ func eventReviewEvidenceMaterialMatchesInput(material eventReviewEvidenceMateria
 	if material.Payload != input.Payload {
 		return false
 	}
-	if !stringSlicesEqual(material.SourceIdentityKeys, input.SourceIdentityKeys) {
+	if !slices.Equal(material.SourceIdentityKeys, input.SourceIdentityKeys) {
 		return false
 	}
-	if !stringSlicesEqual(material.ExactIdentityKeys, input.ExactIdentityKeys) {
+	if !slices.Equal(material.ExactIdentityKeys, input.ExactIdentityKeys) {
 		return false
 	}
 	return true
@@ -597,18 +564,6 @@ func eventReviewOptionalInt64Equal(a, b *int64) bool {
 	default:
 		return *a == *b
 	}
-}
-
-func stringSlicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func eventReviewEvidenceRevisionFingerprint(originalFingerprint string, input seedstore.StageEventReviewEvidenceInput) string {

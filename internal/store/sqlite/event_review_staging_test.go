@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -71,20 +72,24 @@ func TestStageEventReviewEvidenceFingerprintIdempotencyAndRunLinks(t *testing.T)
 	if got := mustCount(t, db, "event_review_evidence"); got != 1 {
 		t.Fatalf("event_review_evidence rows = %d, want 1", got)
 	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
-	var linkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM import_run_event_review_clusters
-		WHERE cluster_id = ?
-	`, first.ClusterID).Scan(&linkCount); err != nil {
-		t.Fatalf("count import run links: %v", err)
-	}
+
+	linkCount := mustCountWhere(t, db, "import_run_event_review_clusters", "cluster_id = ?", first.ClusterID)
 	if linkCount != 2 {
 		t.Fatalf("import run cluster links = %d, want 2", linkCount)
 	}
+	if second.Version != first.Version {
+		t.Fatalf("unchanged evidence version = %d, want %d", second.Version, first.Version)
+	}
+
+	input.Payload = `{"payload":"changed"}`
+	changed, err := st.StageEventReviewEvidence(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.ClusterID != first.ClusterID || changed.Version != first.Version+1 {
+		t.Fatalf("changed evidence = %#v, want same cluster with version %d", changed, first.Version+1)
+	}
+	assertEventReviewClusterState(t, db, first.ClusterID, string(seedstore.EventReviewClusterStatusOpen), changed.Version, nil)
 }
 
 func TestStageEventReviewEvidencePersistsImportConflictMetadata(t *testing.T) {
@@ -127,6 +132,7 @@ func TestStageEventReviewEvidencePersistsImportConflictMetadata(t *testing.T) {
 	if conflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
 		t.Fatalf("conflict_reason = %q, want %q", conflictReason, seedstore.EventReviewConflictReasonIngestCandidate)
 	}
+	assertActiveEventReviewLinkReason(t, db, result.ClusterID, result.EvidenceID, "staged evidence")
 }
 
 func TestStageEventReviewEvidenceRecordsImportClusterObservations(t *testing.T) {
@@ -177,9 +183,6 @@ func TestStageEventReviewEvidenceRecordsImportClusterObservations(t *testing.T) 
 	rows := mustLoadEventReviewClusterObservations(t, db, result.ClusterID)
 	if got := len(rows); got != 10 {
 		t.Fatalf("cluster observation rows = %d, want 10", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
 
 	expectRow := func(fieldName, raw, normalized string) {
@@ -278,9 +281,6 @@ func TestStageEventReviewEvidenceImportClusterObservationsAreIdempotent(t *testi
 	if got := len(mustLoadEventReviewClusterObservations(t, db, first.ClusterID)); got != 10 {
 		t.Fatalf("cluster observation rows = %d, want 10", got)
 	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 }
 
 func TestStageEventReviewEvidenceMalformedImportPayloadSkipsClusterObservations(t *testing.T) {
@@ -314,9 +314,6 @@ func TestStageEventReviewEvidenceMalformedImportPayloadSkipsClusterObservations(
 
 	if got := len(mustLoadEventReviewClusterObservations(t, db, result.ClusterID)); got != 0 {
 		t.Fatalf("cluster observation rows = %d, want 0", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
 }
 
@@ -359,9 +356,6 @@ func TestStageEventReviewEvidenceRepairRunSkipsClusterObservations(t *testing.T)
 
 	if got := len(mustLoadEventReviewClusterObservations(t, db, result.ClusterID)); got != 0 {
 		t.Fatalf("cluster observation rows = %d, want 0", got)
-	}
-	if got := mustCount(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
 }
 
@@ -502,14 +496,7 @@ func TestStageEventReviewEvidenceLinksRepairRunToRepairTable(t *testing.T) {
 	if got := mustCount(t, db, "import_run_event_review_clusters"); got != 0 {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want 0", got)
 	}
-	var count int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-	`, repairRunID).Scan(&count); err != nil {
-		t.Fatalf("count repair run links: %v", err)
-	}
+	count := mustCountWhere(t, db, "repair_run_event_review_clusters", "repair_run_id = ?", repairRunID)
 	if count != 1 {
 		t.Fatalf("repair run cluster links = %d, want 1", count)
 	}
@@ -549,15 +536,9 @@ func TestStageEventReviewEvidenceSupportsMultipleSourceAndExactIdentityKeys(t *t
 	if got := mustCount(t, st.db, "event_review_evidence_identity_keys"); got != 4 {
 		t.Fatalf("event_review_evidence_identity_keys rows = %d, want 4", got)
 	}
-	var activeClusterLinks int
-	if err := st.db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND active = 1
-	`, result.ClusterID).Scan(&activeClusterLinks); err != nil {
-		t.Fatalf("count active cluster identity links: %v", err)
-	}
+	activeClusterLinks := mustCountWhere(t, st.db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND active = 1", result.ClusterID,
+	)
 	if activeClusterLinks != 4 {
 		t.Fatalf("active cluster identity links = %d, want 4", activeClusterLinks)
 	}
@@ -589,8 +570,6 @@ func TestStageEventReviewEvidenceNoIdentityEvidenceDoesNotClusterByPayload(t *te
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "payload-only-one",
 		Payload:             `{"title":"payload only"}`,
-		WeakEvidence:        true,
-		WeakEvidenceReason:  "payload only",
 		StagingKey:          eventReviewTestStagingKey("payload-only-one"),
 		StagingKeyVersion:   1,
 	})
@@ -606,8 +585,6 @@ func TestStageEventReviewEvidenceNoIdentityEvidenceDoesNotClusterByPayload(t *te
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "payload-only-two",
 		Payload:             `{"title":"payload only"}`,
-		WeakEvidence:        true,
-		WeakEvidenceReason:  "payload only",
 		StagingKey:          eventReviewTestStagingKey("payload-only-two"),
 		StagingKeyVersion:   1,
 	})
@@ -676,14 +653,11 @@ func TestStageEventReviewEvidenceMergeBridgeSupersedesLoser(t *testing.T) {
 	if result.ClusterID != clusterA {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, clusterA)
 	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != clusterB {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, clusterB)
-	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != clusterB {
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
 	}
 
-	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, clusterB, string(seedstore.EventReviewClusterStatusSuperseded), 2, &clusterA)
 
 	var status string
@@ -698,27 +672,15 @@ func TestStageEventReviewEvidenceMergeBridgeSupersedesLoser(t *testing.T) {
 		t.Fatalf("resolution status = %q, want %q", status, seedstore.EventReviewResolutionStatusSuperseded)
 	}
 
-	var activeIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND active = 1
-	`, clusterB).Scan(&activeIdentityLinks); err != nil {
-		t.Fatalf("count cluster B active identity links: %v", err)
-	}
+	activeIdentityLinks := mustCountWhere(t, db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND active = 1", clusterB,
+	)
 	if activeIdentityLinks != 0 {
 		t.Fatalf("cluster B active identity links = %d, want 0", activeIdentityLinks)
 	}
-	var activeEvidenceLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, clusterB).Scan(&activeEvidenceLinks); err != nil {
-		t.Fatalf("count cluster B active evidence links: %v", err)
-	}
+	activeEvidenceLinks := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", clusterB,
+	)
 	if activeEvidenceLinks != 0 {
 		t.Fatalf("cluster B active evidence links = %d, want 0", activeEvidenceLinks)
 	}
@@ -786,81 +748,48 @@ func TestStageEventReviewEvidencePrefersStagingKeyClusterAndPrunesStaleChoices(t
 	if result.ClusterID != clusterA {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, clusterA)
 	}
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if _, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID}); err != nil {
 		t.Fatalf("finalize cluster restage: %v", err)
-	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != clusterB {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, clusterB)
 	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != clusterB {
 		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, clusterB)
 	}
 
-	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterA, string(seedstore.EventReviewClusterStatusOpen), 3, nil)
 	assertEventReviewClusterState(t, db, clusterB, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(clusterA))
 
-	var sourceIdentityChoiceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_source_identity_choices
-		WHERE cluster_id = ?
-	`, clusterA).Scan(&sourceIdentityChoiceCount); err != nil {
-		t.Fatalf("count source identity choices: %v", err)
-	}
+	sourceIdentityChoiceCount := mustCountWhere(t, db, "event_review_source_identity_choices",
+		"cluster_id = ?", clusterA,
+	)
 	if sourceIdentityChoiceCount != 0 {
 		t.Fatalf("source identity choice rows for cluster %d = %d, want 0", clusterA, sourceIdentityChoiceCount)
 	}
 
-	var canonicalCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name IN (?, ?)
-	`, clusterA, "canonical_event_choice", "canonical_evidence_choice").Scan(&canonicalCount); err != nil {
-		t.Fatalf("count canonical choices: %v", err)
-	}
+	canonicalCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name IN (?, ?)", clusterA, "canonical_event_choice", "canonical_evidence_choice",
+	)
 	if canonicalCount != 0 {
 		t.Fatalf("canonical choice rows for cluster %d = %d, want 0", clusterA, canonicalCount)
 	}
 
-	var draftCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_draft_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterA, "draft_manual_choice").Scan(&draftCount); err != nil {
-		t.Fatalf("count draft choices: %v", err)
-	}
+	draftCount := mustCountWhere(t, db, "event_review_draft_choices",
+		"cluster_id = ? AND field_name = ?", clusterA, "draft_manual_choice",
+	)
 	if draftCount != 0 {
 		t.Fatalf("draft choice rows for cluster %d = %d, want 0", clusterA, draftCount)
 	}
 
-	var staleEvidenceActive int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND evidence_id = ?
-			AND active = 1
-	`, clusterA, staleEvidenceID).Scan(&staleEvidenceActive); err != nil {
-		t.Fatalf("count stale active evidence links: %v", err)
-	}
+	staleEvidenceActive := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND evidence_id = ? AND active = 1", clusterA, staleEvidenceID,
+	)
 	if staleEvidenceActive != 0 {
 		t.Fatalf("stale evidence active links = %d, want 0", staleEvidenceActive)
 	}
 
-	var staleIdentityActive int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_identity_keys
-		WHERE cluster_id = ?
-			AND identity_key_id = ?
-			AND active = 1
-	`, clusterA, staleSourceIdentityKeyID).Scan(&staleIdentityActive); err != nil {
-		t.Fatalf("count stale active identity links: %v", err)
-	}
+	staleIdentityActive := mustCountWhere(t, db, "event_review_cluster_identity_keys",
+		"cluster_id = ? AND identity_key_id = ? AND active = 1", clusterA, staleSourceIdentityKeyID,
+	)
 	if staleIdentityActive != 0 {
 		t.Fatalf("stale identity active links = %d, want 0", staleIdentityActive)
 	}
@@ -917,27 +846,15 @@ func TestStageEventReviewEvidencePreservesCanonicalEventChoicesDuringPrune(t *te
 		t.Fatalf("finalize canonical prune cluster: %v", err)
 	}
 
-	var canonicalCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterID, "canonical_event_choice").Scan(&canonicalCount); err != nil {
-		t.Fatalf("count canonical choice: %v", err)
-	}
+	canonicalCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name = ?", clusterID, "canonical_event_choice",
+	)
 	if canonicalCount != 1 {
 		t.Fatalf("canonical event choice rows = %d, want 1", canonicalCount)
 	}
-	var staleCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_canonical_choices
-		WHERE cluster_id = ?
-			AND field_name = ?
-	`, clusterID, "stale_event_choice").Scan(&staleCount); err != nil {
-		t.Fatalf("count stale event choice: %v", err)
-	}
+	staleCount := mustCountWhere(t, db, "event_review_canonical_choices",
+		"cluster_id = ? AND field_name = ?", clusterID, "stale_event_choice",
+	)
 	if staleCount != 0 {
 		t.Fatalf("stale event choice rows = %d, want 0", staleCount)
 	}
@@ -985,36 +902,18 @@ func TestStageEventReviewEvidencePrefersLowestOpenClusterAndMovesActiveEvidence(
 	if result.ClusterID != 5 {
 		t.Fatalf("survivor cluster = %d, want 5", result.ClusterID)
 	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != 10 {
-		t.Fatalf("merged cluster ids = %#v, want [10]", result.MergedClusterIDs)
-	}
 	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != 10 {
 		t.Fatalf("superseded cluster ids = %#v, want [10]", result.SupersededClusterIDs)
 	}
 
-	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(5))
 
-	var activeEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 5).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 5 active evidence: %v", err)
-	}
+	activeEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 5)
 	if activeEvidenceCount != 1 {
 		t.Fatalf("cluster 5 active evidence links = %d, want 1", activeEvidenceCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 10).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 10 active evidence: %v", err)
-	}
+	activeEvidenceCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 10)
 	if activeEvidenceCount != 0 {
 		t.Fatalf("cluster 10 active evidence links = %d, want 0", activeEvidenceCount)
 	}
@@ -1029,8 +928,8 @@ func TestStageEventReviewEvidenceFillsEventIDAfterSafeRestageAndBlocksLaterSepar
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "duplicate-event-a", venueID, sourceID, domain.OriginLive)
 	insertLegacyEvent(t, db, "duplicate-event-b", venueID, sourceID, domain.OriginLive)
-	eventA := lookupEventIDBySlug(t, db, "duplicate-event-a")
-	eventB := lookupEventIDBySlug(t, db, "duplicate-event-b")
+	eventA := mustEventIDBySlug(t, db, "duplicate-event-a")
+	eventB := mustEventIDBySlug(t, db, "duplicate-event-b")
 
 	runOne := mustCreateImportRun(t, st, "duplicate-fingerprint-first")
 	first, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1213,36 +1112,18 @@ func TestStageEventReviewEvidenceSkipsLowerSurvivorWhenActiveHigherClusterConfli
 		StagingKey:          eventReviewTestStagingKey("handoff-fingerprint"),
 		StagingKeyVersion:   1,
 	})
-	if err == nil {
-		t.Fatalf("expected survivor handoff conflict, got result %#v", result)
-	}
-	if !result.RetryableConflict {
-		t.Fatalf("retryable conflict flag = %v, want true", result.RetryableConflict)
+	if err == nil || err.Error() != "event review evidence has conflicting proposed endpoints" {
+		t.Fatalf("survivor handoff error = %v, want endpoint conflict; result = %#v", err, result)
 	}
 
 	assertEventReviewClusterState(t, db, 5, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
-	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, 10, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 
-	var activeEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 10).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 10 active evidence: %v", err)
-	}
+	activeEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 10)
 	if activeEvidenceCount != 1 {
 		t.Fatalf("cluster 10 active evidence = %d, want 1", activeEvidenceCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, 5).Scan(&activeEvidenceCount); err != nil {
-		t.Fatalf("count cluster 5 active evidence: %v", err)
-	}
+	activeEvidenceCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", 5)
 	if activeEvidenceCount != 0 {
 		t.Fatalf("cluster 5 active evidence = %d, want 0", activeEvidenceCount)
 	}
@@ -1256,7 +1137,7 @@ func TestStageEventReviewEvidenceRejectsSeparatedProposedEndpointsBeforeClusterC
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "proposed-separation-event", venueID, sourceID, domain.OriginLive)
-	eventID := lookupEventIDBySlug(t, db, "proposed-separation-event")
+	eventID := mustEventIDBySlug(t, db, "proposed-separation-event")
 	identityKey := "proposed-separation-identity"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
 	identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
@@ -1299,6 +1180,68 @@ func TestStageEventReviewEvidenceRejectsSeparatedProposedEndpointsBeforeClusterC
 	}
 }
 
+func TestStageEventReviewEvidenceRescheduledImportCreatesTerminalSuccessor(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer db.Close()
+
+	sourceID := insertStoreTestSource(t, db)
+	const source = "Store test source"
+	const url = "https://source.example.test/listing"
+	listing := func(start time.Time) string {
+		return importReviewResolutionPayload(t, source, url, "", "supporting", "Fixture gig",
+			"Leadmill", "leadmill", start, start.Add(2*time.Hour), "fixture")
+	}
+	stage := func(fingerprint, payload string) seedstore.StageEventReviewEvidenceResult {
+		t.Helper()
+		result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
+			RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: mustCreateImportRun(t, st, fingerprint)},
+			SourceID:            sourceID,
+			SourceName:          source,
+			SourceURL:           url,
+			SourceAuthority:     seedstore.SourceAuthoritySupporting,
+			ConflictType:        seedstore.EventReviewConflictTypeImportReview,
+			ConflictReason:      seedstore.EventReviewConflictReasonIngestCandidate,
+			SourceIdentityKeys:  []string{"uid:fixture"},
+			EvidenceFingerprint: fingerprint,
+			StagingKey:          eventReviewTestStagingKey(fingerprint),
+			StagingKeyVersion:   1,
+			Payload:             payload,
+		})
+		if err != nil {
+			t.Fatalf("stage %s: %v", fingerprint, err)
+		}
+		return result
+	}
+	start := time.Date(2026, time.May, 10, 19, 0, 0, 0, time.UTC)
+	first := stage("original", listing(start))
+	if err := st.ResolveEventReviewCluster(ctx, seedstore.EventReviewResolutionInput{
+		ClusterID: first.ClusterID, ExpectedVersion: first.Version,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replay := stage("original", listing(start))
+	if replay.ClusterID != first.ClusterID || !replay.Reused || replay.EvidenceID != first.EvidenceID {
+		t.Fatalf("exact replay = %#v, want original evidence", replay)
+	}
+	compatible := stage("fresh", strings.ReplaceAll(listing(start), "19:00:00Z", "20:00:00+01:00"))
+	if compatible.ClusterID != first.ClusterID || !compatible.Created {
+		t.Fatalf("compatible import = %#v, want fresh evidence on resolved cluster", compatible)
+	}
+	incomplete := stage("incomplete", `{"candidate_external_id":"fixture"}`)
+	if incomplete.ClusterID != first.ClusterID || !incomplete.Created {
+		t.Fatalf("incomplete import = %#v, want reuse without a known conflict", incomplete)
+	}
+	moved := stage("rescheduled", listing(start.AddDate(0, 1, 10)))
+	if !moved.ClusterCreated || !moved.Attached || moved.ClusterStatus != seedstore.EventReviewClusterStatusOpen ||
+		mustCountWhere(t, db, "event_review_clusters",
+			"id = ? AND previous_cluster_id = ? AND canonical_event_id = (SELECT canonical_event_id FROM event_review_clusters WHERE id = ?)",
+			moved.ClusterID, first.ClusterID, first.ClusterID) != 1 {
+		t.Fatalf("rescheduled import = %#v, want open successor with original canonical event", moved)
+	}
+	assertEventReviewClusterState(t, db, first.ClusterID, string(seedstore.EventReviewClusterStatusResolved), first.Version+1, nil)
+}
+
 func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)
@@ -1338,14 +1281,9 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	`, evidenceID).Scan(&beforePayload, &beforeEventID, &beforeUpdatedAt); err != nil {
 		t.Fatalf("load terminal evidence before replay: %v", err)
 	}
-	var beforeEvidenceIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_evidence_identity_keys
-		WHERE evidence_id = ?
-	`, evidenceID).Scan(&beforeEvidenceIdentityLinks); err != nil {
-		t.Fatalf("count terminal evidence identity links before replay: %v", err)
-	}
+	beforeEvidenceIdentityLinks := mustCountWhere(t, db, "event_review_evidence_identity_keys",
+		"evidence_id = ?", evidenceID,
+	)
 
 	runID := mustCreateImportRun(t, st, "terminal reuse")
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -1381,39 +1319,21 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	if got := mustCount(t, db, "event_review_clusters"); got != 2 {
 		t.Fatalf("event_review_clusters rows = %d, want 2", got)
 	}
-	var linkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM import_run_event_review_clusters
-		WHERE cluster_id = ?
-	`, resolvedCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count terminal run links: %v", err)
-	}
+	linkCount := mustCountWhere(t, db, "import_run_event_review_clusters", "cluster_id = ?", resolvedCluster)
 	if linkCount != 1 {
 		t.Fatalf("terminal cluster run links = %d, want 1", linkCount)
 	}
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 1 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 1", got)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, resolvedCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count terminal cluster evidence links: %v", err)
-	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal exact replay")
+	linkCount = mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", resolvedCluster,
+	)
 	if linkCount != 1 {
 		t.Fatalf("terminal cluster evidence links = %d, want 1", linkCount)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, openCluster).Scan(&linkCount); err != nil {
-		t.Fatalf("count open cluster evidence links: %v", err)
-	}
+	linkCount = mustCountWhere(t, db, "event_review_cluster_evidence", "cluster_id = ? AND active = 1", openCluster)
 	if linkCount != 0 {
 		t.Fatalf("open cluster evidence links = %d, want 0", linkCount)
 	}
@@ -1429,14 +1349,9 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	if afterPayload != beforePayload || afterEventID.Valid != beforeEventID.Valid || afterUpdatedAt != beforeUpdatedAt {
 		t.Fatalf("terminal evidence mutated: before payload/event/updated=(%q,%#v,%q), after=(%q,%#v,%q)", beforePayload, beforeEventID, beforeUpdatedAt, afterPayload, afterEventID, afterUpdatedAt)
 	}
-	var afterEvidenceIdentityLinks int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_evidence_identity_keys
-		WHERE evidence_id = ?
-	`, evidenceID).Scan(&afterEvidenceIdentityLinks); err != nil {
-		t.Fatalf("count terminal evidence identity links after replay: %v", err)
-	}
+	afterEvidenceIdentityLinks := mustCountWhere(t, db, "event_review_evidence_identity_keys",
+		"evidence_id = ?", evidenceID,
+	)
 	if afterEvidenceIdentityLinks != beforeEvidenceIdentityLinks {
 		t.Fatalf("terminal evidence identity links = %d, want %d", afterEvidenceIdentityLinks, beforeEvidenceIdentityLinks)
 	}
@@ -1456,6 +1371,32 @@ func TestStageEventReviewEvidenceReusesExistingTerminalClusterForSameFingerprint
 	}
 }
 
+func legacyEventPayload(t *testing.T, externalID string, overrides map[string]any) string {
+	t.Helper()
+	payload := map[string]any{
+		"source_authority":      "supporting",
+		"source_name":           "Store test source",
+		"source_url":            "https://example.test/store-test",
+		"candidate_external_id": externalID,
+		"candidate_title":       "Legacy Event",
+		"candidate_venue_slug":  "leadmill",
+		"candidate_start_at":    "2026-05-10T19:00:00Z",
+		"candidate_end_at":      "2026-05-10T22:00:00Z",
+		"candidate_genre":       "Indie",
+		"candidate_status":      "Listed",
+		"candidate_description": "Legacy event",
+		"calendar_url":          "https://example.test/calendar.ics",
+	}
+	for key, value := range overrides {
+		if value == nil {
+			delete(payload, key)
+		} else {
+			payload[key] = value
+		}
+	}
+	return mustJSONPayload(t, payload)
+}
+
 func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	st, db := openEventReviewSchemaStore(t)
@@ -1464,7 +1405,7 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "live-legacy-event-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "live-legacy-event-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "live-legacy-event-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -1482,9 +1423,9 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	}
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "canonical exact match")
+	canonicalPayload := legacyEventPayload(t, "canonical-exact-match", nil)
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
 		SourceID:            sourceID,
@@ -1492,23 +1433,10 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-exact-match-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-exact-match",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
-		StagingKeyVersion: 1,
+		Payload:             canonicalPayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("stage canonical exact evidence: %v", err)
@@ -1520,20 +1448,13 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		t.Fatalf("cluster id = %d, want %d", result.ClusterID, clusterID)
 	}
 	secondarySourceID := insertStoreNamedSource(t, db, "Secondary canonical source", "https://secondary.example.test/listing")
-	secondaryEvidenceID := insertEventReviewEvidenceOK(t, db, secondarySourceID, nil, "canonical-exact-secondary-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Secondary canonical source",
-		"source_url":"https://secondary.example.test/listing",
-		"candidate_external_id":"canonical-exact-match-secondary",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://secondary.example.test/calendar.ics"
-	}`)
+	secondaryEvidenceID := insertEventReviewEvidenceOK(t, db, secondarySourceID, nil, "canonical-exact-secondary-fingerprint",
+		legacyEventPayload(t, "canonical-exact-match-secondary", map[string]any{
+			"source_name":  "Secondary canonical source",
+			"source_url":   "https://secondary.example.test/listing",
+			"calendar_url": "https://secondary.example.test/calendar.ics",
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, secondaryEvidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "secondary canonical exact evidence")
 	beforeObservations := mustCount(t, db, "event_source_attribute_observations")
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID, secondaryEvidenceID})
@@ -1546,7 +1467,7 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	if resolution.AppliedAutoResolution.Result != "canonical_exact_match" || resolution.AppliedAutoResolution.EventID != canonicalEventID || resolution.AppliedAutoResolution.EventSlug != "live-legacy-event-leadmill-20260510190000" || resolution.AppliedAutoResolution.SourceID != sourceID || resolution.AppliedAutoResolution.SourceName != "Store test source" || resolution.AppliedAutoResolution.SourceURL != "https://example.test/store-test" || resolution.AppliedAutoResolution.EvidenceCount != 2 {
 		t.Fatalf("canonical exact finalized auto-resolution = %#v", resolution.AppliedAutoResolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 2, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 3, nil)
 
 	detail, ok, err := st.LoadEventReviewCluster(ctx, clusterID)
 	if err != nil {
@@ -1598,16 +1519,9 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 			t.Fatalf("source link %q = event %d authoritative %d, want event %d supporting", tc.key, linkedEventID, authoritative, canonicalEventID)
 		}
 	}
-	var secondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ?
-			AND source_id = ?
-			AND info_type IN ('genre', 'description')
-	`, canonicalEventID, secondarySourceID).Scan(&secondaryInfoRows); err != nil {
-		t.Fatalf("count canonical exact secondary info: %v", err)
-	}
+	secondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info",
+		"event_id = ? AND source_id = ? AND info_type IN ('genre', 'description')", canonicalEventID, secondarySourceID,
+	)
 	if secondaryInfoRows != 2 {
 		t.Fatalf("canonical exact secondary info rows = %d, want 2", secondaryInfoRows)
 	}
@@ -1616,9 +1530,6 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	}
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
 	}
 
 	replayRunID := mustCreateImportRun(t, st, "canonical exact replay")
@@ -1629,23 +1540,10 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-exact-match-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-exact-match",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
-		StagingKeyVersion: 1,
+		Payload:             canonicalPayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("canonical-exact-match-fingerprint"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("replay canonical exact evidence: %v", err)
@@ -1659,9 +1557,6 @@ func TestStageEventReviewEvidenceAutoResolvesCanonicalExactMatchAndIsIdempotent(
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows after replay = %d, want %d", got, beforeResolutions+1)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows after replay = %d, want %d", got, beforeReviewGroups)
-	}
 }
 
 func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartialWrites(t *testing.T) {
@@ -1672,7 +1567,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "ambiguous-canonical-exact-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "ambiguous-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "ambiguous-canonical-exact-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -1681,7 +1576,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 		t.Fatalf("mark ambiguous canonical event provisional: %v", err)
 	}
 	insertLegacyEvent(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "ambiguous-canonical-exact-other-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		INSERT INTO event_source_links (
 			event_id,
@@ -1711,19 +1606,9 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "ambiguous-canonical-exact-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"ambiguous-canonical-exact",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "ambiguous-canonical-exact", map[string]any{
+			"calendar_url": nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("ambiguous-canonical-exact-fingerprint"),
 		StagingKeyVersion: 1,
@@ -1739,7 +1624,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	if resolution != nil {
 		t.Fatalf("ambiguous canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var evidenceEventID sql.NullInt64
 	if err := db.QueryRow(`SELECT event_id FROM event_review_evidence WHERE id = ?`, result.EvidenceID).Scan(&evidenceEventID); err != nil {
 		t.Fatalf("load ambiguous canonical exact evidence event_id: %v", err)
@@ -1768,14 +1653,7 @@ func TestCanonicalExactSupportingProvenanceSkipsAmbiguousSourceLinkWithoutPartia
 	if got := mustCount(t, db, "event_source_attribute_observations"); got != beforeObservations {
 		t.Fatalf("event_source_attribute_observations = %d, want %d", got, beforeObservations)
 	}
-	var secondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ?
-	`, canonicalEventID).Scan(&secondaryInfoRows); err != nil {
-		t.Fatalf("count ambiguous canonical exact secondary info: %v", err)
-	}
+	secondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info", "event_id = ?", canonicalEventID)
 	if secondaryInfoRows != 0 {
 		t.Fatalf("ambiguous canonical exact secondary info rows = %d, want 0", secondaryInfoRows)
 	}
@@ -1790,7 +1668,7 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 	supportingSourceID := insertStoreNamedSource(t, db, "Supporting canonical source", "https://supporting.example.test/listing")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "authoritative-canonical-exact-leadmill-20260510190000", venueID, authoritativeSourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "authoritative-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "authoritative-canonical-exact-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET genre = ?
@@ -1829,19 +1707,12 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 		SourceURL:           "https://authoritative.example.test/listing",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "authoritative-canonical-exact-fingerprint",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Authoritative canonical source",
-			"source_url":"https://authoritative.example.test/listing",
-			"candidate_external_id":"authoritative-canonical-exact",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "authoritative-canonical-exact", map[string]any{
+			"source_authority": "authoritative",
+			"source_name":      "Authoritative canonical source",
+			"source_url":       "https://authoritative.example.test/listing",
+			"calendar_url":     nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("authoritative-canonical-exact-fingerprint"),
 		StagingKeyVersion: 1,
@@ -1849,19 +1720,13 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 	if err != nil {
 		t.Fatalf("stage authoritative canonical exact evidence: %v", err)
 	}
-	supportingEvidenceID := insertEventReviewEvidenceOK(t, db, supportingSourceID, nil, "authoritative-canonical-supporting-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Supporting canonical source",
-		"source_url":"https://supporting.example.test/listing",
-		"candidate_external_id":"authoritative-canonical-supporting",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event"
-	}`)
+	supportingEvidenceID := insertEventReviewEvidenceOK(t, db, supportingSourceID, nil, "authoritative-canonical-supporting-fingerprint",
+		legacyEventPayload(t, "authoritative-canonical-supporting", map[string]any{
+			"source_name":  "Supporting canonical source",
+			"source_url":   "https://supporting.example.test/listing",
+			"calendar_url": nil,
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, supportingEvidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "supporting evidence in authoritative canonical exact cluster")
 
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, result.ClusterID, []int64{result.EvidenceID, supportingEvidenceID})
@@ -1880,36 +1745,21 @@ func TestCanonicalExactAuthoritativeDoesNotHarvestSupportingProvenance(t *testin
 			t.Fatalf("evidence %d event_id = %#v, want %d", evidenceID, linkedEventID, canonicalEventID)
 		}
 	}
-	var supportingLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_links
-		WHERE source_id = ? AND source_event_key = ?
-	`, supportingSourceID, "uid:authoritative-canonical-supporting").Scan(&supportingLinkCount); err != nil {
-		t.Fatalf("count supporting source links in authoritative canonical exact cluster: %v", err)
-	}
+	supportingLinkCount := mustCountWhere(t, db, "event_source_links",
+		"source_id = ? AND source_event_key = ?", supportingSourceID, "uid:authoritative-canonical-supporting",
+	)
 	if supportingLinkCount != 0 {
 		t.Fatalf("supporting source links in authoritative canonical exact cluster = %d, want 0", supportingLinkCount)
 	}
-	var supportingSecondaryInfoRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_secondary_source_info
-		WHERE event_id = ? AND source_id = ?
-	`, canonicalEventID, supportingSourceID).Scan(&supportingSecondaryInfoRows); err != nil {
-		t.Fatalf("count supporting secondary info in authoritative canonical exact cluster: %v", err)
-	}
+	supportingSecondaryInfoRows := mustCountWhere(t, db, "event_secondary_source_info",
+		"event_id = ? AND source_id = ?", canonicalEventID, supportingSourceID,
+	)
 	if supportingSecondaryInfoRows != 0 {
 		t.Fatalf("supporting secondary info rows in authoritative canonical exact cluster = %d, want 0", supportingSecondaryInfoRows)
 	}
-	var supportingObservationRows int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_attribute_observations
-		WHERE source_id = ?
-	`, supportingSourceID).Scan(&supportingObservationRows); err != nil {
-		t.Fatalf("count supporting observations in authoritative canonical exact cluster: %v", err)
-	}
+	supportingObservationRows := mustCountWhere(t, db, "event_source_attribute_observations",
+		"source_id = ?", supportingSourceID,
+	)
 	if supportingObservationRows != 0 {
 		t.Fatalf("supporting observations in authoritative canonical exact cluster = %d, want 0", supportingObservationRows)
 	}
@@ -1942,9 +1792,9 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "conflicting-evidence-canonical-exact-leadmill-20260510190000")
 	insertLegacyEvent(t, db, "conflicting-evidence-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "conflicting-evidence-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "conflicting-evidence-other-leadmill-20260510190000")
 
 	identityKey := "conflicting-evidence-canonical-exact"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -1953,19 +1803,11 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert conflicting evidence canonical identity link: %v", err)
 	}
-	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &otherEventID, "conflicting-evidence-canonical-exact-fingerprint", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"conflicting-evidence-canonical-exact",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event"
-	}`)
+	evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, &otherEventID, "conflicting-evidence-canonical-exact-fingerprint",
+		legacyEventPayload(t, "conflicting-evidence-canonical-exact", map[string]any{
+			"calendar_url": nil,
+		}),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, evidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "conflicting evidence canonical exact")
 
 	resolution, err := st.FinalizeOpenEventReviewClusterRestage(ctx, clusterID, []int64{evidenceID})
@@ -1975,7 +1817,7 @@ func TestCanonicalExactBlocksConflictingEvidenceEventID(t *testing.T) {
 	if resolution != nil {
 		t.Fatalf("conflicting evidence canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var linkedEventID sql.NullInt64
 	if err := db.QueryRow(`SELECT event_id FROM event_review_evidence WHERE id = ?`, evidenceID).Scan(&linkedEventID); err != nil {
 		t.Fatalf("load conflicting evidence event_id: %v", err)
@@ -1993,7 +1835,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	sourceID := insertStoreNamedSource(t, db, "Authoritative conflict source", "https://authoritative-conflict.example.test/listing")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "authoritative-conflicting-evidence-canonical-leadmill-20260510190000")
 	if _, err := db.Exec(`
 		UPDATE events
 		SET publication_state = ?
@@ -2002,7 +1844,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 		t.Fatalf("mark authoritative conflicting canonical event provisional: %v", err)
 	}
 	insertLegacyEvent(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	otherEventID := lookupEventIDBySlug(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000")
+	otherEventID := mustEventIDBySlug(t, db, "authoritative-conflicting-evidence-other-leadmill-20260510190000")
 
 	identityKey := "authoritative-conflicting-evidence"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2021,19 +1863,12 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EventID:             &otherEventID,
 		EvidenceFingerprint: "authoritative-conflicting-evidence-fingerprint",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Authoritative conflict source",
-			"source_url":"https://authoritative-conflict.example.test/listing",
-			"candidate_external_id":"authoritative-conflicting-evidence",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event"
-		}`,
+		Payload: legacyEventPayload(t, "authoritative-conflicting-evidence", map[string]any{
+			"source_authority": "authoritative",
+			"source_name":      "Authoritative conflict source",
+			"source_url":       "https://authoritative-conflict.example.test/listing",
+			"calendar_url":     nil,
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("authoritative-conflicting-evidence-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2049,7 +1884,7 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	if resolution != nil {
 		t.Fatalf("authoritative conflicting canonical exact resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	var publicationState string
 	if err := db.QueryRow(`SELECT publication_state FROM events WHERE id = ?`, canonicalEventID).Scan(&publicationState); err != nil {
 		t.Fatalf("load authoritative conflicting canonical publication state: %v", err)
@@ -2064,14 +1899,9 @@ func TestCanonicalExactAuthoritativeBlocksConflictingEvidenceEventIDWithoutParti
 	if !linkedEventID.Valid || linkedEventID.Int64 != otherEventID {
 		t.Fatalf("authoritative conflicting evidence event_id = %#v, want %d", linkedEventID, otherEventID)
 	}
-	var sourceLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_source_links
-		WHERE source_id = ? AND source_event_key = ?
-	`, sourceID, "uid:authoritative-conflicting-evidence").Scan(&sourceLinkCount); err != nil {
-		t.Fatalf("count authoritative conflicting source links: %v", err)
-	}
+	sourceLinkCount := mustCountWhere(t, db, "event_source_links",
+		"source_id = ? AND source_event_key = ?", sourceID, "uid:authoritative-conflicting-evidence",
+	)
 	if sourceLinkCount != 0 {
 		t.Fatalf("authoritative conflicting source links = %d, want 0", sourceLinkCount)
 	}
@@ -2088,7 +1918,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "canonical-mismatch-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "canonical-mismatch-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "canonical-mismatch-leadmill-20260510190000")
 
 	identityKey := "canonical-mismatch"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2107,20 +1937,10 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-mismatch-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-mismatch",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T23:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Different description",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "canonical-mismatch", map[string]any{
+			"candidate_end_at":      "2026-05-10T23:00:00Z",
+			"candidate_description": "Different description",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("canonical-mismatch-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2135,7 +1955,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalFieldMismatch(t *tes
 	if resolution != nil {
 		t.Fatalf("canonical mismatch auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2149,7 +1969,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "canonical-inferred-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "canonical-inferred-leadmill-20260510190000")
+	canonicalEventID := mustEventIDBySlug(t, db, "canonical-inferred-leadmill-20260510190000")
 
 	identityKey := "canonical-inferred"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2168,22 +1988,10 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "canonical-inferred-fingerprint",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"canonical-inferred",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_start_at_inferred":true,
-			"candidate_start_at_basis":"source fallback 20:00 Europe/London",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "canonical-inferred", map[string]any{
+			"candidate_start_at_inferred": true,
+			"candidate_start_at_basis":    "source fallback 20:00 Europe/London",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("canonical-inferred-fingerprint"),
 		StagingKeyVersion: 1,
@@ -2198,7 +2006,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveCanonicalExactMatchWithInferr
 	if resolution != nil {
 		t.Fatalf("canonical inferred auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2220,26 +2028,17 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 15, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert unanimous identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "unanimous-duplicate-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"unanimous-duplicate",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "unanimous-duplicate-evidence-1",
+		legacyEventPayload(t, "unanimous-duplicate", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC), nil, "seed evidence")
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 
 	runID := mustCreateImportRun(t, st, "unanimous duplicate")
+	authoritativePayload := legacyEventPayload(t, "unanimous-duplicate", map[string]any{
+		"source_authority": "authoritative",
+	})
 	result, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
 		SourceID:            sourceID,
@@ -2247,23 +2046,10 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
-		StagingKeyVersion: 1,
+		Payload:             authoritativePayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("stage unanimous duplicate evidence: %v", err)
@@ -2281,7 +2067,7 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	if resolution.AppliedAutoResolution.Result != "unanimous_duplicate" || resolution.AppliedAutoResolution.EventSlug != "live-unanimous-duplicate-leadmill-20260510190000" || resolution.AppliedAutoResolution.SourceID != sourceID || resolution.AppliedAutoResolution.SourceName != "Store test source" || resolution.AppliedAutoResolution.SourceURL != "https://example.test/store-test" || resolution.AppliedAutoResolution.EvidenceCount != 2 {
 		t.Fatalf("unanimous duplicate finalized auto-resolution = %#v", resolution.AppliedAutoResolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 2, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusResolved), 3, nil)
 
 	detail, ok, err := st.LoadEventReviewCluster(ctx, clusterID)
 	if err != nil {
@@ -2297,9 +2083,6 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
 
 	replayRunID := mustCreateImportRun(t, st, "unanimous duplicate replay")
 	replay, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -2309,23 +2092,10 @@ func TestStageEventReviewEvidenceAutoResolvesUnanimousDuplicateWithAuthoritative
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
-		ExactIdentityKeys: []string{identityKey},
-		StagingKey:        eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
-		StagingKeyVersion: 1,
+		Payload:             authoritativePayload,
+		ExactIdentityKeys:   []string{identityKey},
+		StagingKey:          eventReviewTestStagingKey("unanimous-duplicate-evidence-2"),
+		StagingKeyVersion:   1,
 	})
 	if err != nil {
 		t.Fatalf("replay unanimous duplicate evidence: %v", err)
@@ -2351,20 +2121,9 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 15, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert inferred unanimous identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "inferred-unanimous-duplicate-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"inferred-unanimous-duplicate",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "inferred-unanimous-duplicate-evidence-1",
+		legacyEventPayload(t, "inferred-unanimous-duplicate", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 16, 0, 0, time.UTC), nil, "seed evidence")
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
@@ -2376,22 +2135,11 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthorityAuthoritative,
 		EvidenceFingerprint: "inferred-unanimous-duplicate-evidence-2",
-		Payload: `{
-			"source_authority":"authoritative",
-			"source_name":"Store test source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"inferred-unanimous-duplicate",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_start_at_inferred":true,
-			"candidate_start_at_basis":"source fallback 20:00 Europe/London",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "inferred-unanimous-duplicate", map[string]any{
+			"source_authority":            "authoritative",
+			"candidate_start_at_inferred": true,
+			"candidate_start_at_basis":    "source fallback 20:00 Europe/London",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("inferred-unanimous-duplicate-evidence-2"),
 		StagingKeyVersion: 1,
@@ -2406,7 +2154,7 @@ func TestStageEventReviewEvidenceDoesNotAutoResolveUnanimousDuplicateWithInferre
 	if resolution != nil {
 		t.Fatalf("inferred unanimous duplicate auto-resolution = %#v, want nil", resolution)
 	}
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
 	}
@@ -2420,7 +2168,7 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "rollback-auto-resolution-leadmill-20260510190000", venueID, sourceID, domain.OriginLive)
-	eventID := lookupEventIDBySlug(t, db, "rollback-auto-resolution-leadmill-20260510190000")
+	eventID := mustEventIDBySlug(t, db, "rollback-auto-resolution-leadmill-20260510190000")
 
 	identityKey := "rollback-auto-resolution"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2429,20 +2177,9 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	if _, err := insertEventReviewClusterIdentityKey(t, db, clusterID, identityKeyID, true, time.Date(2026, time.May, 15, 10, 25, 0, 0, time.UTC), nil); err != nil {
 		t.Fatalf("insert rollback identity link: %v", err)
 	}
-	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "rollback-auto-resolution-evidence-1", `{
-		"source_authority":"supporting",
-		"source_name":"Store test source",
-		"source_url":"https://example.test/store-test",
-		"candidate_external_id":"rollback-auto-resolution",
-		"candidate_title":"Legacy Event",
-		"candidate_venue_slug":"leadmill",
-		"candidate_start_at":"2026-05-10T19:00:00Z",
-		"candidate_end_at":"2026-05-10T22:00:00Z",
-		"candidate_genre":"Indie",
-		"candidate_status":"Listed",
-		"candidate_description":"Legacy event",
-		"calendar_url":"https://example.test/calendar.ics"
-	}`)
+	firstEvidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "rollback-auto-resolution-evidence-1",
+		legacyEventPayload(t, "rollback-auto-resolution", nil),
+	)
 	insertEventReviewClusterEvidenceOK(t, db, clusterID, firstEvidenceID, true, time.Date(2026, time.May, 15, 10, 26, 0, 0, time.UTC), nil, "seed evidence")
 	if _, err := db.Exec(`
 		CREATE TRIGGER abort_event_review_auto_resolution
@@ -2459,7 +2196,6 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 	}()
 
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
 	beforeEvidence := mustCount(t, db, "event_review_evidence")
 	beforeClusterEvidence := mustCount(t, db, "event_review_cluster_evidence")
 
@@ -2471,20 +2207,9 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 		SourceURL:           "https://example.test/store-test",
 		SourceAuthority:     seedstore.SourceAuthoritySupporting,
 		EvidenceFingerprint: "rollback-auto-resolution-evidence-2",
-		Payload: `{
-			"source_authority":"supporting",
-			"source_name":"Rollback Source",
-			"source_url":"https://example.test/store-test",
-			"candidate_external_id":"rollback-auto-resolution",
-			"candidate_title":"Legacy Event",
-			"candidate_venue_slug":"leadmill",
-			"candidate_start_at":"2026-05-10T19:00:00Z",
-			"candidate_end_at":"2026-05-10T22:00:00Z",
-			"candidate_genre":"Indie",
-			"candidate_status":"Listed",
-			"candidate_description":"Legacy event",
-			"calendar_url":"https://example.test/calendar.ics"
-		}`,
+		Payload: legacyEventPayload(t, "rollback-auto-resolution", map[string]any{
+			"source_name": "Rollback Source",
+		}),
 		ExactIdentityKeys: []string{identityKey},
 		StagingKey:        eventReviewTestStagingKey("rollback-auto-resolution-evidence-2"),
 		StagingKeyVersion: 1,
@@ -2502,12 +2227,9 @@ func TestStageEventReviewEvidenceRollsBackAutoResolutionWritesOnFailure(t *testi
 		t.Fatalf("rollback finalize error = %v, want forced auto-resolution failure", err)
 	}
 
-	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
 	}
 	if got := mustCount(t, db, "event_review_evidence"); got != beforeEvidence+1 {
 		t.Fatalf("event_review_evidence rows = %d, want %d", got, beforeEvidence+1)
@@ -2595,6 +2317,90 @@ func TestStageEventReviewEvidenceFindsTerminalClusterViaProvenanceOnlyEvidence(t
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 2 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 2", got)
 	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal compatible reuse")
+}
+
+func TestStageEventReviewEvidenceReportsAutoResolutionForFreshTerminalEvidence(t *testing.T) {
+	for _, successor := range []bool{false, true} {
+		name := "compatible reuse"
+		if successor {
+			name = "open successor"
+		}
+		t.Run(name, func(t *testing.T) {
+			st, db := openEventReviewSchemaStore(t)
+			defer db.Close()
+
+			sourceID := insertStoreTestSource(t, db)
+			terminalCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, nil)
+			insertEventReviewResolutionOK(t, db, terminalCluster, seedstore.EventReviewResolutionStatusResolved, `{"applied_auto_resolution":{"event_id":999,"event_slug":"resolved-event","result":"canonical_exact_match"}}`, "")
+			identityKey := "fresh-terminal-evidence"
+			identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
+			identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
+			evidenceID := insertEventReviewEvidenceOK(t, db, sourceID, nil, "seed-fingerprint", `{"payload":"terminal"}`)
+			if _, err := insertEventReviewEvidenceIdentityKey(t, db, evidenceID, identityKeyID, nil, seedstore.EventReviewEvidenceIdentityKeyRoleExact); err != nil {
+				t.Fatalf("insert evidence identity: %v", err)
+			}
+			if _, err := insertEventReviewClusterEvidence(t, db, terminalCluster, evidenceID, true, time.Date(2026, time.May, 15, 10, 10, 0, 0, time.UTC), nil, "seed terminal"); err != nil {
+				t.Fatalf("insert evidence link: %v", err)
+			}
+
+			var eventID *int64
+			if successor {
+				insertLegacyEvent(t, db, "different-event", lookupStoreVenueID(t, db, "leadmill"), sourceID, domain.OriginLive)
+				eventID = int64Ptr(mustEventIDBySlug(t, db, "different-event"))
+			}
+			runID := mustCreateImportRun(t, st, name)
+			result, err := st.StageEventReviewEvidence(context.Background(), seedstore.StageEventReviewEvidenceInput{
+				RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runID},
+				SourceID:            sourceID,
+				EventID:             eventID,
+				EvidenceFingerprint: "fresh-fingerprint",
+				Payload:             `{"payload":"terminal"}`,
+				ExactIdentityKeys:   []string{identityKey},
+				StagingKey:          eventReviewTestStagingKey("fresh-fingerprint"),
+				StagingKeyVersion:   1,
+			})
+			if err != nil {
+				t.Fatalf("stage evidence: %v", err)
+			}
+
+			want := seedstore.StageEventReviewEvidenceResult{
+				EvidenceID:         result.EvidenceID,
+				ClusterID:          terminalCluster,
+				ClusterStatus:      seedstore.EventReviewClusterStatusResolved,
+				Version:            1,
+				Created:            true,
+				ClusterReused:      true,
+				AutoResolved:       true,
+				AutoResolvedResult: "canonical_exact_match",
+				CanonicalEventSlug: "resolved-event",
+			}
+			if successor {
+				want = seedstore.StageEventReviewEvidenceResult{
+					EvidenceID:     result.EvidenceID,
+					ClusterID:      result.ClusterID,
+					ClusterStatus:  seedstore.EventReviewClusterStatusOpen,
+					Version:        1,
+					Created:        true,
+					Attached:       true,
+					ClusterCreated: true,
+				}
+				if result.ClusterID == terminalCluster || mustCountWhere(t, db, "event_review_clusters", "id = ? AND previous_cluster_id = ?", result.ClusterID, terminalCluster) != 1 {
+					t.Fatalf("cluster id = %d, want a new successor", result.ClusterID)
+				}
+			}
+			if !reflect.DeepEqual(result, want) {
+				t.Fatalf("result = %#v, want %#v", result, want)
+			}
+			var linkedCluster int64
+			if err := db.QueryRow(`SELECT cluster_id FROM import_run_event_review_clusters WHERE import_run_id = ?`, runID).Scan(&linkedCluster); err != nil {
+				t.Fatalf("load committed run link: %v", err)
+			}
+			if linkedCluster != result.ClusterID {
+				t.Fatalf("run linked to cluster %d, want %d", linkedCluster, result.ClusterID)
+			}
+		})
+	}
 }
 
 func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMaterial(t *testing.T) {
@@ -2660,15 +2466,9 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if !strings.HasPrefix(revisedFingerprint, expectedPrefix) {
 		t.Fatalf("revised fingerprint = %q, want prefix %q", revisedFingerprint, expectedPrefix)
 	}
-	var activeLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, resolvedCluster).Scan(&activeLinkCount); err != nil {
-		t.Fatalf("count terminal active evidence links: %v", err)
-	}
+	activeLinkCount := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", resolvedCluster,
+	)
 	if activeLinkCount != 1 {
 		t.Fatalf("terminal active evidence links = %d, want 1", activeLinkCount)
 	}
@@ -2696,6 +2496,7 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if got := mustCount(t, db, "import_run_event_review_evidence"); got != 1 {
 		t.Fatalf("import_run_event_review_evidence rows = %d, want 1", got)
 	}
+	assertImportRunEvidenceLinkReason(t, db, runID, result.ClusterID, result.EvidenceID, "terminal revised evidence")
 
 	secondRunID := mustCreateImportRun(t, st, "terminal revision replay")
 	second, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
@@ -2719,6 +2520,9 @@ func TestStageEventReviewEvidenceRevisesTerminalFingerprintForChangedImmutableMa
 	if second.EvidenceID != result.EvidenceID {
 		t.Fatalf("second evidence id = %d, want %d", second.EvidenceID, result.EvidenceID)
 	}
+	if second.Version != result.Version {
+		t.Fatalf("replayed successor version = %d, want %d", second.Version, result.Version)
+	}
 	if second.ClusterCreated || !second.ClusterReused || second.Created || !second.Reused {
 		t.Fatalf("second terminal revision result = %#v, want successor reuse and evidence reuse", second)
 	}
@@ -2738,7 +2542,7 @@ func TestStageEventReviewEvidenceCarriesResolvedLineageParentOntoOpenSurvivor(t 
 	identityKeyID := insertEventReviewIdentityKeyOK(t, db, identityHash, seedstore.EventReviewIdentityKeyKindExact, identityKey)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "resolved-lineage-open-canonical", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "resolved-lineage-open-canonical")
+	canonicalEventID := mustEventIDBySlug(t, db, "resolved-lineage-open-canonical")
 
 	openCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	resolvedCluster := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusResolved), nil, nil, nil)
@@ -2894,13 +2698,13 @@ func TestStageEventReviewEvidenceSkipsConflictingMergeCandidateWithoutContaminat
 	if result.ClusterID != survivorCluster {
 		t.Fatalf("survivor cluster = %d, want %d", result.ClusterID, survivorCluster)
 	}
-	if len(result.MergedClusterIDs) != 1 || result.MergedClusterIDs[0] != laterCluster {
-		t.Fatalf("merged cluster ids = %#v, want [%d]", result.MergedClusterIDs, laterCluster)
+	if len(result.SupersededClusterIDs) != 1 || result.SupersededClusterIDs[0] != laterCluster {
+		t.Fatalf("superseded cluster ids = %#v, want [%d]", result.SupersededClusterIDs, laterCluster)
 	}
 	if len(result.SkippedClusterIDs) != 1 || result.SkippedClusterIDs[0] != skippedCluster {
 		t.Fatalf("skipped cluster ids = %#v, want [%d]", result.SkippedClusterIDs, skippedCluster)
 	}
-	assertEventReviewClusterState(t, db, survivorCluster, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	assertEventReviewClusterState(t, db, survivorCluster, string(seedstore.EventReviewClusterStatusOpen), 2, nil)
 	assertEventReviewClusterState(t, db, skippedCluster, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
 	assertEventReviewClusterState(t, db, laterCluster, string(seedstore.EventReviewClusterStatusSuperseded), 2, int64Ptr(survivorCluster))
 }
@@ -2908,9 +2712,6 @@ func TestStageEventReviewEvidenceSkipsConflictingMergeCandidateWithoutContaminat
 func TestStageEventReviewEvidenceSeparationsBlockAttachAndMerge(t *testing.T) {
 	t.Run("evidence", func(t *testing.T) {
 		stageSeparationBlocksAttach(t, separationBlockEvidence)
-	})
-	t.Run("identity", func(t *testing.T) {
-		stageSeparationBlocksAttach(t, separationBlockIdentity)
 	})
 	t.Run("event", func(t *testing.T) {
 		stageSeparationBlocksAttach(t, separationBlockEvent)
@@ -2925,7 +2726,7 @@ func TestStageEventReviewEvidenceResolvedClusterCreatesLineageCluster(t *testing
 	sourceID := insertStoreTestSource(t, db)
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "resolved-lineage-canonical", venueID, sourceID, domain.OriginLive)
-	canonicalEventID := lookupEventIDBySlug(t, db, "resolved-lineage-canonical")
+	canonicalEventID := mustEventIDBySlug(t, db, "resolved-lineage-canonical")
 
 	identityKey := "resolved-lineage"
 	identityHash := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, identityKey)
@@ -2991,6 +2792,23 @@ func TestStageEventReviewEvidenceResolvedClusterCreatesLineageCluster(t *testing
 	if conflictReason != "resolved lineage conflict reason" {
 		t.Fatalf("conflict_reason = %q, want %q", conflictReason, "resolved lineage conflict reason")
 	}
+	assertActiveEventReviewLinkReason(t, db, result.ClusterID, result.EvidenceID, "staged from resolved lineage")
+}
+
+func assertActiveEventReviewLinkReason(t *testing.T, db *sql.DB, clusterID, evidenceID int64, want string) {
+	t.Helper()
+
+	var got string
+	if err := db.QueryRow(`
+		SELECT link_reason
+		FROM event_review_cluster_evidence
+		WHERE cluster_id = ? AND evidence_id = ? AND active = 1
+	`, clusterID, evidenceID).Scan(&got); err != nil {
+		t.Fatalf("load evidence link reason: %v", err)
+	}
+	if got != want {
+		t.Fatalf("link_reason = %q, want %q", got, want)
+	}
 }
 
 func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewIdentityKeyKind, sourceKeys, exactKeys []string) {
@@ -3003,10 +2821,6 @@ func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewI
 	sourceID := insertStoreTestSource(t, db)
 	runOne := mustCreateImportRun(t, st, "overlap-one")
 	runTwo := mustCreateImportRun(t, st, "overlap-two")
-	keys := sourceKeys
-	if kind == seedstore.EventReviewIdentityKeyKindExact {
-		keys = exactKeys
-	}
 
 	first, err := st.StageEventReviewEvidence(ctx, seedstore.StageEventReviewEvidenceInput{
 		RunRef:              seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindImport, ID: runOne},
@@ -3043,26 +2857,18 @@ func stageOverlapAttachesToOpenCluster(t *testing.T, kind seedstore.EventReviewI
 	if second.ClusterID != first.ClusterID {
 		t.Fatalf("cluster id = %d, want %d", second.ClusterID, first.ClusterID)
 	}
-	var clusterEvidenceCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM event_review_cluster_evidence
-		WHERE cluster_id = ?
-			AND active = 1
-	`, first.ClusterID).Scan(&clusterEvidenceCount); err != nil {
-		t.Fatalf("count cluster evidence: %v", err)
-	}
+	clusterEvidenceCount := mustCountWhere(t, db, "event_review_cluster_evidence",
+		"cluster_id = ? AND active = 1", first.ClusterID,
+	)
 	if clusterEvidenceCount != 2 {
 		t.Fatalf("active cluster evidence count = %d, want 2", clusterEvidenceCount)
 	}
-	_ = keys
 }
 
 type separationBlockKind int
 
 const (
 	separationBlockEvidence separationBlockKind = iota
-	separationBlockIdentity
 	separationBlockEvent
 )
 
@@ -3087,15 +2893,12 @@ func stageSeparationBlocksAttach(t *testing.T, blockKind separationBlockKind) {
 	case separationBlockEvidence:
 		firstSourceKeys = []string{"separator"}
 		secondSourceKeys = []string{"separator"}
-	case separationBlockIdentity:
-		firstSourceKeys = []string{"separator"}
-		secondExactKeys = []string{"separator-exact"}
 	case separationBlockEvent:
 		venueID := lookupStoreVenueID(t, db, "leadmill")
 		insertLegacyEvent(t, db, "separation-existing", venueID, sourceID, domain.OriginLive)
 		insertLegacyEvent(t, db, "separation-new", venueID, sourceID, domain.OriginLive)
-		existing := lookupEventIDBySlug(t, db, "separation-existing")
-		newID := lookupEventIDBySlug(t, db, "separation-new")
+		existing := mustEventIDBySlug(t, db, "separation-existing")
+		newID := mustEventIDBySlug(t, db, "separation-new")
 		existingEventID = &existing
 		newEventID = &newID
 		firstSourceKeys = []string{"separator"}
@@ -3148,32 +2951,6 @@ func stageSeparationBlocksAttach(t *testing.T, blockKind separationBlockKind) {
 		if _, err := insertEventReviewSeparation(t, db, endpointA, endpointB, true, "block evidence", time.Date(2026, time.May, 15, 12, 0, 0, 0, time.UTC), time.Date(2026, time.May, 15, 12, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatalf("insert evidence separation: %v", err)
 		}
-	case separationBlockIdentity:
-		identityHashA := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindSource, eventReviewIdentityKeyVersion, "separator")
-		identityHashB := buildEventReviewIdentityKeyHash(seedstore.EventReviewIdentityKeyKindExact, eventReviewIdentityKeyVersion, "separator-exact")
-		if _, err := insertEventReviewIdentityKey(t, db, identityHashB, seedstore.EventReviewIdentityKeyKindExact, "separator-exact"); err != nil {
-			t.Fatalf("insert identity B: %v", err)
-		}
-		var identityAID, identityBID int64
-		if err := db.QueryRow(`SELECT id FROM event_review_identity_keys WHERE identity_key_hash = ?`, identityHashA).Scan(&identityAID); err != nil {
-			t.Fatalf("lookup identity A: %v", err)
-		}
-		if err := db.QueryRow(`SELECT id FROM event_review_identity_keys WHERE identity_key_hash = ?`, identityHashB).Scan(&identityBID); err != nil {
-			t.Fatalf("lookup identity B: %v", err)
-		}
-		endpointA := seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           EventReviewSeparationEndpointKeyIdentity(identityHashA),
-			IdentityKeyID: int64Ptr(identityAID),
-		}
-		endpointB := seedstore.EventReviewSeparationEndpoint{
-			Kind:          seedstore.EventReviewSeparationEndpointKindIdentityKey,
-			Key:           EventReviewSeparationEndpointKeyIdentity(identityHashB),
-			IdentityKeyID: int64Ptr(identityBID),
-		}
-		if _, err := insertEventReviewSeparation(t, db, endpointA, endpointB, true, "block identity", time.Date(2026, time.May, 15, 12, 5, 0, 0, time.UTC), time.Date(2026, time.May, 15, 12, 5, 0, 0, time.UTC)); err != nil {
-			t.Fatalf("insert identity separation: %v", err)
-		}
 	case separationBlockEvent:
 		firstEvent := *existingEventID
 		secondEvent := *newEventID
@@ -3211,32 +2988,17 @@ func separationEvidenceEndpoints(t *testing.T, db *sql.DB, stageResult seedstore
 	if err := db.QueryRow(`SELECT evidence_fingerprint FROM event_review_evidence WHERE id = ?`, stageResult.EvidenceID).Scan(&fingerprint); err != nil {
 		t.Fatalf("load evidence fingerprint: %v", err)
 	}
-	firstID := lookupEventReviewClusterEvidenceIDByFingerprint(t, db, fingerprint)
 	secondFingerprint := "separation-second"
 	endpointA := seedstore.EventReviewSeparationEndpoint{
 		Kind:       seedstore.EventReviewSeparationEndpointKindEvidence,
 		Key:        eventReviewSeparationEndpointKeyEvidence(fingerprint),
-		EvidenceID: int64Ptr(firstID),
+		EvidenceID: int64Ptr(stageResult.EvidenceID),
 	}
 	endpointB := seedstore.EventReviewSeparationEndpoint{
 		Kind: seedstore.EventReviewSeparationEndpointKindEvidence,
 		Key:  eventReviewSeparationEndpointKeyEvidence(secondFingerprint),
 	}
 	return endpointA, endpointB
-}
-
-func lookupEventReviewClusterEvidenceIDByFingerprint(t *testing.T, db *sql.DB, fingerprint string) int64 {
-	t.Helper()
-
-	var evidenceID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM event_review_evidence
-		WHERE evidence_fingerprint = ?
-	`, fingerprint).Scan(&evidenceID); err != nil {
-		t.Fatalf("lookup evidence id %q: %v", fingerprint, err)
-	}
-	return evidenceID
 }
 
 type eventReviewClusterObservationRow struct {
@@ -3329,4 +3091,21 @@ func mustCreateImportRun(t *testing.T, st *Store, notes string) int64 {
 		t.Fatalf("create import run: %v", err)
 	}
 	return runID
+}
+
+func assertImportRunEvidenceLinkReason(t *testing.T, db *sql.DB, runID, clusterID, evidenceID int64, want string) {
+	t.Helper()
+	var got string
+	if err := db.QueryRow(`
+		SELECT link_reason
+		FROM import_run_event_review_evidence
+		WHERE import_run_id = ?
+			AND cluster_id = ?
+			AND evidence_id = ?
+	`, runID, clusterID, evidenceID).Scan(&got); err != nil {
+		t.Fatalf("load import run evidence link reason: %v", err)
+	}
+	if got != want {
+		t.Fatalf("import run evidence link reason = %q, want %q", got, want)
+	}
 }

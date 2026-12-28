@@ -15,10 +15,12 @@ func VenueLocationEvidenceParts(value string) []string {
 	if value == "" {
 		return nil
 	}
-	return cleanVenueLocationParts(cleanICSValue(value))
+	return NormalizedVenueTextParts(cleanICSValue(value))
 }
 
-func cleanVenueLocationParts(value string) []string {
+// NormalizedVenueTextParts splits decoded venue text on commas and newlines,
+// collapsing whitespace and skipping empty parts without interpreting ICS escapes.
+func NormalizedVenueTextParts(value string) []string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil

@@ -20,67 +20,67 @@ func (testDisabledNearSourceMetadata) GuardedNearMatchDisabledForReviewStageSour
 	return true
 }
 
-func TestNearTitleMatchTier(t *testing.T) {
+func TestNearTitleMatches(t *testing.T) {
 	cases := []struct {
 		name     string
 		incoming string
 		existing string
-		want     string
+		want     bool
 	}{
 		{
 			name:     "clean title whitespace",
 			incoming: "Late   Junction",
 			existing: "Late Junction",
-			want:     nearTitleMatchTierClean,
+			want:     true,
 		},
 		{
 			name:     "dash variant",
 			incoming: "Joe Carnall Jnr - Celebrates 20 years of Milburns Well Well Well",
 			existing: "Joe Carnall Jnr – Celebrates 20 years of Milburns Well Well Well",
-			want:     nearTitleMatchTierVariant,
+			want:     true,
 		},
 		{
 			name:     "accented dash variant",
 			incoming: "Beyoncé - Live",
 			existing: "Beyoncé – Live",
-			want:     nearTitleMatchTierVariant,
+			want:     true,
 		},
 		{
 			name:     "unspaced dash variant",
 			incoming: "Title-Subtitle",
 			existing: "Title–Subtitle",
-			want:     nearTitleMatchTierVariant,
+			want:     true,
 		},
 		{
 			name:     "headliner only",
 			incoming: "Jane Doe + The Openers",
 			existing: "Jane Doe",
-			want:     nearTitleMatchTierHeadliner,
+			want:     true,
 		},
 		{
 			name:     "slash headliner only",
 			incoming: "Jane Doe/The Openers",
 			existing: "Jane Doe",
-			want:     nearTitleMatchTierHeadliner,
+			want:     true,
 		},
 		{
 			name:     "short headliner ignored",
 			incoming: "A + Support",
 			existing: "A",
-			want:     "",
+			want:     false,
 		},
 		{
 			name:     "punctuation ignored",
 			incoming: "!!!",
 			existing: "???",
-			want:     "",
+			want:     false,
 		},
 	}
 
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := nearTitleMatchTier("yellow-arch", tt.incoming, tt.existing); got != tt.want {
-				t.Fatalf("near title tier = %q, want %q", got, tt.want)
+			if got := nearTitleMatches("yellow-arch", tt.incoming, tt.existing); got != tt.want {
+				t.Fatalf("near title match = %t, want %t", got, tt.want)
 			}
 		})
 	}
@@ -158,9 +158,6 @@ func TestSupportingSingletonNearTitleGuardBlocksPunctuationVariantDuplicate(t *t
 	if _, ok := st.EventBySlug(incomingSlug); ok {
 		t.Fatalf("incoming duplicate slug %q exists", incomingSlug)
 	}
-	if tier := nearTitleMatchTier("yellow-arch", incomingTitle, existingTitle); tier != nearTitleMatchTierVariant {
-		t.Fatalf("near title tier = %q, want %q", tier, nearTitleMatchTierVariant)
-	}
 }
 
 func TestSupportingSingletonNearTitleGuardSkipsSeparatedStagingEvidence(t *testing.T) {
@@ -190,7 +187,7 @@ func TestSupportingSingletonNearTitleGuardSkipsSeparatedStagingEvidence(t *testi
 	existingSlug := mustLiveEventSlug(t, existingTitle, "yellow-arch", startAt)
 	incomingSlug := mustLiveEventSlug(t, incomingTitle, "yellow-arch", startAt)
 	mustInsertRepairLegacyEvent(t, db, sourceID, existingSlug, "yellow-arch", existingTitle, startAt, "Existing description.")
-	existingEventID := lookupEventIDBySlug(t, db, existingSlug)
+	existingEventID := mustEventIDBySlug(t, db, existingSlug)
 
 	input := ingest.ReviewStageClusterInput{
 		ImportRunID: 6060619,
@@ -349,8 +346,5 @@ func TestGuardedNearLiveEventMatchDoesNotUseHeuristicTitleVariants(t *testing.T)
 	}
 	if len(records) != 0 {
 		t.Fatalf("records = %d, want 0", len(records))
-	}
-	if tier := nearTitleMatchTier("yellow-arch", incomingTitle, existingTitle); tier != nearTitleMatchTierVariant {
-		t.Fatalf("near title tier = %q, want %q", tier, nearTitleMatchTierVariant)
 	}
 }

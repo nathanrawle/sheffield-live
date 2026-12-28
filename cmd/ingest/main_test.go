@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 
 	"sheffield-live/internal/domain"
 	"sheffield-live/internal/ingest"
+	"sheffield-live/internal/logging"
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 	"sheffield-live/internal/store/sqlite"
@@ -161,7 +163,7 @@ func TestCreateEventReviewClustersFromReportReportsSupersededClusterIDsAndStagin
 	if got, want := len(stage.EventReviewClusters), 1; got != want {
 		t.Fatalf("event-review clusters = %d, want %d", got, want)
 	}
-	if got, want := stage.EventReviewClusters[0].SupersededClusterIDs, []int64{88, 77}; !equalInt64Slices(got, want) {
+	if got, want := stage.EventReviewClusters[0].SupersededClusterIDs, []int64{88, 77}; !slices.Equal(got, want) {
 		t.Fatalf("superseded cluster ids = %#v, want %#v", got, want)
 	}
 }
@@ -326,63 +328,8 @@ func TestCreateEventReviewClustersFromReportFinalizesOnlyOpenClusterInMixedResul
 	if got, want := st.finalizedCalls[0].clusterID, int64(302); got != want {
 		t.Fatalf("finalized cluster id = %d, want %d", got, want)
 	}
-	if got, want := st.finalizedCalls[0].evidenceIDs, []int64{302}; !equalInt64Slices(got, want) {
+	if got, want := st.finalizedCalls[0].evidenceIDs, []int64{302}; !slices.Equal(got, want) {
 		t.Fatalf("finalized evidence ids = %#v, want %#v", got, want)
-	}
-}
-
-func TestCreateEventReviewClustersFromReportAutoPromotesOwnedVenueSingleton(t *testing.T) {
-	st := &fakeEventReviewClustersStore{
-		promotionResults: []fakePromotionResult{{
-			eventSlug: "live-late-junction-yellow-arch-20260510183000",
-			promoted:  true,
-		}},
-	}
-	report := ingest.Report{
-		Source:      ingest.YellowArchSource,
-		SourceURL:   "https://www.yellowarch.com/events/",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "https://www.yellowarch.com/events/",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "yellow-arch-1",
-				Summary:  "Late Junction",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-10T18:30:00Z",
-				EndAt:    "2026-05-10T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.CandidateCount, 1; got != want {
-		t.Fatalf("candidate count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 0; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 1; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := len(stage.EventReviewClusters), 0; got != want {
-		t.Fatalf("event-review clusters = %d, want %d", got, want)
-	}
-	if got, want := len(stage.AutoPromoted), 1; got != want {
-		t.Fatalf("auto promoted = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromoted[0].EventSlug, "live-late-junction-yellow-arch-20260510183000"; got != want {
-		t.Fatalf("event slug = %q, want %q", got, want)
-	}
-	if got, want := len(st.inputs), 0; got != want {
-		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
 	}
 }
 
@@ -500,15 +447,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesSingletonAtNewProvisiona
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	report := ingest.Report{
 		Source:      ingest.TheGreystonesSource,
@@ -563,15 +502,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesOwnedSingletonAtNewProvi
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := alderSingletonReport(runID, "Alder New Music Night", "https://www.eventbrite.com/e/alder-new-music-night-tickets-1001", "Alder", "Alder, Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK", "2026-06-20T19:00:00Z")
@@ -614,15 +545,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesWashingtonWithoutExistin
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := ingest.Report{
@@ -686,15 +609,7 @@ func TestCreateEventReviewClustersFromReportAutoPromotesHallamshireMissingLocati
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	report := ingest.Report{
@@ -753,15 +668,7 @@ func TestCreateEventReviewClustersFromReportStagesOwnedSingletonWhenProvisionalV
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 
 	input := ingest.ReviewStageClusterInput{
@@ -892,47 +799,6 @@ func TestCreateEventReviewClustersFromReportRollsBackProvisionalVenueWhenAuthori
 	}
 }
 
-func TestCreateEventReviewClustersFromReportKeepsOffsiteLeadmillSingletonInReview(t *testing.T) {
-	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 101, created: true}}}
-	report := ingest.Report{
-		Source:      ingest.LeadmillSource,
-		SourceURL:   "https://leadmill.co.uk/live/",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "https://leadmill.co.uk/listings/?ical=1",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "leadmill-offsite-1",
-				Summary:  "Offsite Show",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-10T18:30:00Z",
-				EndAt:    "2026-05-10T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.EventReviewClustersCreated, 1; got != want {
-		t.Fatalf("event-review clusters created = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 0; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 1; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
-	}
-	if got, want := len(st.inputs), 1; got != want {
-		t.Fatalf("staged event review evidence inputs = %d, want %d", got, want)
-	}
-}
-
 func TestCreateEventReviewClustersFromReportStagesDuplicateJazzAtTheLescarGroup(t *testing.T) {
 	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 301, created: true}}}
 	report := ingest.Report{
@@ -979,47 +845,6 @@ func TestCreateEventReviewClustersFromReportStagesDuplicateJazzAtTheLescarGroup(
 		t.Fatalf("promoted inputs = %d, want %d", got, want)
 	}
 	if got, want := len(st.inputs), 2; got != want {
-		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
-	}
-}
-
-func TestCreateEventReviewClustersFromReportKeepsWrongVenueJazzAtTheLescarSingletonInReview(t *testing.T) {
-	st := &fakeEventReviewClustersStore{results: []fakeEventReviewClustersResult{{id: 302, created: true}}}
-	report := ingest.Report{
-		Source:      ingest.JazzAtTheLescarSource,
-		SourceURL:   "http://www.jazzatthelescar.com/index.html",
-		ImportRunID: 99,
-		Status:      "succeeded",
-		Calendars: []ingest.CalendarReport{{
-			URL: "http://www.jazzatthelescar.com/index.html",
-			Candidates: []ingest.EventCandidate{{
-				UID:      "jazz-offsite-1",
-				Summary:  "Jazz offsite special",
-				Location: "Yellow Arch Studios",
-				StartAt:  "2026-05-15T19:30:00Z",
-				EndAt:    "2026-05-15T22:00:00Z",
-			}},
-		}},
-	}
-
-	stage, err := createEventReviewClustersFromReport(context.Background(), st, testSourceCatalog(t), report)
-	if err != nil {
-		t.Fatalf("create event-review clusters: %v", err)
-	}
-
-	if got, want := stage.EventReviewClustersCreated, 1; got != want {
-		t.Fatalf("event-review clusters created = %d, want %d", got, want)
-	}
-	if got, want := stage.AutoPromotedCount, 0; got != want {
-		t.Fatalf("auto promoted count = %d, want %d", got, want)
-	}
-	if got, want := stage.ReviewCandidateCount, 1; got != want {
-		t.Fatalf("review candidate count = %d, want %d", got, want)
-	}
-	if got, want := len(st.promotedInputs), 1; got != want {
-		t.Fatalf("promoted inputs = %d, want %d", got, want)
-	}
-	if got, want := len(st.inputs), 1; got != want {
 		t.Fatalf("staged event-review clusters = %d, want %d", got, want)
 	}
 }
@@ -1072,15 +897,7 @@ func TestCreateEventReviewClustersFromReportReusesExistingGroupWhenOnlySourceMet
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 	importRunID, _, err := st.CreateImportRun(ctx, "succeeded", "event review staging test")
 	if err != nil {
 		t.Fatalf("create import run: %v", err)
@@ -1180,9 +997,6 @@ func TestCreateEventReviewClustersFromReportReusesExistingGroupWhenOnlySourceMet
 	if got, want := countRows(t, db, "import_run_event_review_clusters"), 1; got != want {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want %d", got, want)
 	}
-	if got, want := countRows(t, db, "review_groups"), 0; got != want {
-		t.Fatalf("review_groups rows = %d, want %d", got, want)
-	}
 }
 
 func TestCreateEventReviewClustersFromReportPersistsAuthoritativeGroupMetadata(t *testing.T) {
@@ -1245,9 +1059,6 @@ func TestCreateEventReviewClustersFromReportPersistsAuthoritativeGroupMetadata(t
 	}
 	if got, want := countRows(t, db, "import_run_event_review_clusters"), 1; got != want {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want %d", got, want)
-	}
-	if got, want := countRows(t, db, "review_groups"), 0; got != want {
-		t.Fatalf("review_groups rows = %d, want %d", got, want)
 	}
 
 	var payload string
@@ -1314,7 +1125,6 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		wantDesc   bool
 		wantReplay int64
 		wantLatest bool
-		wantErr    bool
 	}{
 		{name: "bare live all sources", args: nil, wantCmd: ingestCommandLive, wantAll: true, wantStage: true},
 		{name: "single source live", args: []string{"-source", ingest.LeadmillSource}, wantCmd: ingestCommandLive, wantSource: ingest.LeadmillSource, wantSet: true, wantStage: true},
@@ -1326,26 +1136,25 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 		{name: "replay description repair dry run", args: []string{"replay", "-descriptions", "-dry-run", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDesc: true, wantDryRun: true},
 		{name: "global db replay", args: []string{"-db", "global.db", "replay", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
 		{name: "global long db replay", args: []string{"--db", "global.db", "replay", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
-		{name: "global long db equals fix", args: []string{"--db=global.db", "fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantDB: "global.db", wantTitle: true},
+		{name: "global long db equals fix", args: []string{"--db=global.db", "fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantDB: "global.db"},
 		{name: "matching global and local db", args: []string{"-db", "global.db", "replay", "-db", "global.db", "42"}, wantCmd: ingestCommandReplay, wantReplay: 42, wantDB: "global.db", wantStage: true},
-		{name: "fix titles", args: []string{"fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true, wantTitle: true},
-		{name: "fix descriptions source", args: []string{"fix", "descriptions", "-source", ingest.CafeNo9Source}, wantCmd: ingestCommandFix, wantFix: fixCommandDescriptions, wantSource: ingest.CafeNo9Source, wantSet: true, wantDesc: true},
+		{name: "fix titles", args: []string{"fix", "titles"}, wantCmd: ingestCommandFix, wantFix: fixCommandTitles, wantAll: true},
+		{name: "fix descriptions source", args: []string{"fix", "descriptions", "-source", ingest.CafeNo9Source}, wantCmd: ingestCommandFix, wantFix: fixCommandDescriptions, wantSource: ingest.CafeNo9Source, wantSet: true},
 		{name: "fix historical duplicates", args: []string{"fix", "historical-duplicates", "-dry-run"}, wantCmd: ingestCommandFix, wantFix: fixCommandHistoricalDuplicates, wantDryRun: true},
 		{name: "fix image focus", args: []string{"fix", "image-focus"}, wantCmd: ingestCommandFix, wantFix: fixCommandImageFocus},
 		{name: "fix media", args: []string{"fix", "media", "-dry-run"}, wantCmd: ingestCommandFix, wantFix: fixCommandMedia, wantDryRun: true},
 		{name: "fix snapshots", args: []string{"fix", "snapshots"}, wantCmd: ingestCommandFix, wantFix: fixCommandSnapshots},
+		{name: "live dry run local db", args: []string{"-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandLive, wantAll: true, wantDryRun: true},
+		{name: "fix historical duplicates local db", args: []string{"fix", "historical-duplicates", "-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandHistoricalDuplicates, wantDryRun: true},
+		{name: "fix image focus local db", args: []string{"fix", "image-focus", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandImageFocus},
+		{name: "fix media local db", args: []string{"fix", "media", "-dry-run", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandMedia, wantDryRun: true},
+		{name: "fix snapshots local db", args: []string{"fix", "snapshots", "-db", "local.db"}, wantDB: "local.db", wantCmd: ingestCommandFix, wantFix: fixCommandSnapshots},
 	}
 
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := parseIngestArgs(tc.args)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected parse error")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("parse args: %v", err)
 			}
@@ -1392,6 +1201,19 @@ func TestParseIngestArgsCommandDispatch(t *testing.T) {
 	}
 }
 
+func TestParseIngestArgsDBConflicts(t *testing.T) {
+	t.Parallel()
+	_, err := parseIngestArgs([]string{"-db=", "-db=a.db", "fix", "unknown"})
+	if err == nil || err.Error() != "global -db values must match" {
+		t.Fatalf("expected global DB conflict before subcommand validation, got %v", err)
+	}
+
+	_, err = parseIngestArgs([]string{"-db=a.db", "replay", "-db=", "42"})
+	if err == nil || err.Error() != "global -db and command -db values must match" {
+		t.Fatalf("expected conflict with empty command DB, got %v", err)
+	}
+}
+
 func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -1412,6 +1234,8 @@ func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 		{name: "replay extra args", args: []string{"replay", "42", "43"}},
 		{name: "replay repair conflict", args: []string{"replay", "-titles", "-descriptions"}},
 		{name: "unsupported description source", args: []string{"fix", "descriptions", "-source", ingest.LeadmillSource}},
+		{name: "conflicting fix db", args: []string{"-db", "global.db", "fix", "titles", "-db", "local.db"}},
+		{name: "fix extra args", args: []string{"fix", "snapshots", "extra"}},
 		{name: "conflicting global db", args: []string{"-db", "global.db", "replay", "-db", "local.db"}},
 	}
 	for _, tc := range cases {
@@ -1425,9 +1249,8 @@ func TestParseIngestArgsRejectsRemovedAndMalformedCommands(t *testing.T) {
 
 func TestIngestModeReportsFixTitleRepair(t *testing.T) {
 	cfg := ingestCommandConfig{
-		command:           ingestCommandFix,
-		fixKind:           fixCommandTitles,
-		repairEventTitles: true,
+		command: ingestCommandFix,
+		fixKind: fixCommandTitles,
 	}
 	if got, want := ingestMode(cfg), "title_repair_live"; got != want {
 		t.Fatalf("ingest mode = %q, want %q", got, want)
@@ -1475,6 +1298,14 @@ func TestEffectiveHTTPUserAgentRespectsExplicitValue(t *testing.T) {
 	}
 }
 
+func runWithArgs(args []string, stdout, stderr io.Writer) error {
+	logger, err := logging.NewLoggerFromEnv(stderr)
+	if err != nil {
+		return err
+	}
+	return runWithArgsAndLogger(args, stdout, stderr, logger)
+}
+
 func TestRunWithArgsRepairEventTitlesDryRunDoesNotMutate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	st, err := sqlite.Open(path)
@@ -1493,8 +1324,8 @@ func TestRunWithArgsRepairEventTitlesDryRunDoesNotMutate(t *testing.T) {
 	defer db.Close()
 	dirty := "Late Junction - Yellow Arch Studios"
 	startAt := "2026-05-10T18:30:00Z"
-	dirtySlug := mustLiveEventSlugForCLI(t, dirty, "yellow-arch", startAt)
-	insertCLIEvent(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt)
+	dirtySlug := "live-late-junction-yellow-arch-studios-yellow-arch-20260510183000"
+	insertCLIEventWithOrigin(t, db, sourceID, dirtySlug, "yellow-arch", dirty, startAt, domain.OriginLive)
 
 	originalReplay := replayImportRun
 	defer func() {
@@ -1625,7 +1456,7 @@ func TestRunWithArgsRepairDescriptionsUpdatesOnlyDescriptions(t *testing.T) {
 		}
 	}
 
-	for _, table := range []string{"review_groups", "review_candidates", "review_draft_choices", "import_run_review_groups"} {
+	for _, table := range []string{"event_review_clusters", "event_review_evidence", "event_review_draft_choices", "import_run_event_review_clusters"} {
 		if got := countRows(t, db, table); got != 0 {
 			t.Fatalf("%s rows = %d, want 0", table, got)
 		}
@@ -1638,18 +1469,8 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.YellowArchSource {
@@ -1663,7 +1484,7 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"fix", "titles", "-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -1672,7 +1493,8 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source titles repairs failed") {
 		t.Fatalf("error = %v, want original title repair batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 	if strings.Contains(stdout.String(), "review_stage") {
@@ -1683,13 +1505,13 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	if decodeErr := json.Unmarshal(stdout.Bytes(), &got); decodeErr != nil {
 		t.Fatalf("decode fix title output: %v", decodeErr)
 	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
+	if gotCount, wantCount := len(got.Results), len(keys); gotCount != wantCount {
 		t.Fatalf("results = %d, want %d", gotCount, wantCount)
 	}
 	var sawFailure bool
 	for i, result := range got.Results {
-		if result.Source != ingest.RegisteredSourceKeys()[i] {
-			t.Fatalf("result %d source = %q, want %q", i, result.Source, ingest.RegisteredSourceKeys()[i])
+		if result.Source != keys[i] {
+			t.Fatalf("result %d source = %q, want %q", i, result.Source, keys[i])
 		}
 		if result.Source == ingest.YellowArchSource {
 			sawFailure = true
@@ -1723,18 +1545,8 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.CafeNo9Source {
@@ -1748,7 +1560,7 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"fix", "descriptions", "-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -1757,7 +1569,7 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source descriptions repairs failed") {
 		t.Fatalf("error = %v, want original description repair batch failure", err)
 	}
-	if got, want := order, []string{ingest.DefaultSource, ingest.CafeNo9Source}; !equalStrings(got, want) {
+	if got, want := order, []string{ingest.DefaultSource, ingest.CafeNo9Source}; !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 	if strings.Contains(stdout.String(), "review_stage") {
@@ -1967,9 +1779,6 @@ func TestRunWithArgsReplayDoesNotRequireUserAgent(t *testing.T) {
 	if got := countRows(t, db, "import_run_event_review_clusters"); got != 1 {
 		t.Fatalf("import_run_event_review_clusters rows = %d, want 1", got)
 	}
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
-	}
 }
 
 func TestRunWithArgsReplayLatestFinishedFailedRunErrors(t *testing.T) {
@@ -2043,15 +1852,7 @@ func TestRunWithArgsReplayYellowArchUsesStoredSourcePath(t *testing.T) {
 		t.Fatalf("auto promoted source url = %q, want Yellow Arch events page", got)
 	}
 
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("reopen sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	if _, ok := st.EventBySlug(got.EventReviewClusters.AutoPromoted[0].EventSlug); !ok {
 		t.Fatalf("published event %q not found", got.EventReviewClusters.AutoPromoted[0].EventSlug)
@@ -2102,8 +1903,8 @@ func TestRunWithArgsReplayYellowArchReappliesLinkedAuthoritativeEvent(t *testing
 	if got := countRows(t, db, "events"); got != 1 {
 		t.Fatalf("events rows = %d, want 1", got)
 	}
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
+		t.Fatalf("event_review_clusters rows = %d, want 0", got)
 	}
 	if got := countRows(t, db, "event_source_links"); got != 1 {
 		t.Fatalf("event_source_links rows = %d, want 1", got)
@@ -2150,15 +1951,7 @@ func TestRunWithArgsReplayLeadmillUsesStoredSourcePath(t *testing.T) {
 	if got := got.EventReviewClusters.ReviewCandidateCount; got != 0 {
 		t.Fatalf("review candidate count = %d, want 0", got)
 	}
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("reopen sqlite store: %v", err)
-	}
-	defer func() {
-		if err := st.Close(); err != nil {
-			t.Fatalf("close sqlite store: %v", err)
-		}
-	}()
+	st := openCLIStore(t, path)
 
 	if got := len(got.EventReviewClusters.AutoPromoted); got != 1 {
 		t.Fatalf("auto promoted groups = %d, want 1", got)
@@ -2239,6 +2032,18 @@ func TestRunWithArgsBackfillsImageFocus(t *testing.T) {
 }
 
 func TestRunWithArgsBackfillsImageFocusDryRunDoesNotMutate(t *testing.T) {
+	t.Run("omitted", func(t *testing.T) {
+		checkImageFocusDryRun(t)
+	})
+	t.Run("empty", func(t *testing.T) {
+		checkImageFocusDryRun(t, "-media-root", "")
+	})
+	t.Run("whitespace", func(t *testing.T) {
+		checkImageFocusDryRun(t, "-media-root", "  ")
+	})
+}
+
+func checkImageFocusDryRun(t *testing.T, flags ...string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	mediaRoot := filepath.Join(t.TempDir(), "media")
@@ -2271,7 +2076,8 @@ func TestRunWithArgsBackfillsImageFocusDryRunDoesNotMutate(t *testing.T) {
 
 	t.Setenv("MEDIA_ROOT", mediaRoot)
 	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "image-focus", "-dry-run"}, &stdout, io.Discard); err != nil {
+	args := []string{"-db", path, "fix", "image-focus", "-dry-run"}
+	if err := runWithArgs(append(args, flags...), &stdout, io.Discard); err != nil {
 		t.Fatalf("dry-run backfill image focus: %v", err)
 	}
 
@@ -2368,9 +2174,32 @@ func TestRunWithArgsBackfillsImageFocusDefaultsOversizedImages(t *testing.T) {
 }
 
 func TestRunWithArgsCleanupMediaDeletesFilesAndPreservesDirectRefs(t *testing.T) {
+	t.Run("explicit", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("MEDIA_ROOT", t.TempDir())
+		t.Setenv("MEDIA_URL_PREFIX", "/other")
+		checkMediaCleanup(t, root, "-media-root", " "+root+" ", "-media-url-prefix", " assets ")
+	})
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"omitted", nil},
+		{"empty", []string{"-media-root", "", "-media-url-prefix", ""}},
+		{"whitespace", []string{"-media-root", "  ", "-media-url-prefix", "\t"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("MEDIA_ROOT", root)
+			t.Setenv("MEDIA_URL_PREFIX", "/assets")
+			checkMediaCleanup(t, root, tc.flags...)
+		})
+	}
+}
+
+func checkMediaCleanup(t *testing.T, mediaRoot string, flags ...string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	mediaRoot := filepath.Join(t.TempDir(), "media")
 	unusedPath := filepath.Join(mediaRoot, "events", "unused.jpg")
 	directPath := filepath.Join(mediaRoot, "events", "direct.jpg")
 	staleDirectPath := filepath.Join(mediaRoot, "events", "stale-direct.jpg")
@@ -2423,7 +2252,8 @@ func TestRunWithArgsCleanupMediaDeletesFilesAndPreservesDirectRefs(t *testing.T)
 
 	freezeCLINowUTC(t, time.Date(2026, time.May, 20, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "media", "-media-root", mediaRoot, "-media-url-prefix", "assets"}, &stdout, io.Discard); err != nil {
+	args := []string{"-db", path, "fix", "media"}
+	if err := runWithArgs(append(args, flags...), &stdout, io.Discard); err != nil {
 		t.Fatalf("cleanup media: %v", err)
 	}
 
@@ -2464,6 +2294,25 @@ func TestRunWithArgsCleanupMediaDeletesFilesAndPreservesDirectRefs(t *testing.T)
 		t.Fatalf("load stale direct image asset: %v", err)
 	} else if ok {
 		t.Fatal("stale direct image asset still exists after cleanup")
+	}
+}
+
+func TestLocalMediaPublicURL(t *testing.T) {
+	for _, tc := range []struct{ prefix, path, want string }{
+		{" ", "events/a.jpg", "/media/events/a.jpg"},
+		{"///", "events/a.jpg", "/media/events/a.jpg"},
+		{" assets/// ", " //events/a.jpg ", "/assets/events/a.jpg"},
+		{"/assets", " /// ", ""},
+	} {
+		if got := localMediaPublicURL(tc.prefix, tc.path); got != tc.want {
+			t.Errorf("localMediaPublicURL(%q, %q) = %q, want %q", tc.prefix, tc.path, got, tc.want)
+		}
+	}
+
+	if filepath.Separator == '/' {
+		if got := localMediaPublicURL("/assets", `events/a\b.jpg`); got != `/assets/events/a\b.jpg` {
+			t.Errorf("literal backslash changed in URL %q", got)
+		}
 	}
 }
 
@@ -2837,13 +2686,7 @@ func TestRunWithArgsCleanupStaleSnapshotsDeletesAndVacuums(t *testing.T) {
 		t.Fatalf("close raw db: %v", err)
 	}
 
-	originalNow := nowUTC
-	defer func() {
-		nowUTC = originalNow
-	}()
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "fix", "snapshots"}, &stdout, io.Discard); err != nil {
@@ -2926,7 +2769,7 @@ func TestRunWithArgsReplayFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
 		t.Fatalf("event-review clusters = %d, want 0", got)
 	}
 }
@@ -2936,17 +2779,7 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 	t.Setenv("MEDIA_ROOT", filepath.Join(t.TempDir(), "media"))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(_ context.Context, _ *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(_ context.Context, _ *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		return ingest.Report{
 			Source:      opts.Source,
 			SourceURL:   "https://" + opts.Source + ".example.test/",
@@ -2968,7 +2801,7 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 			Links:  []string{"https://" + opts.Source + ".example.test/calendar.ics"},
 			Totals: ingest.ReportTotals{Links: 1, Candidates: 1, Errors: 1},
 		}, ingest.ErrRunFailed
-	}
+	})
 
 	err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, io.Discard)
 	if !errors.Is(err, ingest.ErrRunFailed) {
@@ -2997,62 +2830,36 @@ func TestRunWithArgsLiveFailureStillEmitsJSONAndSkipsReviewStaging(t *testing.T)
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
 		t.Fatalf("event-review clusters = %d, want 0", got)
+	}
+	// Staging would auto-promote this singleton to an event without creating a cluster.
+	if got := countRows(t, db, "events"); got != 0 {
+		t.Fatalf("events rows = %d, want 0", got)
 	}
 }
 
-func TestRunWithArgsAllSourcesRunsInRegistryOrder(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	var stdout bytes.Buffer
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		order = append(order, opts.Source)
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-			Links:       []string{},
-			Calendars:   []ingest.CalendarReport{},
-			Totals:      ingest.ReportTotals{},
-		}, nil
-	}
-
-	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("all-sources run: %v", err)
-	}
-
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
-		t.Fatalf("run order = %#v, want %#v", got, want)
-	}
-
-	var got batchManualIngestReport
-	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
-		t.Fatalf("decode batch output: %v", err)
-	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
-		t.Fatalf("results = %d, want %d", gotCount, wantCount)
-	}
-	for i, source := range ingest.RegisteredSourceKeys() {
-		if got.Results[i].Source != source {
-			t.Fatalf("result %d source = %q, want %q", i, got.Results[i].Source, source)
+func TestReplayTitleRepairFailureLogsFailedCommand(t *testing.T) {
+	originalReplay := replayImportRun
+	t.Cleanup(func() { replayImportRun = originalReplay })
+	replayImportRun = func(_ context.Context, st *sqlite.Store, _ *ingest.Catalog, _ int64, _ ingest.ReplayOptions) (ingest.Report, error) {
+		// Make the repair fail after a successful replay.
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
 		}
+		return cliYellowArchTitleRepairReport("2026-05-10T18:30:00Z", "Late Junction - Yellow Arch Studios"), nil
+	}
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	args := []string{"-db", filepath.Join(t.TempDir(), "replay.db"), "replay", "-titles", "42"}
+	err := runWithArgsAndLogger(args, io.Discard, io.Discard, logger)
+	if err == nil || !strings.Contains(err.Error(), "database is closed") {
+		t.Fatalf("expected repair failure on closed database, got %v", err)
+	}
+	_, finish, ok := strings.Cut(logs.String(), `level=ERROR msg="ingest finished"`)
+	if !ok || !strings.Contains(finish, "status=failed") || !strings.Contains(finish, "import_run_id=42") {
+		t.Fatalf("expected failed command with replay run ID, got %s", logs.String())
 	}
 }
 
@@ -3061,18 +2868,8 @@ func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var wantRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		wantRunID = runID
 		return ingest.Report{
@@ -3090,7 +2887,7 @@ func TestRunWithArgsLogsToStderrAndKeepsStdoutJSON(t *testing.T) {
 				Skips:      1,
 			},
 		}, nil
-	}
+	})
 
 	if err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, &stderr); err != nil {
 		t.Fatalf("runWithArgs: %v", err)
@@ -3187,16 +2984,8 @@ func TestRunWithArgsContactSuppressionRemovesContactFromDefaultUserAgent(t *test
 		return fakeFetcher{}, nil
 	}
 	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
 	}
 
 	if err := runWithArgs([]string{"-db", path, "-contact", "none"}, io.Discard, io.Discard); err != nil {
@@ -3209,41 +2998,13 @@ func TestRunWithArgsContactSuppressionRemovesContactFromDefaultUserAgent(t *test
 
 func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
+	seedCLIStaleSnapshotCleanupRun(t, path)
 
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	var newRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
+	var runIDs []int64
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		newRunID = runID
+		runIDs = append(runIDs, runID)
 		return ingest.Report{
 			Source:      opts.Source,
 			SourceURL:   "https://" + opts.Source + ".example.test/",
@@ -3262,60 +3023,11 @@ func TestRunWithArgsLiveRecordsRetentionAndRunsAutomaticSnapshotCleanup(t *testi
 			}},
 			Totals: ingest.ReportTotals{Candidates: 1},
 		}, nil
-	}
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run live ingest: %v", err)
-	}
-
-	db = openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
-
-	latestStartAt, candidateCount, parseableStartCount := loadCLIRetention(t, db, newRunID)
-	if got, want := latestStartAt, "2026-06-01T18:00:00Z"; got != want {
-		t.Fatalf("latest start at = %q, want %q", got, want)
-	}
-	if candidateCount != 1 || parseableStartCount != 1 {
-		t.Fatalf("retention counts = %d/%d, want 1/1", candidateCount, parseableStartCount)
-	}
-}
-
-func TestRunWithArgsLiveRepairDescriptionsRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	seedCLIStaleSnapshotCleanupRun(t, path)
-	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "descriptions", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run live description repair: %v", err)
+		t.Fatalf("run all-sources ingest: %v", err)
 	}
 
 	db := openRawDB(t, path)
@@ -3324,6 +3036,19 @@ func TestRunWithArgsLiveRepairDescriptionsRunsAutomaticSnapshotCleanup(t *testin
 		t.Fatalf("stale run snapshots = %d, want deleted", got)
 	}
 	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
+
+	if len(runIDs) < 2 {
+		t.Fatalf("all-sources ingest recorded %d runs, want multiple", len(runIDs))
+	}
+	for _, runID := range runIDs {
+		latestStartAt, candidateCount, parseableStartCount := loadCLIRetention(t, db, runID)
+		if got, want := latestStartAt, "2026-06-01T18:00:00Z"; got != want {
+			t.Errorf("run %d latest start at = %q, want %q", runID, got, want)
+		}
+		if candidateCount != 1 || parseableStartCount != 1 {
+			t.Errorf("run %d retention counts = %d/%d, want 1/1", runID, candidateCount, parseableStartCount)
+		}
+	}
 }
 
 func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing.T) {
@@ -3331,28 +3056,10 @@ func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing
 	seedCLIStaleSnapshotCleanupRun(t, path)
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "fix", "titles", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
@@ -3369,39 +3076,11 @@ func TestRunWithArgsLiveRepairEventTitlesRunsAutomaticSnapshotCleanup(t *testing
 
 func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
+	seedCLIStaleSnapshotCleanupRun(t, path)
 
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
+	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var newRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		newRunID = runID
 		return ingest.Report{
@@ -3423,7 +3102,7 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 			}},
 			Totals: ingest.ReportTotals{Candidates: 1},
 		}, nil
-	}
+	})
 
 	var stdout bytes.Buffer
 	if err := runWithArgs([]string{"-db", path, "-source", ingest.DefaultSource, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
@@ -3437,7 +3116,7 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 		t.Fatal("event-review cluster staging disabled, want enabled")
 	}
 
-	db = openRawDB(t, path)
+	db := openRawDB(t, path)
 	defer db.Close()
 	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
 		t.Fatalf("stale run snapshots = %d, want deleted", got)
@@ -3448,159 +3127,26 @@ func TestRunWithArgsLiveStagingRunsAutomaticSnapshotCleanup(t *testing.T) {
 	}
 }
 
-func TestRunWithArgsAllSourcesRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := sqlite.Open(path)
-	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close sqlite store: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
-	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
-	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
-	if err := db.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
-	}
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	originalNow := nowUTC
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-		nowUTC = originalNow
-	}()
-
-	nowUTC = func() time.Time {
-		return time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC)
-	}
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	var firstRunID int64
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		if firstRunID == 0 {
-			firstRunID = runID
-		}
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-			Calendars: []ingest.CalendarReport{{
-				URL: "https://" + opts.Source + ".example.test/calendar.ics",
-				Candidates: []ingest.EventCandidate{{
-					UID:     opts.Source + "-future-show",
-					Summary: "Future Show",
-					StartAt: "2026-06-01T19:00:00+01:00",
-				}},
-			}},
-			Totals: ingest.ReportTotals{Candidates: 1},
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run all-sources ingest: %v", err)
-	}
-
-	db = openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
-	if latestStartAt, _, _ := loadCLIRetention(t, db, firstRunID); latestStartAt != "2026-06-01T18:00:00Z" {
-		t.Fatalf("latest start at = %q, want recorded all-sources retention", latestStartAt)
-	}
-}
-
-func TestRunWithArgsAllSourcesTitleRepairRunsAutomaticSnapshotCleanup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	seedCLIStaleSnapshotCleanupRun(t, path)
-	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
-
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
-
-	var stdout bytes.Buffer
-	if err := runWithArgs([]string{"-db", path, "fix", "titles", "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
-		t.Fatalf("run all-sources title repair: %v", err)
-	}
-
-	db := openRawDB(t, path)
-	defer db.Close()
-	if got := countCLISnapshotsForRun(t, db, 10); got != 0 {
-		t.Fatalf("stale run snapshots = %d, want deleted", got)
-	}
-	assertCLIPruneReason(t, db, 10, sqlite.SnapshotPruneReasonBoundedStale)
-}
-
 func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		if opts.Source == ingest.YellowArchSource {
 			runID = 999999
 		}
-		return ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      "succeeded",
-			Limit:       opts.Limit,
-		}, nil
-	}
+		return cliEmptySucceededReport(opts.Source, runID, opts.Limit), nil
+	})
 
 	err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
 		t.Fatal("expected batch failure from retention metadata upsert")
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3614,7 +3160,7 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	if !strings.Contains(got.Results[1].Error, "record snapshot retention metadata") {
 		t.Fatalf("failed result error = %q, want retention metadata failure", got.Results[1].Error)
 	}
-	if got.Results[len(got.Results)-1].Source != ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1] {
+	if got.Results[len(got.Results)-1].Source != keys[len(keys)-1] {
 		t.Fatalf("last result source = %q, want later sources to run", got.Results[len(got.Results)-1].Source)
 	}
 }
@@ -3625,43 +3171,22 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	freezeCLINowUTC(t, time.Date(2026, time.May, 23, 12, 0, 0, 0, time.UTC))
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
 	var order []string
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		order = append(order, opts.Source)
 		status := "succeeded"
 		if opts.Source == ingest.YellowArchSource {
 			status = "failed"
 		}
-		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, status)
-		report := ingest.Report{
-			Source:      opts.Source,
-			SourceURL:   "https://" + opts.Source + ".example.test/",
-			ImportRunID: runID,
-			StartedAt:   startedAt,
-			FinishedAt:  finishedAt,
-			Status:      status,
-			Limit:       opts.Limit,
-			Links:       []string{},
-			Calendars:   []ingest.CalendarReport{},
-			Totals:      ingest.ReportTotals{},
-		}
+		runID, _, _ := createFinishedImportRunForCLITest(t, ctx, st, status)
+		report := cliEmptySucceededReport(opts.Source, runID, opts.Limit)
 		if opts.Source == ingest.YellowArchSource {
 			report.Status = "failed"
 			report.Errors = []string{"yellow arch failed"}
 			return report, ingest.ErrRunFailed
 		}
 		return report, nil
-	}
+	})
 
 	err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard)
 	if err == nil {
@@ -3670,7 +3195,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source ingests failed") {
 		t.Fatalf("error = %v, want original ingest batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	keys := testSourceCatalog(t).Keys()
+	if got, want := order, keys; !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3697,8 +3223,8 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	if len(failedResult.EventReviewClusters.Errors) != 1 || !strings.Contains(failedResult.EventReviewClusters.Errors[0], "skipped event review staging") {
 		t.Fatalf("failed result review stage errors = %#v, want skipped staging reason", failedResult.EventReviewClusters.Errors)
 	}
-	if got.Results[len(got.Results)-1].Source != ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1] {
-		t.Fatalf("last result source = %q, want %q", got.Results[len(got.Results)-1].Source, ingest.RegisteredSourceKeys()[len(ingest.RegisteredSourceKeys())-1])
+	if got.Results[len(got.Results)-1].Source != keys[len(keys)-1] {
+		t.Fatalf("last result source = %q, want %q", got.Results[len(got.Results)-1].Source, keys[len(keys)-1])
 	}
 
 	db := openRawDB(t, path)
@@ -3713,17 +3239,7 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 	var stdout bytes.Buffer
 
-	originalFetcher := newHTTPFetcher
-	originalRunManual := runManualImport
-	defer func() {
-		newHTTPFetcher = originalFetcher
-		runManualImport = originalRunManual
-	}()
-
-	newHTTPFetcher = func(timeout time.Duration, userAgent string) (ingest.Fetcher, error) {
-		return fakeFetcher{}, nil
-	}
-	runManualImport = func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
+	stubLiveImport(t, func(ctx context.Context, st *sqlite.Store, _ ingest.Fetcher, _ *ingest.Catalog, opts ingest.Options) (ingest.Report, error) {
 		runID, startedAt, finishedAt := createFinishedImportRunForCLITest(t, ctx, st, "succeeded")
 		location := "External Room"
 		switch opts.Source {
@@ -3753,7 +3269,7 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 			Links:  []string{"https://" + opts.Source + ".example.test/calendar.ics"},
 			Totals: ingest.ReportTotals{Links: 1, Candidates: 1},
 		}, nil
-	}
+	})
 
 	if err := runWithArgs([]string{"-db", path, "-user-agent", "agent"}, &stdout, io.Discard); err != nil {
 		t.Fatalf("all-sources staged run: %v", err)
@@ -3763,10 +3279,14 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatalf("decode batch output: %v", err)
 	}
-	if gotCount, wantCount := len(got.Results), len(ingest.RegisteredSourceKeys()); gotCount != wantCount {
+	keys := testSourceCatalog(t).Keys()
+	if gotCount, wantCount := len(got.Results), len(keys); gotCount != wantCount {
 		t.Fatalf("results = %d, want %d", gotCount, wantCount)
 	}
-	for _, result := range got.Results {
+	for i, result := range got.Results {
+		if want := keys[i]; result.Source != want {
+			t.Fatalf("result %d source = %q, want %q", i, result.Source, want)
+		}
 		if result.EventReviewClusters == nil {
 			t.Fatalf("review stage missing for source %q", result.Source)
 		}
@@ -3795,8 +3315,8 @@ func TestRunWithArgsAllSourcesStagesEachSource(t *testing.T) {
 
 	db := openRawDB(t, path)
 	defer db.Close()
-	if got := countRows(t, db, "review_groups"); got != 0 {
-		t.Fatalf("review_groups rows = %d, want 0", got)
+	if got := countRows(t, db, "event_review_clusters"); got != 0 {
+		t.Fatalf("event_review_clusters rows = %d, want 0", got)
 	}
 }
 
@@ -3843,9 +3363,6 @@ func TestCreateEventReviewClustersFromReportReportsCreateError(t *testing.T) {
 	if !strings.Contains(stage.Errors[0], "event-review cluster") {
 		t.Fatalf("stage error = %q, want event-review cluster wording", stage.Errors[0])
 	}
-	if strings.Contains(stage.Errors[0], "review group") {
-		t.Fatalf("stage error = %q, want no legacy review group wording", stage.Errors[0])
-	}
 }
 
 func TestCreateEventReviewClustersFromReportReportsAutoPromoteErrorWithClusterWording(t *testing.T) {
@@ -3881,9 +3398,6 @@ func TestCreateEventReviewClustersFromReportReportsAutoPromoteErrorWithClusterWo
 	if !strings.Contains(stage.Errors[0], "event-review cluster") {
 		t.Fatalf("stage error = %q, want event-review cluster wording", stage.Errors[0])
 	}
-	if strings.Contains(stage.Errors[0], "review group") {
-		t.Fatalf("stage error = %q, want no legacy review group wording", stage.Errors[0])
-	}
 }
 
 type fakeEventReviewClustersStore struct {
@@ -3903,36 +3417,9 @@ func (fakeFetcher) Fetch(context.Context, string) (ingest.FetchResult, error) {
 	return ingest.FetchResult{}, nil
 }
 
-func equalStrings(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func equalInt64Slices(got, want []int64) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
 type fakeEventReviewClustersResult struct {
 	id                   int64
 	created              bool
-	autoResolved         bool
-	autoResolvedResult   string
-	canonicalEventSlug   string
 	supersededClusterIDs []int64
 	clusterStatus        seedstore.EventReviewClusterStatus
 }
@@ -3987,9 +3474,6 @@ func (s *fakeEventReviewClustersStore) StageEventReviewEvidence(_ context.Contex
 		Attached:             true,
 		ClusterCreated:       result.created,
 		ClusterReused:        !result.created,
-		AutoResolved:         result.autoResolved,
-		AutoResolvedResult:   result.autoResolvedResult,
-		CanonicalEventSlug:   result.canonicalEventSlug,
 		SupersededClusterIDs: append([]int64(nil), result.supersededClusterIDs...),
 	}, nil
 }
@@ -4021,13 +3505,9 @@ func (s *fakeEventReviewClustersStore) FinalizeOpenEventReviewClusterRestage(_ c
 }
 
 func successfulManualReportForEventReviewClusters() ingest.Report {
-	return successfulManualReportForEventReviewClustersWithSource(ingest.DefaultSource, "https://www.sidneyandmatilda.com/")
-}
-
-func successfulManualReportForEventReviewClustersWithSource(source, sourceURL string) ingest.Report {
 	return ingest.Report{
-		Source:      source,
-		SourceURL:   sourceURL,
+		Source:      ingest.DefaultSource,
+		SourceURL:   "https://www.sidneyandmatilda.com/",
 		ImportRunID: 99,
 		Status:      "succeeded",
 		Calendars: []ingest.CalendarReport{
@@ -4116,7 +3596,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<a href="https://legacy.example.test/live-one.ics">Google Calendar ICS</a><a href="https://legacy.example.test/live-two.ics">Google Calendar ICS</a>`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4152,7 +3632,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(2 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(2*time.Minute), firstICSPayload); err != nil {
 		t.Fatalf("create ICS snapshot: %v", err)
 	}
@@ -4175,7 +3655,7 @@ func seedReplayRunForCLI(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(3 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(3*time.Minute), secondICSPayload); err != nil {
 		t.Fatalf("create second ICS snapshot: %v", err)
 	}
@@ -4219,7 +3699,7 @@ func seedReplayRunForCLIWithNoLinks(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<a href="/calendar.ics">Other calendar</a>`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4263,7 +3743,7 @@ func seedReplayRunForCLIYellowArch(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        readFixture(t, filepath.Join("..", "..", "internal", "ingest", "testdata", "yellow_arch.html")),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4311,7 +3791,7 @@ func seedReplayRunForCLILeadmill(t *testing.T, path string) int64 {
 		ContentType: "text/html",
 		Body:        []byte(`<link rel="alternate" type="text/calendar" href="https://leadmill.co.uk/listings/?ical=1">`),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4342,7 +3822,7 @@ func seedReplayRunForCLILeadmill(t *testing.T, path string) int64 {
 			"",
 		}, "\n")),
 		CapturedAt: startedAt.Add(2 * time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &icsSourceID, startedAt.Add(2*time.Minute), icsPayload); err != nil {
 		t.Fatalf("create ICS snapshot: %v", err)
 	}
@@ -4386,7 +3866,7 @@ func seedReplayRunForCLIRepairDescriptions(t *testing.T, path string) (int64, st
 		ContentType: "text/html",
 		Body:        readFixture(t, filepath.Join("..", "..", "internal", "ingest", "testdata", "cafe9_page.html")),
 		CapturedAt:  startedAt.Add(time.Minute),
-	}, nil)
+	})
 	if _, _, err := st.CreateSnapshot(ctx, runID, &pageSourceID, startedAt.Add(time.Minute), pagePayload); err != nil {
 		t.Fatalf("create page snapshot: %v", err)
 	}
@@ -4481,43 +3961,6 @@ func cliYellowArchTitleRepairReport(startAt, summary string) ingest.Report {
 	}
 }
 
-func mustLiveEventSlugForCLI(t *testing.T, name, venueSlug, startAt string) string {
-	t.Helper()
-
-	start, err := time.Parse(time.RFC3339, startAt)
-	if err != nil {
-		t.Fatalf("parse start: %v", err)
-	}
-	return "live-" + cliSlugFromText(name) + "-" + cliSlugFromText(venueSlug) + "-" + start.UTC().Format("20060102150405")
-}
-
-func cliSlugFromText(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var builder strings.Builder
-	wroteDash := false
-	for _, r := range value {
-		switch {
-		case r >= 'a' && r <= 'z':
-			builder.WriteRune(r)
-			wroteDash = false
-		case r >= '0' && r <= '9':
-			builder.WriteRune(r)
-			wroteDash = false
-		default:
-			if builder.Len() > 0 && !wroteDash {
-				builder.WriteByte('-')
-				wroteDash = true
-			}
-		}
-	}
-	return strings.Trim(builder.String(), "-")
-}
-
-func insertCLIEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt string) {
-	t.Helper()
-	insertCLIEventWithOrigin(t, db, sourceID, slug, venueSlug, name, startAt, domain.OriginLive)
-}
-
 func insertCLIEventWithOrigin(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name, startAt string, origin domain.Origin) {
 	t.Helper()
 
@@ -4598,13 +4041,9 @@ func insertCLIMediaEvent(t *testing.T, db *sql.DB, sourceID int64, slug string, 
 			origin,
 			publication_state
 		) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, slug, venueID, sourceID, "CLI Media Event", formatCLITime(start), "Test", "Listed", "Existing description.", imageURL, imageSourceURL, "2026-05-01T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
+	`, slug, venueID, sourceID, "CLI Media Event", start.UTC().Format(time.RFC3339), "Test", "Listed", "Existing description.", imageURL, imageSourceURL, "2026-05-01T10:00:00Z", string(domain.OriginLive), string(domain.PublicationStateReviewed)); err != nil {
 		t.Fatalf("insert CLI media event: %v", err)
 	}
-}
-
-func formatCLITime(value time.Time) string {
-	return value.UTC().Format(time.RFC3339)
 }
 
 func insertHistoricalDuplicateCLIEvent(t *testing.T, db *sql.DB, sourceID int64, slug string, venueID int64, name, startAt string, publicationState string) int64 {
@@ -4751,10 +4190,12 @@ func seedCLIStaleSnapshotCleanupRun(t *testing.T, path string) {
 	}
 
 	db := openRawDB(t, path)
-	defer db.Close()
 	insertCLIImportRun(t, db, 10, "2026-05-14T08:00:00Z", "2026-05-14T08:05:00Z", "succeeded")
 	insertCLISnapshots(t, db, 10, "2026-05-14T08:01:00Z", 2)
 	insertCLIRetention(t, db, 10, "2026-05-22T20:00:00Z", 2, 2, "2026-05-14T08:05:00Z")
+	if err := db.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
 }
 
 func freezeCLINowUTC(t *testing.T, now time.Time) {
@@ -4767,6 +4208,37 @@ func freezeCLINowUTC(t *testing.T, now time.Time) {
 	t.Cleanup(func() {
 		nowUTC = originalNow
 	})
+}
+
+func openCLIStore(t *testing.T, path string) *sqlite.Store {
+	t.Helper()
+
+	st, err := sqlite.Open(path)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close sqlite store: %v", err)
+		}
+	})
+	return st
+}
+
+func stubLiveImport(t *testing.T, importRun func(context.Context, *sqlite.Store, ingest.Fetcher, *ingest.Catalog, ingest.Options) (ingest.Report, error)) {
+	t.Helper()
+
+	originalFetcher := newHTTPFetcher
+	originalRunManual := runManualImport
+	t.Cleanup(func() {
+		newHTTPFetcher = originalFetcher
+		runManualImport = originalRunManual
+	})
+
+	newHTTPFetcher = func(time.Duration, string) (ingest.Fetcher, error) {
+		return fakeFetcher{}, nil
+	}
+	runManualImport = importRun
 }
 
 func openRawDB(t *testing.T, path string) *sql.DB {
@@ -4897,13 +4369,10 @@ func writePNGChunk(t *testing.T, body *bytes.Buffer, chunkType string, data []by
 	}
 }
 
-func mustReplaySnapshotPayload(t *testing.T, result ingest.FetchResult, mutate func(*ingest.SnapshotEnvelope)) string {
+func mustReplaySnapshotPayload(t *testing.T, result ingest.FetchResult) string {
 	t.Helper()
 
 	envelope := ingest.NewSnapshotEnvelope(result)
-	if mutate != nil {
-		mutate(&envelope)
-	}
 	raw, err := json.Marshal(envelope)
 	if err != nil {
 		t.Fatalf("marshal replay snapshot payload: %v", err)

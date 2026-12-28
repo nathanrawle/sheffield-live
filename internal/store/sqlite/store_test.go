@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,52 @@ import (
 	"sheffield-live/internal/review"
 	seedstore "sheffield-live/internal/store"
 )
+
+func TestOpenLiteralDatabasePaths(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"absolute", "relative"} {
+		for _, name := range []string{"data#copy.db", "data?copy.db", "data%41.db", "data copy.db"} {
+			dir := t.TempDir()
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				if runtime.GOOS == "windows" && strings.Contains(name, "?") {
+					t.Skip("Windows filenames cannot contain ?")
+				}
+				want := filepath.Join(dir, name)
+				path := want
+				if kind == "relative" {
+					relative, err := filepath.Rel(cwd, want)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path = relative
+				}
+
+				for attempt := 1; attempt <= 2; attempt++ {
+					st, err := Open(path)
+					if err != nil {
+						t.Fatalf("open %d: %v", attempt, err)
+					}
+					// Check the DSN pragma on a fresh connection after Open's explicit PRAGMA.
+					st.db.SetMaxIdleConns(0)
+					var enabled int
+					err = st.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled)
+					if closeErr := st.Close(); closeErr != nil {
+						t.Fatalf("close %d: %v", attempt, closeErr)
+					}
+					if err != nil || enabled != 1 {
+						t.Fatalf("open %d: foreign_keys = %d, err = %v", attempt, enabled, err)
+					}
+					if _, err := os.Stat(want); err != nil {
+						t.Fatalf("open %d: expected literal database file: %v", attempt, err)
+					}
+				}
+			})
+		}
+	}
+}
 
 func TestOpenBootstrapsFreshDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data", "sheffield-live.db")
@@ -229,17 +277,8 @@ func TestOpenReopensPersistentData(t *testing.T) {
 		"persisted-venue", "Persisted Venue", "1 Persisted Street, Sheffield", "Centre", "Persisted venue", "https://example.test/venue", "unknown", string(domain.OriginLive)); err != nil {
 		t.Fatalf("insert venue: %v", err)
 	}
-	var venueID int64
-	if err := db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "persisted-venue").Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Persisted source", "https://example.test/source"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Persisted source", "https://example.test/source").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, db, "persisted-venue")
+	sourceID := insertStoreNamedSource(t, db, "Persisted source", "https://example.test/source")
 	start := time.Date(2026, time.May, 20, 18, 30, 0, 0, time.UTC)
 	end := time.Date(2026, time.May, 20, 21, 0, 0, 0, time.UTC)
 	checked := time.Date(2026, time.May, 20, 9, 0, 0, 0, time.UTC)
@@ -300,20 +339,8 @@ func TestOpenBackfillsSecondarySourceCompatibilityObservations(t *testing.T) {
 	}
 
 	db := mustRawDB(t, path)
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Source A", "https://example.test/event/a"); err != nil {
-		t.Fatalf("insert source A: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Source B", "https://example.test/event/b"); err != nil {
-		t.Fatalf("insert source B: %v", err)
-	}
-	var sourceAID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Source A", "https://example.test/event/a").Scan(&sourceAID); err != nil {
-		t.Fatalf("lookup source A id: %v", err)
-	}
-	var sourceBID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Source B", "https://example.test/event/b").Scan(&sourceBID); err != nil {
-		t.Fatalf("lookup source B id: %v", err)
-	}
+	sourceAID := insertStoreNamedSource(t, db, "Source A", "https://example.test/event/a")
+	sourceBID := insertStoreNamedSource(t, db, "Source B", "https://example.test/event/b")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "compatibility-backfill-event", venueID, sourceAID, domain.OriginLive)
 
@@ -438,20 +465,8 @@ func TestOpenSkipsSecondarySourceCompatibilityBackfillWithoutStableIdentity(t *t
 	}
 
 	db := mustRawDB(t, path)
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1"); err != nil {
-		t.Fatalf("insert unstable source: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/"); err != nil {
-		t.Fatalf("insert stable source: %v", err)
-	}
-	var unstableSourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1").Scan(&unstableSourceID); err != nil {
-		t.Fatalf("lookup unstable source id: %v", err)
-	}
-	var stableSourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/").Scan(&stableSourceID); err != nil {
-		t.Fatalf("lookup stable source id: %v", err)
-	}
+	unstableSourceID := insertStoreNamedSource(t, db, "Leadmill listing feed", "https://leadmill.co.uk/listings/?ical=1")
+	stableSourceID := insertStoreNamedSource(t, db, "Leadmill event page", "https://leadmill.co.uk/event/feed-detail/")
 	venueID := lookupStoreVenueID(t, db, "leadmill")
 	insertLegacyEvent(t, db, "compatibility-backfill-event", venueID, unstableSourceID, domain.OriginLive)
 
@@ -544,18 +559,8 @@ func TestLoadEventBySlugDecoratesCalendarSourceWithListingsFallback(t *testing.T
 	}
 	defer st.Close()
 
-	var venueID int64
-	if err := st.db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "leadmill").Scan(&venueID); err != nil {
-		t.Fatalf("lookup leadmill venue id: %v", err)
-	}
-	result, err := st.db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "The Leadmill manual ingest", "https://leadmill.co.uk/listings/?ical=1")
-	if err != nil {
-		t.Fatalf("insert calendar source: %v", err)
-	}
-	sourceID, err := result.LastInsertId()
-	if err != nil {
-		t.Fatalf("calendar source id: %v", err)
-	}
+	venueID := lookupStoreVenueID(t, st.db, "leadmill")
+	sourceID := insertStoreNamedSource(t, st.db, "The Leadmill manual ingest", "https://leadmill.co.uk/listings/?ical=1")
 	start := time.Date(2026, time.May, 20, 18, 30, 0, 0, time.UTC)
 	end := time.Date(2026, time.May, 20, 21, 0, 0, 0, time.UTC)
 	checked := time.Date(2026, time.May, 20, 9, 0, 0, 0, time.UTC)
@@ -717,13 +722,7 @@ func TestOpenMigratesVersion13DatabaseMarksBootstrapRecordsLive(t *testing.T) {
 	db := mustRawDB(t, path)
 	applyMigrationsThrough(t, db, schemaVersionV13)
 
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Legacy source", "https://example.test/legacy"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Legacy source", "https://example.test/legacy").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Legacy source", "https://example.test/legacy")
 
 	bootstrapVenueID := insertLegacyVenue(t, db, "leadmill", "The Leadmill", domain.OriginSeed)
 	unrelatedVenueID := insertLegacyVenue(t, db, "community-room", "Community Room", domain.OriginSeed)
@@ -922,19 +921,8 @@ func TestOpenMigratesVersion1Database(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV1, formatRFC3339UTC(time.Date(2026, time.April, 19, 10, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v1 migration row: %v", err)
-	}
+	applyMigrationsThrough(t, db, schemaVersionV1)
+	insertMigrationRowsThrough(t, db, schemaVersionV1, time.Date(2026, time.April, 19, 9, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
@@ -966,32 +954,8 @@ func TestOpenMigratesVersion2DatabasePreservesReviewDataAndAddsStagingKey(t *tes
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	reviewSQL, err := readMigration("migrations/0002_review.sql")
-	if err != nil {
-		t.Fatalf("read v2 migration: %v", err)
-	}
-	if _, err := db.Exec(reviewSQL); err != nil {
-		t.Fatalf("apply v2 migration: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV1, formatRFC3339UTC(time.Date(2026, time.April, 19, 9, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v1 migration row: %v", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO schema_migrations (version, applied_at)
-		VALUES (?, ?)
-	`, schemaVersionV2, formatRFC3339UTC(time.Date(2026, time.April, 19, 10, 0, 0, 0, time.UTC))); err != nil {
-		t.Fatalf("insert v2 migration row: %v", err)
-	}
+	applyMigrationsThrough(t, db, schemaVersionV2)
+	insertMigrationRowsThrough(t, db, schemaVersionV2, time.Date(2026, time.April, 19, 8, 0, 0, 0, time.UTC))
 	groupRes, err := db.Exec(`
 		INSERT INTO review_groups (
 			title,
@@ -1168,35 +1132,8 @@ func TestOpenMigratesVersion3DatabaseAddsEventSourceLinks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	reviewSQL, err := readMigration("migrations/0002_review.sql")
-	if err != nil {
-		t.Fatalf("read v2 migration: %v", err)
-	}
-	if _, err := db.Exec(reviewSQL); err != nil {
-		t.Fatalf("apply v2 migration: %v", err)
-	}
-	stagingSQL, err := readMigration("migrations/0003_review_staging_idempotency.sql")
-	if err != nil {
-		t.Fatalf("read v3 migration: %v", err)
-	}
-	if _, err := db.Exec(stagingSQL); err != nil {
-		t.Fatalf("apply v3 migration: %v", err)
-	}
-	for version := schemaVersionV1; version <= schemaVersionV3; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 19, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV3)
+	insertMigrationRowsThrough(t, db, schemaVersionV3, time.Date(2026, time.April, 19, 8, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
@@ -1247,34 +1184,8 @@ func TestOpenMigratesVersion4DatabaseAddsReviewGroupAuthoritativeLinkColumns(t *
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	initSQL, err := readMigration("migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read v1 migration: %v", err)
-	}
-	if _, err := db.Exec(initSQL); err != nil {
-		t.Fatalf("apply v1 migration: %v", err)
-	}
-	for _, path := range []string{
-		"migrations/0002_review.sql",
-		"migrations/0003_review_staging_idempotency.sql",
-		"migrations/0004_event_source_links.sql",
-	} {
-		migrationSQL, err := readMigration(path)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", path, err)
-		}
-		if _, err := db.Exec(migrationSQL); err != nil {
-			t.Fatalf("apply migration %s: %v", path, err)
-		}
-	}
-	for version := schemaVersionV1; version <= schemaVersionV4; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 20, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV4)
+	insertMigrationRowsThrough(t, db, schemaVersionV4, time.Date(2026, time.April, 20, 8, 0, 0, 0, time.UTC))
 	openGroupID := mustInsertReviewGroupRow(t, db, `
 		INSERT INTO review_groups (
 			title,
@@ -1415,29 +1326,8 @@ func TestOpenMigratesVersion5DatabaseAddsEventSecondarySourceInfoTable(t *testin
 	path := filepath.Join(t.TempDir(), "sheffield-live.db")
 
 	db := mustRawDB(t, path)
-	for _, migrationPath := range []string{
-		"migrations/0001_init.sql",
-		"migrations/0002_review.sql",
-		"migrations/0003_review_staging_idempotency.sql",
-		"migrations/0004_event_source_links.sql",
-		"migrations/0005_review_group_authoritative_link.sql",
-	} {
-		migrationSQL, err := readMigration(migrationPath)
-		if err != nil {
-			t.Fatalf("read migration %s: %v", migrationPath, err)
-		}
-		if _, err := db.Exec(migrationSQL); err != nil {
-			t.Fatalf("apply migration %s: %v", migrationPath, err)
-		}
-	}
-	for version := schemaVersionV1; version <= schemaVersionV5; version++ {
-		if _, err := db.Exec(`
-			INSERT INTO schema_migrations (version, applied_at)
-			VALUES (?, ?)
-		`, version, formatRFC3339UTC(time.Date(2026, time.April, 21, 8+version, 0, 0, 0, time.UTC))); err != nil {
-			t.Fatalf("insert v%d migration row: %v", version, err)
-		}
-	}
+	applyMigrationsThrough(t, db, schemaVersionV5)
+	insertMigrationRowsThrough(t, db, schemaVersionV5, time.Date(2026, time.April, 21, 8, 0, 0, 0, time.UTC))
 	if err := db.Close(); err != nil {
 		t.Fatalf("close raw db: %v", err)
 	}
@@ -1573,14 +1463,7 @@ func TestRecomputeEventGenresUsesCanonicalAndSecondaryDescriptions(t *testing.T)
 	if err := db.QueryRow(`SELECT id FROM events WHERE slug = ?`, "genre-backfill-event").Scan(&eventID); err != nil {
 		t.Fatalf("lookup event id: %v", err)
 	}
-	res, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Secondary genre source", "https://example.test/secondary-genre")
-	if err != nil {
-		t.Fatalf("insert secondary source: %v", err)
-	}
-	secondaryID, err := res.LastInsertId()
-	if err != nil {
-		t.Fatalf("secondary source id: %v", err)
-	}
+	secondaryID := insertStoreNamedSource(t, db, "Secondary genre source", "https://example.test/secondary-genre")
 	if _, err := db.Exec(`
 		INSERT INTO event_secondary_source_info (
 			event_id, source_id, venue_slug, event_name, start_at, info_type, value, created_at, updated_at
@@ -1670,17 +1553,8 @@ func TestOpenBackfillsOwnedVenueAuthoritativePlaceholderEndToNull(t *testing.T) 
 	db := mustRawDB(t, path)
 	defer db.Close()
 
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var venueID int64
-	if err := db.QueryRow(`SELECT id FROM venues WHERE slug = ?`, "cafe-no-9").Scan(&venueID); err != nil {
-		t.Fatalf("lookup venue id: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Cafe No. 9 manual ingest", "https://www.wegottickets.com/Cafe9")
+	venueID := lookupStoreVenueID(t, db, "cafe-no-9")
 	start := "2026-05-10T18:30:00Z"
 	if _, err := db.Exec(`
 		INSERT INTO events (
@@ -1993,9 +1867,7 @@ func TestOpenRejectsDanglingVenueReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
-	}
+	const want = `event "dangling-venue-event" references missing venue ID 999999`
 
 	db := mustRawDB(t, path)
 	insertStoreTestEvent(t, db, "dangling-venue-event", "leadmill")
@@ -2009,8 +1881,18 @@ func TestOpenRejectsDanglingVenueReference(t *testing.T) {
 		t.Fatalf("close raw db: %v", err)
 	}
 
-	if _, err := Open(path); err == nil {
-		t.Fatal("expected open error")
+	if err := st.Validate(context.Background()); err == nil || err.Error() != want {
+		t.Errorf("Validate() error = %v, want %q", err, want)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if reopened, err := Open(path); err == nil {
+		reopened.Close()
+		t.Fatalf("Open() succeeded, want %q", want)
+	} else if !strings.Contains(err.Error(), want) {
+		t.Fatalf("Open() error = %v, want it to contain %q", err, want)
 	}
 }
 
@@ -2029,13 +1911,7 @@ func TestOpenRejectsDanglingEventSecondarySourceInfoReference(t *testing.T) {
 	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
 		t.Fatalf("disable foreign keys: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO sources (name, url) VALUES (?, ?)`, "Secondary source", "https://example.test/secondary"); err != nil {
-		t.Fatalf("insert source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`SELECT id FROM sources WHERE name = ? AND url = ?`, "Secondary source", "https://example.test/secondary").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup source id: %v", err)
-	}
+	sourceID := insertStoreNamedSource(t, db, "Secondary source", "https://example.test/secondary")
 	if _, err := db.Exec(`
 		INSERT INTO event_secondary_source_info (
 			event_id,
@@ -2259,6 +2135,17 @@ func mustCount(t *testing.T, db *sql.DB, table string) int {
 	var count int
 	if err := row.Scan(&count); err != nil {
 		t.Fatalf("count %s: %v", table, err)
+	}
+	return count
+}
+
+func mustCountWhere(t *testing.T, db *sql.DB, table, where string, args ...any) int {
+	t.Helper()
+
+	row := db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+where, args...)
+	var count int
+	if err := row.Scan(&count); err != nil {
+		t.Fatalf("count %s where %s: %v", table, where, err)
 	}
 	return count
 }
