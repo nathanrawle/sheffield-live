@@ -591,7 +591,7 @@ func (s *Store) stageEventTitleRepairCluster(ctx context.Context, ensureRepairRu
 	if repairRunID <= 0 {
 		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
 	}
-	input.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: repairRunID}
+	input.RepairRunID = repairRunID
 	return s.StageRepairEventReviewCluster(ctx, input)
 }
 

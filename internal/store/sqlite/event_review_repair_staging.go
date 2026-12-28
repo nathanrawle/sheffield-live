@@ -17,12 +17,10 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if s == nil || s.db == nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("sqlite store is not open")
 	}
-	if !input.RunRef.Valid() {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("event review run ref is required")
+	if input.RepairRunID <= 0 {
+		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair run ID is required")
 	}
-	if input.RunRef.Kind != seedstore.EventReviewRunKindRepair {
-		return seedstore.StageRepairEventReviewClusterResult{}, errors.New("repair event review cluster requires a repair run ref")
-	}
+	runRef := seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: input.RepairRunID}
 	normalizedInput, err := normalizeStageRepairEventReviewClusterInput(input)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, err
@@ -63,8 +61,8 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			if stageInput.EventID != nil && *stageInput.EventID <= 0 {
 				return result, errors.New("event ID must be positive")
 			}
-			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, cluster, legacyInput, now)
+			legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, runRef, cluster, legacyInput, now)
 			if err != nil {
 				return result, err
 			}
@@ -78,7 +76,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 				evidenceIDs = append(evidenceIDs, evidenceResult.EvidenceID)
 			}
 		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, effectiveClusterID, now); err != nil {
+		if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, effectiveClusterID, now); err != nil {
 			return result, err
 		}
 		result.ClusterID = effectiveClusterID
@@ -113,7 +111,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			return result, errors.New("event ID must be positive")
 		}
 
-		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		existingEvidence, existingFound, err := loadEventReviewEvidenceByFingerprintTx(ctx, tx, legacyInput.EvidenceFingerprint)
 		if err != nil {
 			return result, err
@@ -121,7 +119,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, runRef, terminalEvidenceCluster, legacyInput, now)
 			if err != nil {
 				return result, err
 			}
@@ -143,7 +141,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalClusterID == 0 {
 			return result, errors.New("terminal repair evidence did not resolve to a cluster")
 		}
-		if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, terminalClusterID, now); err != nil {
+		if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, terminalClusterID, now); err != nil {
 			return result, err
 		}
 		result.ClusterID = terminalClusterID
@@ -196,7 +194,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 			return result, errors.New("event ID must be positive")
 		}
 
-		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(normalizedInput.RunRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
+		legacyInput := repairEvidenceInputToStageEventReviewEvidenceInput(runRef, normalizedInput.StagingKey, normalizedInput.StagingKeyVersion, stageInput)
 		if _, ok := terminalEvidenceFingerprints[legacyInput.EvidenceFingerprint]; ok {
 			continue
 		}
@@ -207,7 +205,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if terminalEvidenceCluster, ok, err := loadTerminalEventReviewClusterForStageInputTx(ctx, tx, legacyInput, existingEvidence, existingFound); err != nil {
 			return result, err
 		} else if ok {
-			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, normalizedInput.RunRef, terminalEvidenceCluster, legacyInput, now)
+			evidenceResult, err := stageTerminalEventReviewEvidenceTx(ctx, tx, runRef, terminalEvidenceCluster, legacyInput, now)
 			if err != nil {
 				return result, err
 			}
@@ -240,7 +238,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 		if err := linkEventReviewEvidenceToClusterTx(ctx, tx, cluster.ID, evidenceID, "staged repair evidence", now); err != nil {
 			return result, err
 		}
-		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, normalizedInput.RunRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonRepair, now); err != nil {
+		if err := recordEventReviewRunEvidenceProvenanceTx(ctx, tx, runRef, cluster.ID, evidenceID, eventReviewEvidenceProvenanceReasonRepair, now); err != nil {
 			return result, err
 		}
 		if err := linkEventReviewIdentityKeysToClusterTx(ctx, tx, cluster.ID, identityRows, now); err != nil {
@@ -275,7 +273,7 @@ func (s *Store) StageRepairEventReviewCluster(ctx context.Context, input seedsto
 	if err := deleteMissingEventReviewLiveActionsTx(ctx, tx, cluster.ID, liveActionEventIDs(normalizedInput.LiveActions)); err != nil {
 		return result, err
 	}
-	if err := linkEventReviewRunToClusterTx(ctx, tx, normalizedInput.RunRef, cluster.ID, now); err != nil {
+	if err := linkEventReviewRunToClusterTx(ctx, tx, runRef, cluster.ID, now); err != nil {
 		return result, err
 	}
 	if result.Reused {

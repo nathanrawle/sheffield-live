@@ -1430,7 +1430,7 @@ func (s *Store) stageHistoricalDuplicateEventReviewCluster(ctx context.Context, 
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterResult{}, err
 	}
-	input.RunRef = seedstore.EventReviewRunRef{Kind: seedstore.EventReviewRunKindRepair, ID: repairRunID}
+	input.RepairRunID = repairRunID
 	return s.StageRepairEventReviewCluster(ctx, input)
 }
 
