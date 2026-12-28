@@ -1313,7 +1313,7 @@ func TestLoadEventPreservesExplicitZeroZeroFocus(t *testing.T) {
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	eventSlug := "zero-focus-event"
 	if _, err := st.db.Exec(`
@@ -1364,7 +1364,7 @@ func TestUpsertEventTxPreservesExistingImageFieldsWhenImageURLBlank(t *testing.T
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-blank-image"
 	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
@@ -1417,7 +1417,7 @@ func TestUpsertEventTxReplacesImageFieldsWhenImageURLNonEmpty(t *testing.T) {
 	}
 	defer st.Close()
 
-	sourceID := mustEnsureReviewTestSource(t, st.db)
+	sourceID := mustEnsureSourceID(t, st, reviewUnit5SourceName, reviewUnit5SourceURL)
 	venueID := lookupStoreVenueID(t, st.db, "leadmill")
 	slug := "review-upsert-replace-image"
 	insertImageUpsertEvent(t, st.db, slug, venueID, sourceID)
@@ -2184,26 +2184,6 @@ func loadSecondarySourceInfoRows(t *testing.T, db *sql.DB) []secondarySourceInfo
 		t.Fatalf("iterate secondary source info rows: %v", err)
 	}
 	return result
-}
-
-func mustEnsureReviewTestSource(t *testing.T, db *sql.DB) int64 {
-	t.Helper()
-
-	if _, err := db.Exec(`
-		INSERT OR IGNORE INTO sources (name, url)
-		VALUES (?, ?)
-	`, "Review test source", "https://example.test/review-test"); err != nil {
-		t.Fatalf("insert review test source: %v", err)
-	}
-	var sourceID int64
-	if err := db.QueryRow(`
-		SELECT id
-		FROM sources
-		WHERE name = ? AND url = ?
-	`, "Review test source", "https://example.test/review-test").Scan(&sourceID); err != nil {
-		t.Fatalf("lookup review test source id: %v", err)
-	}
-	return sourceID
 }
 
 func mustInsertReviewTestEvent(t *testing.T, db *sql.DB, sourceID int64, slug, venueSlug, name string) int64 {
