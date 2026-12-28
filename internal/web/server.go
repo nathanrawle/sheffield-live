@@ -367,14 +367,15 @@ func NewServer(deps ServerDeps) (*Server, error) {
 		return nil, err
 	}
 
+	eventReviewStore, _ := deps.Catalog.(EventReviewAdminStore)
 	importRunEventReviewClusterStore := deps.ImportRunEventReviewClusterStore
 	if importRunEventReviewClusterStore == nil {
-		importRunEventReviewClusterStore = importRunEventReviewClusterStoreFromCatalog(deps.Catalog)
+		importRunEventReviewClusterStore, _ = deps.Catalog.(ImportRunEventReviewClusterStore)
 	}
 
 	return &Server{
 		catalog:                          deps.Catalog,
-		eventReviewStore:                 eventReviewAdminStoreFromCatalog(deps.Catalog),
+		eventReviewStore:                 eventReviewStore,
 		importRunStore:                   deps.ImportRunStore,
 		replayStore:                      deps.ReplayStore,
 		importRunEventReviewClusterStore: importRunEventReviewClusterStore,
@@ -807,28 +808,6 @@ func (s *Server) SetClockForTesting(clock func() time.Time) {
 
 func (s *Server) hasVenueAdmin() bool {
 	return s.importRunStore != nil || s.replayStore != nil || s.venueAdminStore() != nil
-}
-
-func eventReviewAdminStoreFromCatalog(catalog store.CatalogStore) EventReviewAdminStore {
-	if catalog == nil {
-		return nil
-	}
-	store, ok := catalog.(EventReviewAdminStore)
-	if !ok {
-		return nil
-	}
-	return store
-}
-
-func importRunEventReviewClusterStoreFromCatalog(catalog store.CatalogStore) ImportRunEventReviewClusterStore {
-	if catalog == nil {
-		return nil
-	}
-	store, ok := catalog.(ImportRunEventReviewClusterStore)
-	if !ok {
-		return nil
-	}
-	return store
 }
 
 func (s *Server) venueAdminStore() VenueAdminStore {
