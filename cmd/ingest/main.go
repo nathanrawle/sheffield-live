@@ -233,9 +233,7 @@ func runLiveIngestCommand(ctx context.Context, st *sqlite.Store, catalog *ingest
 		return runAllSources(ctx, st, fetcher, catalog, cfg, stdout, logger, summary)
 	}
 	result := runSingleManualSource(ctx, st, fetcher, catalog, cfg, cfg.source)
-	if summary != nil {
-		summary.applyManualRun(result)
-	}
+	summary.applyManualRun(result)
 	err = encodeManualRunResult(stdout, result)
 	if err == nil && !cfg.dryRun {
 		runAutomaticMediaCleanup(ctx, st, logger)
@@ -266,15 +264,11 @@ func runReplayCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Cat
 		Limit: cfg.limit,
 	})
 	if cfg.repairDescriptions {
-		if summary != nil {
-			summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
-		}
+		summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
 		return runDescriptionRepair(ctx, st, stdout, catalog, report, runErr, !cfg.dryRun)
 	}
 	if cfg.repairEventTitles {
-		if summary != nil {
-			summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
-		}
+		summary.applyManualRun(manualRunExecution{Report: report, Err: runErr})
 		return runEventTitleRepair(ctx, st, stdout, catalog, report, runErr, !cfg.dryRun)
 	}
 	result := manualRunExecution{Report: report, Err: runErr}
@@ -288,9 +282,7 @@ func runReplayCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Cat
 		stageReport := disabledEventReviewClusterReport()
 		result.EventReviewClusters = &stageReport
 	}
-	if summary != nil {
-		summary.applyManualRun(result)
-	}
+	summary.applyManualRun(result)
 	return encodeManualRunResult(stdout, result)
 }
 
@@ -343,9 +335,6 @@ func validateLimit(limit int) error {
 }
 
 func configureImageIngest(cfg *ingestCommandConfig) error {
-	if cfg == nil {
-		return nil
-	}
 	imageFetcher, err := newHTTPImageFetcher(cfg.timeout, cfg.httpUserAgent)
 	if err != nil {
 		return err
@@ -408,7 +397,6 @@ func runSnapshotCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer)
 }
 
 func runAutomaticSnapshotCleanup(ctx context.Context, st *sqlite.Store, logger *slog.Logger) {
-	logger = logging.EnsureLogger(logger)
 	report, err := st.DeleteStaleImportRunSnapshots(ctx, sqlite.SnapshotCleanupOptions{Now: nowUTC()})
 	if err != nil {
 		logger.Warn("snapshot cleanup failed", "error", err)
@@ -444,9 +432,6 @@ func parseIngestArgs(args []string) (ingestCommandConfig, error) {
 }
 
 func parseSubcommandArgs(args []string, globalDB trackedStringFlag) (ingestCommandConfig, error) {
-	if len(args) == 0 {
-		return ingestCommandConfig{}, errors.New("subcommand is required")
-	}
 	switch args[0] {
 	case string(ingestCommandReplay):
 		return parseReplayArgs(args[1:], globalDB)
@@ -1021,9 +1006,6 @@ func (s ingestLogSummary) finishAttrs(duration time.Duration) []any {
 }
 
 func (s *ingestLogSummary) applyManualRun(result manualRunExecution) {
-	if s == nil {
-		return
-	}
 	s.Source = result.Report.Source
 	s.ImportRunID = result.Report.ImportRunID
 	s.Status = result.Report.Status
@@ -1223,7 +1205,6 @@ func runMediaCleanup(ctx context.Context, st *sqlite.Store, stdout io.Writer, me
 }
 
 func runAutomaticMediaCleanup(ctx context.Context, st *sqlite.Store, logger *slog.Logger) {
-	logger = logging.EnsureLogger(logger)
 	report, err := cleanupLocalMedia(ctx, st, env("MEDIA_ROOT", "./data/media"), env("MEDIA_URL_PREFIX", "/media"), true)
 	attrs := []any{
 		"cleared_event_images", report.ClearedEventImages,
@@ -1265,13 +1246,9 @@ func cleanupLocalMedia(ctx context.Context, st *sqlite.Store, mediaRoot, mediaUR
 }
 
 func completeLocalMediaCleanup(report *sqlite.MediaCleanupReport, mediaRoot, mediaURLPrefix string, existingFiles []string, apply bool) {
-	if report == nil {
-		return
-	}
 	knownStorage := stringSetFromSlice(report.KnownStoragePaths)
 	retainedStorage := stringSetFromSlice(report.RetainedStoragePaths)
 	retainedPublicURLs := stringSetFromSlice(report.RetainedPublicURLs)
-	deleteCandidates := stringSetFromSlice(report.FilesToDelete)
 
 	for _, storagePath := range report.FilesToDelete {
 		if _, ok := retainedStorage[storagePath]; ok {
@@ -1302,9 +1279,6 @@ func completeLocalMediaCleanup(report *sqlite.MediaCleanupReport, mediaRoot, med
 		publicURL := localMediaPublicURL(mediaURLPrefix, storagePath)
 		if _, ok := retainedPublicURLs[publicURL]; ok {
 			report.RetainedFiles++
-			continue
-		}
-		if _, ok := deleteCandidates[storagePath]; ok {
 			continue
 		}
 		recordMediaFileDeletion(report, mediaRoot, mediaURLPrefix, storagePath, "orphan_file", apply)
@@ -1453,7 +1427,6 @@ func localMediaAssetPath(mediaRoot, storagePath string) (string, error) {
 }
 
 func runSourceBatch(sources []string, stdout io.Writer, logger *slog.Logger, summary *ingestLogSummary, failureErr error, runSource func(source string) batchSourceResult) error {
-	logger = logging.EnsureLogger(logger)
 	results := make([]batchManualIngestResult, 0, len(sources))
 	var failed bool
 	failedSources := 0
@@ -1845,10 +1818,6 @@ func disabledEventReviewClusterReport() eventReviewClusterReport {
 func skippedEventReviewClusterReport(reason string) eventReviewClusterReport {
 	report := emptyEventReviewClusterReport()
 	report.Applied = false
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		reason = "skipped event review staging"
-	}
 	report.Errors = []string{reason}
 	return report
 }
