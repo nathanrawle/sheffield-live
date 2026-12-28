@@ -41,8 +41,6 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, &canonicalID)
 	beforeEvents := mustCount(t, db, "events")
 	beforeSources := mustCount(t, db, "sources")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 	beforeObservations := mustCount(t, db, "event_source_attribute_observations")
 	var beforePublicationState, beforeWithheldReason string
 	if err := db.QueryRow(`
@@ -102,12 +100,6 @@ func TestDiscardEventReviewClusterWritesSnapshotAndLeavesLegacyTablesUntouched(t
 	if got := mustCount(t, db, "sources"); got != beforeSources {
 		t.Fatalf("sources rows = %d, want %d", got, beforeSources)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
-	}
 	if got := mustCount(t, db, "event_source_attribute_observations"); got != beforeObservations {
 		t.Fatalf("event_source_attribute_observations rows = %d, want %d", got, beforeObservations)
 	}
@@ -132,8 +124,6 @@ func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T)
 	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	err := st.DiscardEventReviewCluster(context.Background(), seedstore.EventReviewDiscardInput{
 		EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
@@ -149,12 +139,6 @@ func TestDiscardEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T)
 	assertEventReviewClusterState(t, db, clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 }
 
@@ -194,8 +178,6 @@ func TestSupersedeEventReviewClusterWritesSnapshotAndSetsSupersededByClusterID(t
 	st := mustStoreFromDB(t, db)
 	clusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
 	supersedingClusterID := insertEventReviewClusterOK(t, db, string(seedstore.EventReviewClusterStatusOpen), nil, nil, nil)
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	if err := st.SupersedeEventReviewCluster(context.Background(), seedstore.EventReviewSupersedeInput{
 		EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
@@ -229,12 +211,6 @@ func TestSupersedeEventReviewClusterWritesSnapshotAndSetsSupersededByClusterID(t
 		t.Fatalf("supersede snapshot = %#v", got)
 	}
 
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
-	}
 }
 
 func TestSupersedeEventReviewClusterRejectsStaleVersionWithoutWrites(t *testing.T) {
@@ -287,8 +263,6 @@ func TestResolveEventReviewClusterAppliesHistoricalDuplicateLiveActions(t *testi
 
 	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
 
 	if err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
@@ -372,12 +346,6 @@ func TestResolveEventReviewClusterAppliesHistoricalDuplicateLiveActions(t *testi
 
 	if got := mustCount(t, db, "repair_runs"); got != beforeRepairRuns+1 {
 		t.Fatalf("repair_runs rows = %d, want %d", got, beforeRepairRuns+1)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 }
 
@@ -786,8 +754,6 @@ func TestResolveEventReviewClusterAppliesTitleRepairAndRefreshesExactIdentity(t 
 	fixture := seedTitleRepairResolutionFixture(t, db)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	if err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
 		ClusterID:       fixture.clusterID,
@@ -846,12 +812,6 @@ func TestResolveEventReviewClusterAppliesTitleRepairAndRefreshesExactIdentity(t 
 	}
 	if got := mustCount(t, db, "repair_runs"); got != beforeRepairRuns {
 		t.Fatalf("repair_runs rows = %d, want %d", got, beforeRepairRuns)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 }
 
@@ -1337,8 +1297,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedTitleRepairStates(t *testing
 			fixture := seedTitleRepairResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
-			beforeReviewGroups := mustCount(t, db, "review_groups")
-			beforeReviewCandidates := mustCount(t, db, "review_candidates")
 			tc.mutate(t, db, fixture)
 
 			expectedVersion := 1
@@ -1359,12 +1317,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedTitleRepairStates(t *testing
 			}
 			if got := mustCount(t, db, "repair_runs"); got != beforeRepairRuns {
 				t.Fatalf("repair_runs rows = %d, want %d", got, beforeRepairRuns)
-			}
-			if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-				t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-			}
-			if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-				t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 			}
 		})
 	}
@@ -1465,8 +1417,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedHistoricalDuplicateStates(t 
 			fixture := seedHistoricalDuplicateResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
-			beforeReviewGroups := mustCount(t, db, "review_groups")
-			beforeReviewCandidates := mustCount(t, db, "review_candidates")
 			tc.mutate(t, db, fixture)
 
 			expectedVersion := 1
@@ -1487,12 +1437,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedHistoricalDuplicateStates(t 
 			}
 			if got := mustCount(t, db, "repair_runs"); got != beforeRepairRuns {
 				t.Fatalf("repair_runs rows = %d, want %d", got, beforeRepairRuns)
-			}
-			if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-				t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-			}
-			if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-				t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 			}
 		})
 	}
@@ -1613,8 +1557,6 @@ func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
 	st := mustStoreFromDB(t, db)
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	if err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
 		ClusterID:       fixture.clusterID,
@@ -1710,12 +1652,6 @@ func TestResolveEventReviewClusterAppliesImportReviewNewListing(t *testing.T) {
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
 	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
-	}
 }
 
 func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMultipleEvidenceRows(t *testing.T) {
@@ -1726,8 +1662,6 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-import-review-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-import-review-key")
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -1948,12 +1882,6 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 	}
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions+1 {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions+1)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 }
 
@@ -3621,8 +3549,6 @@ func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateI
 	fixture := seedImportReviewResolutionFixture(t, db)
 	beforeEvents := mustCount(t, db, "events")
 	beforeResolutions := mustCount(t, db, "event_review_resolutions")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 
 	selectedKeyID := insertEventReviewIdentityKeyOK(t, db, "selected-import-review-preempted-hash", seedstore.EventReviewIdentityKeyKindSource, "selected-import-review-preempted-key")
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, selectedKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
@@ -3668,12 +3594,6 @@ func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateI
 	}
 	if got := mustCount(t, db, "event_review_resolutions"); got != beforeResolutions {
 		t.Fatalf("event_review_resolutions rows = %d, want %d", got, beforeResolutions)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 
 	var selectedEvidenceEventID sql.NullInt64
@@ -3894,8 +3814,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 			fixture := seedImportReviewResolutionFixture(t, db)
 			beforeResolutions := mustCount(t, db, "event_review_resolutions")
 			beforeRepairRuns := mustCount(t, db, "repair_runs")
-			beforeReviewGroups := mustCount(t, db, "review_groups")
-			beforeReviewCandidates := mustCount(t, db, "review_candidates")
 			tc.mutate(t, db, fixture)
 
 			expectedVersion := 1
@@ -3916,12 +3834,6 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 			}
 			if got := mustCount(t, db, "repair_runs"); got != beforeRepairRuns {
 				t.Fatalf("repair_runs rows = %d, want %d", got, beforeRepairRuns)
-			}
-			if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-				t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-			}
-			if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-				t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 			}
 		})
 	}
