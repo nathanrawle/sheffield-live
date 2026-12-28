@@ -2747,10 +2747,7 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, targets []seedstore.EventReviewImportExistingEventTarget) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if len(targets) == 0 ||
-		summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if len(targets) == 0 || summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return targets, nil
 	}
 	hardTargetEvidenceIDs := make(map[int64]struct{})
@@ -2829,10 +2826,6 @@ func applyEventReviewImportNearTitleHardTargetBlockersTx(ctx context.Context, tx
 }
 
 func assignSelectedCandidateExistingEventTargets(readiness *seedstore.EventReviewImportReadiness) {
-	if readiness == nil || readiness.SelectedCandidateReadiness == nil {
-		return
-	}
-	readiness.SelectedCandidateReadiness.ExistingEventTargets = nil
 	for _, target := range readiness.ExistingEventTargets {
 		if target.EvidenceID == readiness.SelectedCandidateReadiness.EvidenceID {
 			readiness.SelectedCandidateReadiness.ExistingEventTargets = append(readiness.SelectedCandidateReadiness.ExistingEventTargets, target)
@@ -2841,28 +2834,18 @@ func assignSelectedCandidateExistingEventTargets(readiness *seedstore.EventRevie
 }
 
 func finalizeEventReviewImportNewListingScope(readiness *seedstore.EventReviewImportReadiness) {
-	if readiness == nil || !readiness.NewListingScope {
+	if !readiness.NewListingScope || len(readiness.ExistingEventTargets) == 0 {
 		return
 	}
-	targetEvidenceID := int64(0)
-	if len(readiness.Candidates) == 1 {
-		targetEvidenceID = readiness.Candidates[0].EvidenceID
-	}
-	for _, target := range readiness.ExistingEventTargets {
-		if targetEvidenceID > 0 && target.EvidenceID != targetEvidenceID {
-			continue
-		}
-		readiness.NewListingScope = false
-		if target.TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle {
-			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate matches existing live event by near title")
-			return
-		}
-		if len(target.BlockingReasons) > 0 {
-			appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate existing-event target requires review")
-			return
-		}
+	readiness.NewListingScope = false
+	target := readiness.ExistingEventTargets[0]
+	switch {
+	case target.TargetBasis == seedstore.EventReviewImportTargetBasisNearTitle:
+		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate matches existing live event by near title")
+	case len(target.BlockingReasons) > 0:
+		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate existing-event target requires review")
+	default:
 		appendUniqueImportReadinessReason(&readiness.BlockingReasons, "candidate resolves to existing live event")
-		return
 	}
 }
 
@@ -2870,9 +2853,7 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	now := time.Now().UTC()
@@ -2890,10 +2871,6 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 		if err != nil {
 			continue
 		}
-		blockingReasons := []string(nil)
-		if material.SourceAuthority != seedstore.SourceAuthoritySupporting {
-			blockingReasons = append(blockingReasons, "candidate is not a supporting source")
-		}
 		if record, ok, err := loadLiveEventRecordBySlugTx(ctx, tx, material.Event.Slug); err != nil {
 			return nil, err
 		} else if ok {
@@ -2905,7 +2882,6 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 				EventTitle:          record.Event.Name,
 				PublicationState:    string(record.Event.PublicationState),
 				TargetBasis:         seedstore.EventReviewImportTargetBasisSlug,
-				BlockingReasons:     append([]string(nil), blockingReasons...),
 			})
 		}
 		if records, err := loadLiveEventRecordsByFingerprintTx(ctx, tx, material.Event.Name, material.Event.VenueSlug, material.Event.Start); err != nil {
@@ -2920,7 +2896,6 @@ func loadEventReviewImportStructuralTargetsTx(ctx context.Context, tx interface 
 				EventTitle:          record.Event.Name,
 				PublicationState:    string(record.Event.PublicationState),
 				TargetBasis:         seedstore.EventReviewImportTargetBasisExactTitleVenueStart,
-				BlockingReasons:     append([]string(nil), blockingReasons...),
 			})
 		}
 	}
@@ -2931,9 +2906,7 @@ func loadEventReviewImportAuthoritativeTargetsTx(ctx context.Context, tx interfa
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, statuses []seedstore.EventReviewImportCandidateIdentityStatus) ([]seedstore.EventReviewImportAuthoritativeTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	now := time.Now().UTC()
@@ -3056,9 +3029,7 @@ func loadEventReviewImportNearTitleTargetsTx(ctx context.Context, tx interface {
 	execer
 	queryer
 }, s *Store, summary seedstore.EventReviewClusterSummary, evidence []seedstore.EventReviewClusterEvidenceSummary, hardTargets []seedstore.EventReviewImportExistingEventTarget) ([]seedstore.EventReviewImportExistingEventTarget, error) {
-	if summary.Status != seedstore.EventReviewClusterStatusOpen ||
-		summary.ConflictType != seedstore.EventReviewConflictTypeImportReview ||
-		summary.ConflictReason != seedstore.EventReviewConflictReasonIngestCandidate {
+	if summary.Status != seedstore.EventReviewClusterStatusOpen {
 		return nil, nil
 	}
 	hardTargetByEvidenceID := make(map[int64]struct{}, len(hardTargets))
