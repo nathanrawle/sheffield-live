@@ -3261,11 +3261,6 @@ func TestResolveEventReviewClusterRejectsSelectedImportReviewWhenEvidenceUpdateI
 	`, fixture.evidenceID)); err != nil {
 		t.Fatalf("create preempted evidence trigger: %v", err)
 	}
-	defer func() {
-		if _, err := db.Exec(`DROP TRIGGER IF EXISTS test_event_review_evidence_preempted_update`); err != nil {
-			t.Fatalf("drop preempted evidence trigger: %v", err)
-		}
-	}()
 
 	err := st.ResolveEventReviewCluster(context.Background(), seedstore.EventReviewResolutionInput{
 		ClusterID:       fixture.clusterID,
