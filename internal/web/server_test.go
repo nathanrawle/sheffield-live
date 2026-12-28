@@ -6402,60 +6402,11 @@ func TestPublicListsHideWithheldEvents(t *testing.T) {
 		},
 	))
 
-	for _, path := range []string{"/", "/events"} {
+	for _, path := range []string{"/", "/events", "/venues/leadmill"} {
 		body := renderPath(t, server, path)
 		assertContains(t, body, "Visible Show")
 		assertNotContains(t, body, "Withheld Show")
 	}
-}
-
-func TestPublicVenueDetailHidesWithheldEvents(t *testing.T) {
-	server := mustClockedServer(t, store.NewStore(
-		[]domain.Venue{{
-			Slug:          "leadmill",
-			Name:          "The Leadmill",
-			Address:       "6 Leadmill Road, Sheffield",
-			Neighbourhood: "City Centre",
-			Description:   "Venue",
-			Website:       "https://example.test/leadmill",
-		}},
-		[]domain.Event{
-			{
-				Slug:             "visible-show",
-				Name:             "Visible Show",
-				VenueSlug:        "leadmill",
-				Start:            fixtureLocalTime(2026, time.April, 19, 20, 0),
-				End:              fixtureLocalTime(2026, time.April, 19, 22, 0),
-				Genre:            "Indie",
-				Status:           "Listed",
-				Description:      "Visible description.",
-				SourceName:       "Fixture listings",
-				SourceURL:        "https://example.test/visible-show",
-				LastChecked:      fixtureLocalTime(2026, time.April, 19, 9, 0),
-				Origin:           domain.OriginLive,
-				PublicationState: domain.PublicationStateReviewed,
-			},
-			{
-				Slug:             "withheld-show",
-				Name:             "Withheld Show",
-				VenueSlug:        "leadmill",
-				Start:            fixtureLocalTime(2026, time.April, 19, 21, 0),
-				End:              fixtureLocalTime(2026, time.April, 19, 23, 0),
-				Genre:            "Rock",
-				Status:           "Listed",
-				Description:      "Withheld description.",
-				SourceName:       "Fixture listings",
-				SourceURL:        "https://example.test/withheld-show",
-				LastChecked:      fixtureLocalTime(2026, time.April, 19, 9, 0),
-				Origin:           domain.OriginLive,
-				PublicationState: domain.PublicationStateWithheld,
-			},
-		},
-	))
-
-	body := renderPath(t, server, "/venues/leadmill")
-	assertContains(t, body, "Visible Show")
-	assertNotContains(t, body, "Withheld Show")
 }
 
 func TestPublicWithheldEventSlugWithoutAliasReturns404(t *testing.T) {
