@@ -568,13 +568,9 @@ func TestRunManualAlderFetchesOnlyOfficialLinkedDelegatedPages(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 5, 25, 18, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://linktr.ee/alderbar": {
-				URL:         "https://linktr.ee/alderbar",
-				FinalURL:    "https://linktr.ee/alderbar",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: alderLinktreeFixture(
+			"https://linktr.ee/alderbar": successfulFetch(
+				"https://linktr.ee/alderbar", "text/html",
+				alderLinktreeFixture(
 					"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195?aff=ebdssbdestsearch",
 					"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111?aff=ebdsoporgprofile",
 					"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
@@ -586,44 +582,28 @@ func TestRunManualAlderFetchesOnlyOfficialLinkedDelegatedPages(t *testing.T) {
 					"https://linktr.ee/newmustrad",
 					"https://www.ticketsource.co.uk/fishpietheatre",
 				),
-				CapturedAt: time.Date(2026, 5, 25, 18, 1, 0, 0, time.UTC),
-			},
-			"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195": {
-				URL:         "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				FinalURL:    "https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "Kelham Pride 26 @ Alder", "A live music festival with bands and bangers.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-06-20T17:00:00+01:00", "2026-06-21T01:00:00+01:00")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 2, 0, 0, time.UTC),
-			},
-			"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111": {
-				URL:         "https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111",
-				FinalURL:    "https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "Dave Tonge - Beguiling for beginners", "A medieval motley collection of tales about cunning men and cunning women, coney catching and all manner of counterfeit craftiness.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-05-19T19:30:00+01:00", "2026-05-19T21:30:00+01:00")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 3, 0, 0, time.UTC),
-			},
-			"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale": {
-				URL:         "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
-				FinalURL:    "https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderFatsomaFixture(t, alderFatsomaEventNode("Bad Luck Crowd / Indigo Run / Tom Hale", `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`, "2026-05-29T19:45:00+01:00", "2026-05-29T23:00:00+01:00", "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th."), map[string]any{"type": "categories", "id": "category-1", "attributes": map[string]any{"name": "Gigs"}}, map[string]any{"type": "locations", "id": "location-1", "attributes": map[string]any{"name": "Alder", "address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK"}}),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 4, 0, 0, time.UTC),
-			},
-			"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder": {
-				URL:         "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-				FinalURL:    "https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        alderTicketpassFixture(t, alderTicketpassEventPage("SHRUB x Worm Boys @ Alder", "<p>Double bill of bands for your live music viewing pleasure.</p>", "2026-05-21T18:30:00.000000Z", "2026-05-21T21:30:00.000000Z")),
-				CapturedAt:  time.Date(2026, 5, 25, 18, 5, 0, 0, time.UTC),
-			},
+				time.Date(2026, 5, 25, 18, 1, 0, 0, time.UTC),
+			),
+			"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195": successfulFetch(
+				"https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "text/html",
+				alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.com/e/kelham-pride-26-alder-tickets-1989007239195", "Kelham Pride 26 @ Alder", "A live music festival with bands and bangers.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-06-20T17:00:00+01:00", "2026-06-21T01:00:00+01:00")),
+				time.Date(2026, 5, 25, 18, 2, 0, 0, time.UTC),
+			),
+			"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111": successfulFetch(
+				"https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "text/html",
+				alderEventbriteFixture(t, alderEventbriteNode("https://www.eventbrite.co.uk/e/dave-tonge-beguiling-for-beginners-tickets-1988271009111", "Dave Tonge - Beguiling for beginners", "A medieval motley collection of tales about cunning men and cunning women, coney catching and all manner of counterfeit craftiness.", "Alder", "Percy Street, #Unit 111, Neepsend, S3 8BT", "2026-05-19T19:30:00+01:00", "2026-05-19T21:30:00+01:00")),
+				time.Date(2026, 5, 25, 18, 3, 0, 0, time.UTC),
+			),
+			"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale": successfulFetch(
+				"https://www.fatsoma.com/e/8muxb2li/bad-luck-crowd-indigo-run-tom-hale", "text/html",
+				alderFatsomaFixture(t, alderFatsomaEventNode("Bad Luck Crowd / Indigo Run / Tom Hale", `<p>Bad Luck Crowd</p><p>Indigo Run</p><p>Tom Hale</p><p>Alder Bar - Sheffield</p>`, "2026-05-29T19:45:00+01:00", "2026-05-29T23:00:00+01:00", "Really pleased to announce that we'll be back playing Alder in Sheffield on May 29th."), map[string]any{"type": "categories", "id": "category-1", "attributes": map[string]any{"name": "Gigs"}}, map[string]any{"type": "locations", "id": "location-1", "attributes": map[string]any{"name": "Alder", "address": "Unit 111, J C Albyn Complex, Percy St, Neepsend, Sheffield S3 8BT, UK"}}),
+				time.Date(2026, 5, 25, 18, 4, 0, 0, time.UTC),
+			),
+			"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder": successfulFetch(
+				"https://ticketpass.org/event/EJGDKI/shrub-x-worm-boys-at-alder", "text/html",
+				alderTicketpassFixture(t, alderTicketpassEventPage("SHRUB x Worm Boys @ Alder", "<p>Double bill of bands for your live music viewing pleasure.</p>", "2026-05-21T18:30:00.000000Z", "2026-05-21T21:30:00.000000Z")),
+				time.Date(2026, 5, 25, 18, 5, 0, 0, time.UTC),
+			),
 		},
 		calls: &calls,
 	}

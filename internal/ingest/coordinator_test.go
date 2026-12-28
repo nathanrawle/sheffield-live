@@ -24,15 +24,10 @@ func TestRunManualSnapshotsAndReports(t *testing.T) {
 				Body:        readFixture(t, "sidney.html"),
 				CapturedAt:  time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
 			},
-			"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live": {
-				URL:         "https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live",
-				FinalURL:    "https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/calendar",
-				Body:        readFixture(t, "sidney.ics"),
-				CapturedAt:  time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-			},
+			"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live": successfulFetch(
+				"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live", "text/calendar", readFixture(t, "sidney.ics"),
+				time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -68,15 +63,10 @@ func TestRunManualYellowArchParsesListingsFromSourcePage(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.yellowarch.com/events/": {
-				URL:         "https://www.yellowarch.com/events/",
-				FinalURL:    "https://www.yellowarch.com/events/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "yellow_arch.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
+			"https://www.yellowarch.com/events/": successfulFetch(
+				"https://www.yellowarch.com/events/", "text/html", readFixture(t, "yellow_arch.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -119,13 +109,9 @@ func TestRunManualYellowArchPrefersDetailPageDescriptions(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 5, 4, 22, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.yellowarch.com/events/": {
-				URL:         "https://www.yellowarch.com/events/",
-				FinalURL:    "https://www.yellowarch.com/events/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: []byte(`
+			"https://www.yellowarch.com/events/": successfulFetch(
+				"https://www.yellowarch.com/events/", "text/html",
+				[]byte(`
 					<script type="application/ld+json">
 					  [{
 					    "@context":"https://schema.org",
@@ -139,15 +125,11 @@ func TestRunManualYellowArchPrefersDetailPageDescriptions(t *testing.T) {
 					  }]
 					</script>
 				`),
-				CapturedAt: time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
-			},
-			"https://www.yellowarch.com/event/jazz-hot-six-14/": {
-				URL:         "https://www.yellowarch.com/event/jazz-hot-six-14/",
-				FinalURL:    "https://www.yellowarch.com/event/jazz-hot-six-14/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: []byte(`
+				time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
+			),
+			"https://www.yellowarch.com/event/jazz-hot-six-14/": successfulFetch(
+				"https://www.yellowarch.com/event/jazz-hot-six-14/", "text/html",
+				[]byte(`
 					<html>
 					  <head><link rel="canonical" href="/event/jazz-hot-six-14/"></head>
 					  <body>
@@ -159,8 +141,8 @@ func TestRunManualYellowArchPrefersDetailPageDescriptions(t *testing.T) {
 					  </body>
 					</html>
 				`),
-				CapturedAt: time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
-			},
+				time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -188,13 +170,9 @@ func TestRunManualYellowArchFallsBackWhenDetailDescriptionIsEmpty(t *testing.T) 
 	store := &fakeStore{now: time.Date(2026, 5, 4, 22, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.yellowarch.com/events/": {
-				URL:         "https://www.yellowarch.com/events/",
-				FinalURL:    "https://www.yellowarch.com/events/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: []byte(`
+			"https://www.yellowarch.com/events/": successfulFetch(
+				"https://www.yellowarch.com/events/", "text/html",
+				[]byte(`
 					<script type="application/ld+json">
 					  [{
 					    "@context":"https://schema.org",
@@ -208,17 +186,13 @@ func TestRunManualYellowArchFallsBackWhenDetailDescriptionIsEmpty(t *testing.T) 
 					  }]
 					</script>
 				`),
-				CapturedAt: time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
-			},
-			"https://www.yellowarch.com/event/jazz-hot-six-14/": {
-				URL:         "https://www.yellowarch.com/event/jazz-hot-six-14/",
-				FinalURL:    "https://www.yellowarch.com/event/jazz-hot-six-14/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        []byte(`<div class="event-single__content"><p>Better description.</p></div>`),
-				CapturedAt:  time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
-			},
+				time.Date(2026, 5, 4, 22, 1, 0, 0, time.UTC),
+			),
+			"https://www.yellowarch.com/event/jazz-hot-six-14/": successfulFetch(
+				"https://www.yellowarch.com/event/jazz-hot-six-14/", "text/html",
+				[]byte(`<div class="event-single__content"><p>Better description.</p></div>`),
+				time.Date(2026, 5, 4, 22, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -240,15 +214,10 @@ func TestRunManualCafeNo9ParsesListingsFromSourcePage(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.wegottickets.com/Cafe9": {
-				URL:         "https://www.wegottickets.com/Cafe9",
-				FinalURL:    "https://www.wegottickets.com/Cafe9",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "cafe9_page.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
+			"https://www.wegottickets.com/Cafe9": successfulFetch(
+				"https://www.wegottickets.com/Cafe9", "text/html", readFixture(t, "cafe9_page.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -294,13 +263,9 @@ func TestRunManualCafeNo9PrefersDetailPageDescriptions(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.wegottickets.com/Cafe9": {
-				URL:         "https://www.wegottickets.com/Cafe9",
-				FinalURL:    "https://www.wegottickets.com/Cafe9",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: []byte(`
+			"https://www.wegottickets.com/Cafe9": successfulFetch(
+				"https://www.wegottickets.com/Cafe9", "text/html",
+				[]byte(`
 					<h2><a href="/event/700004">An evening with Gideon Conn at Cafe No. 9</a></h2>
 					<p>Short listing teaser.</p>
 					<p>0 SHEFFIELD: Cafe No. 9</p>
@@ -309,8 +274,8 @@ func TestRunManualCafeNo9PrefersDetailPageDescriptions(t *testing.T) {
 					<p>C Music - General</p>
 					<p><a href="/event/700004">Event info</a></p>
 				`),
-				CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
 			"https://www.wegottickets.com/event/700004": {
 				URL:         "https://www.wegottickets.com/event/700004",
 				FinalURL:    "https://wegottickets.com/f/15737/",
@@ -359,13 +324,9 @@ func TestRunManualCafeNo9MergesRelativeCanonicalDetailPageDescription(t *testing
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.wegottickets.com/Cafe9": {
-				URL:         "https://www.wegottickets.com/Cafe9",
-				FinalURL:    "https://www.wegottickets.com/Cafe9",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: []byte(`
+			"https://www.wegottickets.com/Cafe9": successfulFetch(
+				"https://www.wegottickets.com/Cafe9", "text/html",
+				[]byte(`
 					<h2><a href="/event/667102">An evening with Gideon Conn at Cafe No. 9</a></h2>
 					<p>0 SHEFFIELD: Cafe No. 9</p>
 					<p>P Thursday 5th November, 2026</p>
@@ -373,8 +334,8 @@ func TestRunManualCafeNo9MergesRelativeCanonicalDetailPageDescription(t *testing
 					<p>C Music - General</p>
 					<p><a href="/event/667102">Event info</a></p>
 				`),
-				CapturedAt: time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
 			"https://www.wegottickets.com/event/667102": {
 				URL:         "https://www.wegottickets.com/event/667102",
 				FinalURL:    "https://www.wegottickets.com/f/15737/",
@@ -439,30 +400,18 @@ func TestRunManualSidneyAndMatildaEnrichesICSDescriptionsFromDetailPages(t *test
 				`),
 				CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
 			},
-			"https://calendar.example.test/live.ics": {
-				URL:        "https://calendar.example.test/live.ics",
-				FinalURL:   "https://calendar.example.test/live.ics",
-				Status:     "200 OK",
-				StatusCode: 200,
-				Body:       icsBody,
-				CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-			},
-			"https://calendar.example.test/club.ics": {
-				URL:        "https://calendar.example.test/club.ics",
-				FinalURL:   "https://calendar.example.test/club.ics",
-				Status:     "200 OK",
-				StatusCode: 200,
-				Body:       icsBody,
-				CapturedAt: time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
-			},
-			"https://www.sidneyandmatilda.com/events/leo-middea-brazil": {
-				URL:        "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
-				FinalURL:   "https://www.sidneyandmatilda.com/events/leo-middea-brazil",
-				Status:     "200 OK",
-				StatusCode: 200,
-				Body:       readFixture(t, "sidney_detail.html"),
-				CapturedAt: time.Date(2026, 4, 20, 12, 4, 0, 0, time.UTC),
-			},
+			"https://calendar.example.test/live.ics": successfulFetch(
+				"https://calendar.example.test/live.ics", "", icsBody,
+				time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
+			),
+			"https://calendar.example.test/club.ics": successfulFetch(
+				"https://calendar.example.test/club.ics", "", icsBody,
+				time.Date(2026, 4, 20, 12, 3, 0, 0, time.UTC),
+			),
+			"https://www.sidneyandmatilda.com/events/leo-middea-brazil": successfulFetch(
+				"https://www.sidneyandmatilda.com/events/leo-middea-brazil", "", readFixture(t, "sidney_detail.html"),
+				time.Date(2026, 4, 20, 12, 4, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -493,25 +442,17 @@ func TestRunManualUniversityPerformanceVenuesParsesRecognizedDetailPages(t *test
 	store := &fakeStore{now: time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://performancevenues.group.shef.ac.uk/whats-on/": {
-				URL:         "https://performancevenues.group.shef.ac.uk/whats-on/",
-				FinalURL:    "https://performancevenues.group.shef.ac.uk/whats-on/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: universityPerformanceVenuesListingHTML(
+			"https://performancevenues.group.shef.ac.uk/whats-on/": successfulFetch(
+				"https://performancevenues.group.shef.ac.uk/whats-on/", "text/html",
+				universityPerformanceVenuesListingHTML(
 					"/our-events/man-in-the-mirror/",
 					"/our-events/firth-hall-choral/",
 				),
-				CapturedAt: time.Date(2026, 5, 12, 10, 1, 0, 0, time.UTC),
-			},
-			"https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/": {
-				URL:         "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
-				FinalURL:    "https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: universityPerformanceVenuesDetailHTML(
+				time.Date(2026, 5, 12, 10, 1, 0, 0, time.UTC),
+			),
+			"https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/": successfulFetch(
+				"https://performancevenues.group.shef.ac.uk/our-events/man-in-the-mirror/", "text/html",
+				universityPerformanceVenuesDetailHTML(
 					"Man in the Mirror",
 					"Friday 7th August, 2026 & Saturday 8th August, 2026",
 					"Octagon Centre",
@@ -520,15 +461,11 @@ func TestRunManualUniversityPerformanceVenuesParsesRecognizedDetailPages(t *test
 					"Live music tribute concert.",
 					"https://performancevenues.gigantic.com/man-in-the-mirror",
 				),
-				CapturedAt: time.Date(2026, 5, 12, 10, 2, 0, 0, time.UTC),
-			},
-			"https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/": {
-				URL:         "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
-				FinalURL:    "https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body: universityPerformanceVenuesDetailHTML(
+				time.Date(2026, 5, 12, 10, 2, 0, 0, time.UTC),
+			),
+			"https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/": successfulFetch(
+				"https://performancevenues.group.shef.ac.uk/our-events/firth-hall-choral/", "text/html",
+				universityPerformanceVenuesDetailHTML(
 					"Firth Hall Choral",
 					"Friday 9th August, 2026",
 					"Firth Hall",
@@ -537,8 +474,8 @@ func TestRunManualUniversityPerformanceVenuesParsesRecognizedDetailPages(t *test
 					"Live music recital evening.",
 					"",
 				),
-				CapturedAt: time.Date(2026, 5, 12, 10, 3, 0, 0, time.UTC),
-			},
+				time.Date(2026, 5, 12, 10, 3, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -590,15 +527,10 @@ func TestRunManualJazzAtTheLescarParsesListingsFromSourcePage(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"http://www.jazzatthelescar.com/index.html": {
-				URL:         "http://www.jazzatthelescar.com/index.html",
-				FinalURL:    "http://www.jazzatthelescar.com/index.html",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "jazz_at_the_lescar.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
+			"http://www.jazzatthelescar.com/index.html": successfulFetch(
+				"http://www.jazzatthelescar.com/index.html", "text/html", readFixture(t, "jazz_at_the_lescar.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -638,24 +570,14 @@ func TestRunManualTheGreystonesParsesListingsFromMonthPages(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.mygreystones.co.uk/events/": {
-				URL:         "https://www.mygreystones.co.uk/events/",
-				FinalURL:    "https://www.mygreystones.co.uk/events/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "greystones_events.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
-			"https://www.mygreystones.co.uk/april/": {
-				URL:         "https://www.mygreystones.co.uk/april/",
-				FinalURL:    "https://www.mygreystones.co.uk/april/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "greystones_april.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-			},
+			"https://www.mygreystones.co.uk/events/": successfulFetch(
+				"https://www.mygreystones.co.uk/events/", "text/html", readFixture(t, "greystones_events.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
+			"https://www.mygreystones.co.uk/april/": successfulFetch(
+				"https://www.mygreystones.co.uk/april/", "text/html", readFixture(t, "greystones_april.html"),
+				time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -692,33 +614,19 @@ func TestRunManualCafeNo9ParsesPaginatedSourcePages(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.wegottickets.com/Cafe9": {
-				URL:         "https://www.wegottickets.com/Cafe9",
-				FinalURL:    "https://www.wegottickets.com/Cafe9",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "cafe9_paged_1.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
-			"https://www.wegottickets.com/Cafe9/page/2": {
-				URL:         "https://www.wegottickets.com/Cafe9/page/2",
-				FinalURL:    "https://www.wegottickets.com/Cafe9/page/2",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "cafe9_paged_2.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-			},
-			"https://www.wegottickets.com/Cafe9/page/3": {
-				URL:         "https://www.wegottickets.com/Cafe9/page/3",
-				FinalURL:    "https://www.wegottickets.com/Cafe9/page/3",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        []byte(`<html><body><h2><a href="/event/700201">An evening with Page Three at Cafe No9</a></h2><p>0 SHEFFIELD: Cafe No9</p><p>P Friday 15th May, 2026</p><p>N Door time: 7:00pm, Start time: 7:30pm</p><p><a href="/event/700201">Event info</a></p></body></html>`),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 3, 0, 0, time.UTC),
-			},
+			"https://www.wegottickets.com/Cafe9": successfulFetch(
+				"https://www.wegottickets.com/Cafe9", "text/html", readFixture(t, "cafe9_paged_1.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
+			"https://www.wegottickets.com/Cafe9/page/2": successfulFetch(
+				"https://www.wegottickets.com/Cafe9/page/2", "text/html", readFixture(t, "cafe9_paged_2.html"),
+				time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
+			),
+			"https://www.wegottickets.com/Cafe9/page/3": successfulFetch(
+				"https://www.wegottickets.com/Cafe9/page/3", "text/html",
+				[]byte(`<html><body><h2><a href="/event/700201">An evening with Page Three at Cafe No9</a></h2><p>0 SHEFFIELD: Cafe No9</p><p>P Friday 15th May, 2026</p><p>N Door time: 7:00pm, Start time: 7:30pm</p><p><a href="/event/700201">Event info</a></p></body></html>`),
+				time.Date(2026, 4, 23, 19, 3, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -755,24 +663,14 @@ func TestRunManualCafeNo9PaginationRespectsGlobalLinkedPageLimit(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 23, 19, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.wegottickets.com/Cafe9": {
-				URL:         "https://www.wegottickets.com/Cafe9",
-				FinalURL:    "https://www.wegottickets.com/Cafe9",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "cafe9_paged_1.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
-			},
-			"https://www.wegottickets.com/Cafe9/page/2": {
-				URL:         "https://www.wegottickets.com/Cafe9/page/2",
-				FinalURL:    "https://www.wegottickets.com/Cafe9/page/2",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "cafe9_paged_2.html"),
-				CapturedAt:  time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
-			},
+			"https://www.wegottickets.com/Cafe9": successfulFetch(
+				"https://www.wegottickets.com/Cafe9", "text/html", readFixture(t, "cafe9_paged_1.html"),
+				time.Date(2026, 4, 23, 19, 1, 0, 0, time.UTC),
+			),
+			"https://www.wegottickets.com/Cafe9/page/2": successfulFetch(
+				"https://www.wegottickets.com/Cafe9/page/2", "text/html", readFixture(t, "cafe9_paged_2.html"),
+				time.Date(2026, 4, 23, 19, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -800,39 +698,31 @@ func TestRunManualLeadmillParsesFilteredListingsFromLinkedICS(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 24, 12, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://leadmill.co.uk/live/": {
-				URL:         "https://leadmill.co.uk/live/",
-				FinalURL:    "https://leadmill.co.uk/live/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        []byte(`<link rel="alternate" type="text/calendar" href="https://leadmill.co.uk/listings/?ical=1">`),
-				CapturedAt:  time.Date(2026, 4, 24, 12, 1, 0, 0, time.UTC),
-			},
-			"https://leadmill.co.uk/listings/?ical=1": {
-				URL:         "https://leadmill.co.uk/listings/?ical=1",
-				FinalURL:    "https://leadmill.co.uk/listings/?ical=1",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/calendar",
-				Body: []byte("BEGIN:VCALENDAR\n" +
-					"BEGIN:VEVENT\n" +
-					"UID:live-sheffield\n" +
-					"SUMMARY:Maybe Gold - Yellow Arch\n" +
-					"LOCATION:Yellow Arch\\, 30-36 Burton Road\\, Neepsend\\, S3 8BX\n" +
-					"CATEGORIES:Live\n" +
-					"DTSTART:20260501T190000Z\n" +
-					"END:VEVENT\n" +
-					"BEGIN:VEVENT\n" +
-					"UID:club-night\n" +
-					"SUMMARY:Club Night\n" +
-					"LOCATION:The Leadmill, 6 Leadmill Road, Sheffield City Centre, Sheffield S1 4SE\n" +
-					"CATEGORIES:Club\n" +
-					"DTSTART:20260502T190000Z\n" +
-					"END:VEVENT\n" +
+			"https://leadmill.co.uk/live/": successfulFetch(
+				"https://leadmill.co.uk/live/", "text/html",
+				[]byte(`<link rel="alternate" type="text/calendar" href="https://leadmill.co.uk/listings/?ical=1">`),
+				time.Date(2026, 4, 24, 12, 1, 0, 0, time.UTC),
+			),
+			"https://leadmill.co.uk/listings/?ical=1": successfulFetch(
+				"https://leadmill.co.uk/listings/?ical=1", "text/calendar",
+				[]byte("BEGIN:VCALENDAR\n"+
+					"BEGIN:VEVENT\n"+
+					"UID:live-sheffield\n"+
+					"SUMMARY:Maybe Gold - Yellow Arch\n"+
+					"LOCATION:Yellow Arch\\, 30-36 Burton Road\\, Neepsend\\, S3 8BX\n"+
+					"CATEGORIES:Live\n"+
+					"DTSTART:20260501T190000Z\n"+
+					"END:VEVENT\n"+
+					"BEGIN:VEVENT\n"+
+					"UID:club-night\n"+
+					"SUMMARY:Club Night\n"+
+					"LOCATION:The Leadmill, 6 Leadmill Road, Sheffield City Centre, Sheffield S1 4SE\n"+
+					"CATEGORIES:Club\n"+
+					"DTSTART:20260502T190000Z\n"+
+					"END:VEVENT\n"+
 					"END:VCALENDAR\n"),
-				CapturedAt: time.Date(2026, 4, 24, 12, 2, 0, 0, time.UTC),
-			},
+				time.Date(2026, 4, 24, 12, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -872,33 +762,18 @@ func TestRunManualCorporationParsesLinkedDetailPages(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 24, 12, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.corporation.org.uk/live/": {
-				URL:         "https://www.corporation.org.uk/live/",
-				FinalURL:    "https://www.corporation.org.uk/live/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "corporation_live.html"),
-				CapturedAt:  time.Date(2026, 4, 24, 12, 1, 0, 0, time.UTC),
-			},
-			"https://www.corporation.org.uk/event/tyketto/": {
-				URL:         "https://www.corporation.org.uk/event/tyketto/",
-				FinalURL:    "https://www.corporation.org.uk/event/tyketto/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "corporation_tyketto.html"),
-				CapturedAt:  time.Date(2026, 4, 24, 12, 2, 0, 0, time.UTC),
-			},
-			"https://www.corporation.org.uk/event/frog-lord/": {
-				URL:         "https://www.corporation.org.uk/event/frog-lord/",
-				FinalURL:    "https://www.corporation.org.uk/event/frog-lord/",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "corporation_frog_lord.html"),
-				CapturedAt:  time.Date(2026, 4, 24, 12, 3, 0, 0, time.UTC),
-			},
+			"https://www.corporation.org.uk/live/": successfulFetch(
+				"https://www.corporation.org.uk/live/", "text/html", readFixture(t, "corporation_live.html"),
+				time.Date(2026, 4, 24, 12, 1, 0, 0, time.UTC),
+			),
+			"https://www.corporation.org.uk/event/tyketto/": successfulFetch(
+				"https://www.corporation.org.uk/event/tyketto/", "text/html", readFixture(t, "corporation_tyketto.html"),
+				time.Date(2026, 4, 24, 12, 2, 0, 0, time.UTC),
+			),
+			"https://www.corporation.org.uk/event/frog-lord/": successfulFetch(
+				"https://www.corporation.org.uk/event/frog-lord/", "text/html", readFixture(t, "corporation_frog_lord.html"),
+				time.Date(2026, 4, 24, 12, 3, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -937,24 +812,14 @@ func TestRunManualDeliciousClamFetchesOfficialPageBeforeDelegatedDetailPages(t *
 	fetcher := fakeFetcher{
 		calls: &calls,
 		results: map[string]FetchResult{
-			"https://www.deliciousclam.co.uk/events": {
-				URL:         "https://www.deliciousclam.co.uk/events",
-				FinalURL:    "https://www.deliciousclam.co.uk/events",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "delicious_clam_events.html"),
-				CapturedAt:  time.Date(2026, 6, 28, 12, 1, 0, 0, time.UTC),
-			},
-			"https://www.skiddle.com/e/42261454": {
-				URL:         "https://www.skiddle.com/e/42261454",
-				FinalURL:    "https://www.skiddle.com/e/42261454",
-				Status:      "200 OK",
-				StatusCode:  200,
-				ContentType: "text/html",
-				Body:        readFixture(t, "delicious_clam_detail_good.html"),
-				CapturedAt:  time.Date(2026, 6, 28, 12, 2, 0, 0, time.UTC),
-			},
+			"https://www.deliciousclam.co.uk/events": successfulFetch(
+				"https://www.deliciousclam.co.uk/events", "text/html", readFixture(t, "delicious_clam_events.html"),
+				time.Date(2026, 6, 28, 12, 1, 0, 0, time.UTC),
+			),
+			"https://www.skiddle.com/e/42261454": successfulFetch(
+				"https://www.skiddle.com/e/42261454", "text/html", readFixture(t, "delicious_clam_detail_good.html"),
+				time.Date(2026, 6, 28, 12, 2, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -1014,14 +879,10 @@ func TestRunManualFailsClosedWhenNoLinks(t *testing.T) {
 	store := &fakeStore{now: time.Date(2026, 4, 20, 12, 0, 0, 0, time.UTC)}
 	fetcher := fakeFetcher{
 		results: map[string]FetchResult{
-			"https://www.sidneyandmatilda.com/": {
-				URL:        "https://www.sidneyandmatilda.com/",
-				FinalURL:   "https://www.sidneyandmatilda.com/",
-				Status:     "200 OK",
-				StatusCode: 200,
-				Body:       []byte(`<a href="/calendar.ics">Other calendar</a>`),
-				CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
-			},
+			"https://www.sidneyandmatilda.com/": successfulFetch(
+				"https://www.sidneyandmatilda.com/", "", []byte(`<a href="/calendar.ics">Other calendar</a>`),
+				time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
+			),
 		},
 	}
 
@@ -1091,14 +952,10 @@ func TestRunManualCalendarErrorsFailStatusAndNotes(t *testing.T) {
 				Body:       readFixture(t, "sidney.html"),
 				CapturedAt: time.Date(2026, 4, 20, 12, 1, 0, 0, time.UTC),
 			},
-			"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live": {
-				URL:        "https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live",
-				FinalURL:   "https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live",
-				Status:     "200 OK",
-				StatusCode: 200,
-				Body:       readFixture(t, "sidney.ics"),
-				CapturedAt: time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
-			},
+			"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live": successfulFetch(
+				"https://www.sidneyandmatilda.com/calendar-one.ics?name=Sidney&kind=live", "", readFixture(t, "sidney.ics"),
+				time.Date(2026, 4, 20, 12, 2, 0, 0, time.UTC),
+			),
 			"https://calendar.example.test/calendar-two.ics": {
 				URL:        "https://calendar.example.test/calendar-two.ics",
 				FinalURL:   "https://calendar.example.test/calendar-two.ics",
@@ -1141,6 +998,18 @@ func TestRunManualCalendarErrorsFailStatusAndNotes(t *testing.T) {
 	}
 	if !strings.Contains(store.finishedNotes, "errors=1") {
 		t.Fatalf("finished notes = %q, want errors=1", store.finishedNotes)
+	}
+}
+
+func successfulFetch(url, contentType string, body []byte, capturedAt time.Time) FetchResult {
+	return FetchResult{
+		URL:         url,
+		FinalURL:    url,
+		Status:      "200 OK",
+		StatusCode:  200,
+		ContentType: contentType,
+		Body:        body,
+		CapturedAt:  capturedAt,
 	}
 }
 
