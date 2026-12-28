@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestCreateEventReviewClustersFromReportReportsSupersededClusterIDsAndStagin
 	if got, want := len(stage.EventReviewClusters), 1; got != want {
 		t.Fatalf("event-review clusters = %d, want %d", got, want)
 	}
-	if got, want := stage.EventReviewClusters[0].SupersededClusterIDs, []int64{88, 77}; !equalInt64Slices(got, want) {
+	if got, want := stage.EventReviewClusters[0].SupersededClusterIDs, []int64{88, 77}; !slices.Equal(got, want) {
 		t.Fatalf("superseded cluster ids = %#v, want %#v", got, want)
 	}
 }
@@ -327,7 +328,7 @@ func TestCreateEventReviewClustersFromReportFinalizesOnlyOpenClusterInMixedResul
 	if got, want := st.finalizedCalls[0].clusterID, int64(302); got != want {
 		t.Fatalf("finalized cluster id = %d, want %d", got, want)
 	}
-	if got, want := st.finalizedCalls[0].evidenceIDs, []int64{302}; !equalInt64Slices(got, want) {
+	if got, want := st.finalizedCalls[0].evidenceIDs, []int64{302}; !slices.Equal(got, want) {
 		t.Fatalf("finalized evidence ids = %#v, want %#v", got, want)
 	}
 }
@@ -1502,7 +1503,7 @@ func TestRunWithArgsFixTitlesContinuesAfterSourceFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source titles repairs failed") {
 		t.Fatalf("error = %v, want original title repair batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	if got, want := order, ingest.RegisteredSourceKeys(); !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 	if strings.Contains(stdout.String(), "review_stage") {
@@ -1587,7 +1588,7 @@ func TestRunWithArgsFixDescriptionsContinuesAfterSourceFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source descriptions repairs failed") {
 		t.Fatalf("error = %v, want original description repair batch failure", err)
 	}
-	if got, want := order, []string{ingest.DefaultSource, ingest.CafeNo9Source}; !equalStrings(got, want) {
+	if got, want := order, []string{ingest.DefaultSource, ingest.CafeNo9Source}; !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 	if strings.Contains(stdout.String(), "review_stage") {
@@ -3212,7 +3213,7 @@ func TestRunWithArgsAllSourcesContinuesAfterRetentionMetadataFailure(t *testing.
 	if err == nil {
 		t.Fatal("expected batch failure from retention metadata upsert")
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	if got, want := order, ingest.RegisteredSourceKeys(); !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3271,7 +3272,7 @@ func TestRunWithArgsAllSourcesContinuesAfterFailure(t *testing.T) {
 	if !strings.Contains(err.Error(), "one or more source ingests failed") {
 		t.Fatalf("error = %v, want original ingest batch failure", err)
 	}
-	if got, want := order, ingest.RegisteredSourceKeys(); !equalStrings(got, want) {
+	if got, want := order, ingest.RegisteredSourceKeys(); !slices.Equal(got, want) {
 		t.Fatalf("run order = %#v, want %#v", got, want)
 	}
 
@@ -3499,30 +3500,6 @@ type fakeFetcher struct{}
 
 func (fakeFetcher) Fetch(context.Context, string) (ingest.FetchResult, error) {
 	return ingest.FetchResult{}, nil
-}
-
-func equalStrings(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func equalInt64Slices(got, want []int64) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
 }
 
 type fakeEventReviewClustersResult struct {
