@@ -37,10 +37,7 @@ func ParseCafeNo9Page(pageURL string, raw []byte) ParseResult {
 
 	var result ParseResult
 	for i, match := range matches {
-		bodyStart := match[1]
-		if len(match) >= 6 {
-			bodyStart = match[5]
-		}
+		bodyStart := match[5]
 		bodyEnd := len(raw)
 		if i+1 < len(matches) {
 			bodyEnd = matches[i+1][0]
@@ -123,7 +120,7 @@ func parseCafeNo9Listing(baseURL *url.URL, rawURL, rawTitle, rawBody []byte, all
 		case strings.Contains(strings.ToLower(line), "start time:"):
 			startText = cafe9StartTimeFromLine(line)
 		case cafe9IsCategoryLine(line):
-			category = cafe9CategoryFromLine(line)
+			category = cafe9TrimPrefixRune(line)
 		case cafe9IsIgnorableDescriptionLine(line):
 			continue
 		default:
@@ -199,10 +196,7 @@ func cafe9IsVenueLine(line string) bool {
 }
 
 func cafe9VenueFromLine(line string) string {
-	_, venue, found := strings.Cut(line, ":")
-	if !found {
-		return ""
-	}
+	_, venue, _ := strings.Cut(line, ":")
 	return cafe9CleanText(venue)
 }
 
@@ -232,10 +226,6 @@ func cafe9StartTimeFromLine(line string) string {
 func cafe9IsCategoryLine(line string) bool {
 	line = strings.ToLower(cafe9TrimPrefixRune(line))
 	return strings.HasPrefix(line, "music") || line == "literature" || line == "other" || line == "comedy"
-}
-
-func cafe9CategoryFromLine(line string) string {
-	return cafe9TrimPrefixRune(line)
 }
 
 func cafe9IsMusicCategory(value string) bool {
@@ -317,9 +307,6 @@ func normalizeCafeNo9SourcePageURLString(raw string) string {
 }
 
 func normalizeCafeNo9SourcePageURL(u *url.URL) string {
-	if u == nil {
-		return ""
-	}
 	normalized := *u
 	normalized.RawQuery = ""
 	normalized.Fragment = ""
