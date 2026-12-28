@@ -695,18 +695,7 @@ func TestResolveHistoricalDuplicateWithActionsPreflightsSourceLinkGuardBeforeDet
 
 	st := mustStoreFromDB(t, db)
 	fixture := seedHistoricalDuplicateResolutionFixture(t, db)
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			source_id,
-			event_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, ?, ?, ?)
-	`, fixture.sourceID, fixture.loserID, "uid:override-source-conflict", 1, "2026-05-12T09:00:00Z", "2026-05-12T09:00:00Z"); err != nil {
-		t.Fatalf("insert loser source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, fixture.loserID, "uid:override-source-conflict", true)
 
 	err := st.ResolveHistoricalDuplicateWithActions(context.Background(), seedstore.EventReviewHistoricalDuplicateWithActionsInput{
 		EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
@@ -1667,18 +1656,7 @@ func TestResolveEventReviewClusterAppliesSelectedImportReviewNewListingFromMulti
 		t.Fatalf("insert unselected source identity choice: %v", err)
 	}
 	unselectedLinkedEventID := mustInsertExactIdentityEvent(t, db, "selected-import-review-unselected-link", "Linked Unselected Import Listing", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), time.Date(2026, time.May, 15, 9, 35, 0, 0, time.UTC), domain.OriginLive)
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 0, ?, ?)
-	`, unselectedLinkedEventID, fixture.sourceID, "unselected-import-review-key", "2026-05-15T09:35:00Z", "2026-05-15T09:35:00Z"); err != nil {
-		t.Fatalf("insert unselected linked source identity: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, unselectedLinkedEventID, "unselected-import-review-key", false)
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
 		t.Fatalf("load selected multi-evidence readiness before resolve: %v", err)
@@ -2100,18 +2078,7 @@ func TestAcceptEventReviewSupportingSourceResolvesSourceLinkThroughCanonicalTarg
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, sourceKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
 		t.Fatalf("insert source identity evidence key: %v", err)
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, rawLinkedID, fixture.sourceID, sourceKey, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert raw source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, rawLinkedID, sourceKey, true)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
@@ -2166,18 +2133,7 @@ func TestImportReviewReadinessResolvesNonLiveSourceLinkThroughCanonicalTarget(t 
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, sourceKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
 		t.Fatalf("insert non-live source identity evidence key: %v", err)
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, rawLinkedID, fixture.sourceID, sourceKey, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert non-live source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, rawLinkedID, sourceKey, true)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
@@ -2211,18 +2167,7 @@ func TestImportReviewReadinessBlocksUnresolvedRawSourceLinkTargets(t *testing.T)
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, sourceKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
 		t.Fatalf("insert unresolved source identity evidence key: %v", err)
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, rawLinkedID, fixture.sourceID, sourceKey, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert unresolved raw source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, rawLinkedID, sourceKey, true)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
@@ -2331,18 +2276,7 @@ func TestImportReviewNearTitleReadinessIgnoresUnselectedSourceTargets(t *testing
 		t.Fatalf("insert near-title unselected source choice: %v", err)
 	}
 	unselectedTargetID := mustInsertExactIdentityEvent(t, db, "near-title-unselected-linked-target", "Unselected Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, unselectedTargetID, fixture.sourceID, "near-title-unselected-linked-source", formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert near-title unselected source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, unselectedTargetID, "near-title-unselected-linked-source", true)
 	nearTargetID := mustInsertExactIdentityEvent(t, db, "near-title-selected-near-target", "Jane Doe", fixture.venueID, fixture.sourceID, fixture.start, fixture.end, fixture.start.Add(-24*time.Hour), domain.OriginLive)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
@@ -2489,18 +2423,7 @@ func TestImportReviewReadinessBlocksDisagreeingHardTargets(t *testing.T) {
 	if _, err := insertEventReviewEvidenceIdentityKey(t, db, fixture.evidenceID, sourceKeyID, &fixture.sourceID, seedstore.EventReviewEvidenceIdentityKeyRoleObserved); err != nil {
 		t.Fatalf("insert source identity key: %v", err)
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, sourceTargetID, fixture.sourceID, fixture.externalID, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, sourceTargetID, fixture.externalID, true)
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
@@ -2783,18 +2706,7 @@ func TestResolveEventReviewImportSeparateAndInsertValidatesSourceIdentityKeys(t 
 			t.Fatalf("insert near-title conflict source key: %v", err)
 		}
 		conflictTargetID := mustInsertExactIdentityEvent(t, db, "near-title-conflict-source-target", "Conflicting Source Target", fixture.venueID, fixture.sourceID, fixture.start.Add(3*time.Hour), fixture.end.Add(3*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
-		if _, err := db.Exec(`
-			INSERT INTO event_source_links (
-				event_id,
-				source_id,
-				source_event_key,
-				is_authoritative,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, 1, ?, ?)
-		`, conflictTargetID, fixture.sourceID, "near-title-conflict-source", formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-			t.Fatalf("insert near-title conflict source link: %v", err)
-		}
+		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, conflictTargetID, "near-title-conflict-source", true)
 
 		err := st.ResolveEventReviewImportSeparateAndInsert(context.Background(), seedstore.EventReviewImportSeparateAndInsertInput{
 			EventReviewResolutionInput: seedstore.EventReviewResolutionInput{
@@ -3080,18 +2992,7 @@ func TestResolveEventReviewImportAuthoritativeValidatesSourceIdentityKeys(t *tes
 			t.Fatalf("update authoritative forged payload: %v", err)
 		}
 		targetID := mustInsertExactIdentityEvent(t, db, "authoritative-forged-target", "Forged Target", fixture.venueID, fixture.sourceID, fixture.start.Add(2*time.Hour), fixture.end.Add(2*time.Hour), fixture.start.Add(-24*time.Hour), domain.OriginLive)
-		if _, err := db.Exec(`
-			INSERT INTO event_source_links (
-				event_id,
-				source_id,
-				source_event_key,
-				is_authoritative,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, 1, ?, ?)
-		`, targetID, fixture.sourceID, "forged-authoritative-source", formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-			t.Fatalf("insert forged authoritative source link: %v", err)
-		}
+		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, targetID, "forged-authoritative-source", true)
 		beforeEvents := mustCount(t, db, "events")
 
 		err := st.ResolveEventReviewImportAuthoritative(context.Background(), seedstore.EventReviewImportAuthoritativeInput{
@@ -3138,18 +3039,7 @@ func TestResolveEventReviewImportAuthoritativeUsesSourceIdentityBeforeTitleMatch
 	if !ok {
 		t.Fatalf("source identity key for %q was rejected", fixture.externalID)
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, targetID, fixture.sourceID, sourceKey, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert authoritative source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, targetID, sourceKey, true)
 	beforeEvents := mustCount(t, db, "events")
 
 	if err := st.ResolveEventReviewImportAuthoritative(context.Background(), seedstore.EventReviewImportAuthoritativeInput{
@@ -3233,18 +3123,7 @@ func TestResolveEventReviewImportAuthoritativeUsesSelectedChoiceReadinessTarget(
 		{eventID: payloadTargetID, key: payloadSourceKey},
 		{eventID: selectedTargetID, key: selectedSourceKey},
 	} {
-		if _, err := db.Exec(`
-			INSERT INTO event_source_links (
-				event_id,
-				source_id,
-				source_event_key,
-				is_authoritative,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, 1, ?, ?)
-		`, row.eventID, fixture.sourceID, row.key, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-			t.Fatalf("insert authoritative choice source link: %v", err)
-		}
+		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, row.eventID, row.key, true)
 	}
 
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
@@ -3328,18 +3207,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsAmbiguousSourceIdentity(t *
 		{eventID: targetAID, key: sourceKeyA},
 		{eventID: targetBID, key: sourceKeyB},
 	} {
-		if _, err := db.Exec(`
-			INSERT INTO event_source_links (
-				event_id,
-				source_id,
-				source_event_key,
-				is_authoritative,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, 1, ?, ?)
-		`, row.eventID, fixture.sourceID, row.key, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-			t.Fatalf("insert ambiguous authoritative source link: %v", err)
-		}
+		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, row.eventID, row.key, true)
 	}
 	beforeEvents := mustCount(t, db, "events")
 
@@ -3400,18 +3268,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsSubmittedSubsetOfAmbiguousS
 		{eventID: targetAID, key: sourceKeyA},
 		{eventID: targetBID, key: sourceKeyB},
 	} {
-		if _, err := db.Exec(`
-			INSERT INTO event_source_links (
-				event_id,
-				source_id,
-				source_event_key,
-				is_authoritative,
-				created_at,
-				updated_at
-			) VALUES (?, ?, ?, 1, ?, ?)
-		`, row.eventID, fixture.sourceID, row.key, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-			t.Fatalf("insert subset authoritative source link: %v", err)
-		}
+		historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, row.eventID, row.key, true)
 	}
 	detail, ok, err := st.LoadEventReviewCluster(context.Background(), fixture.clusterID)
 	if err != nil {
@@ -3471,18 +3328,7 @@ func TestResolveEventReviewImportAuthoritativeRejectsExpectedTargetMismatchWitho
 	if !ok {
 		t.Fatal("source identity key for authoritative-expected-mismatch was rejected")
 	}
-	if _, err := db.Exec(`
-		INSERT INTO event_source_links (
-			event_id,
-			source_id,
-			source_event_key,
-			is_authoritative,
-			created_at,
-			updated_at
-		) VALUES (?, ?, ?, 1, ?, ?)
-	`, sourceLinkedTargetID, fixture.sourceID, sourceKey, formatRFC3339UTC(fixture.start.Add(-24*time.Hour)), formatRFC3339UTC(fixture.start.Add(-24*time.Hour))); err != nil {
-		t.Fatalf("insert mismatch authoritative source link: %v", err)
-	}
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, sourceLinkedTargetID, sourceKey, true)
 	beforeEvents := mustCount(t, db, "events")
 
 	err := st.ResolveEventReviewImportAuthoritative(context.Background(), seedstore.EventReviewImportAuthoritativeInput{
@@ -3672,18 +3518,7 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 				if err := tx.Commit(); err != nil {
 					t.Fatalf("commit exact identity tx: %v", err)
 				}
-				if _, err := db.Exec(`
-					INSERT INTO event_source_links (
-						event_id,
-						source_id,
-						source_event_key,
-						is_authoritative,
-						created_at,
-						updated_at
-					) VALUES (?, ?, ?, 0, ?, ?)
-				`, linkedEventID, fixture.sourceID, "selected-linked-source", "2026-05-15T09:25:00Z", "2026-05-15T09:25:00Z"); err != nil {
-					t.Fatalf("insert selected source link conflict: %v", err)
-				}
+				historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, linkedEventID, "selected-linked-source", false)
 
 				if _, err := insertEventReviewSourceIdentityChoice(t, db, fixture.clusterID, fixture.sourceID, "selected-linked-source", true, "selected linked source", time.Date(2026, time.May, 15, 9, 42, 0, 0, time.UTC)); err != nil {
 					t.Fatalf("insert selected linked choice: %v", err)
@@ -3746,20 +3581,8 @@ func TestResolveEventReviewClusterRejectsUnsupportedImportReviewStates(t *testin
 					SourceURL:   fixture.sourceURL,
 					CalendarURL: fixture.calendarURL,
 				}, "test_source_identity_conflict")
-				nowText := formatRFC3339UTC(time.Date(2026, time.May, 15, 11, 0, 0, 0, time.UTC))
 				for _, key := range sourceCtx.Identities.LookupKeys() {
-					if _, err := db.Exec(`
-						INSERT INTO event_source_links (
-							event_id,
-							source_id,
-							source_event_key,
-							is_authoritative,
-							created_at,
-							updated_at
-						) VALUES (?, ?, ?, 0, ?, ?)
-					`, conflictID, fixture.sourceID, key, nowText, nowText); err != nil {
-						t.Fatalf("insert source identity link: %v", err)
-					}
+					historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, conflictID, key, false)
 				}
 			},
 			wantErr: "source identities",
