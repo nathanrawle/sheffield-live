@@ -1024,27 +1024,14 @@ func authoritativeDescriptionUsable(value string) bool {
 	if descriptionIsGeneratedMarkup(value) {
 		return false
 	}
-	switch {
-	case strings.EqualFold(value, "buy tickets"):
-		return false
-	case strings.EqualFold(value, "basement buy tickets"):
-		return false
-	case strings.EqualFold(value, "tickets"):
-		return false
-	case strings.EqualFold(value, "book tickets"):
-		return false
-	case strings.EqualFold(value, "read more"):
-		return false
-	case strings.EqualFold(value, "find out more"):
-		return false
-	case strings.EqualFold(value, "more info"):
-		return false
-	case strings.EqualFold(value, "event details"):
-		return false
-	case strings.EqualFold(value, "click here"):
-		return false
-	case strings.EqualFold(value, "back to events"):
-		return false
+	for _, phrase := range []string{
+		"buy tickets", "basement buy tickets", "tickets", "book tickets",
+		"read more", "find out more", "more info", "event details",
+		"click here", "back to events",
+	} {
+		if strings.EqualFold(value, phrase) {
+			return false
+		}
 	}
 	return true
 }
