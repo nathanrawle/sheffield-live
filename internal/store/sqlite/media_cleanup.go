@@ -157,7 +157,6 @@ func normalizeMediaCleanupOptions(opts MediaCleanupOptions) (MediaCleanupOptions
 		opts.Location = loc
 	}
 	opts.MediaURLPrefix = normalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
-	opts.ExistingFiles = normalizedStoragePathList(opts.ExistingFiles)
 	return opts, nil
 }
 
@@ -189,7 +188,7 @@ func newMediaCleanupState(opts MediaCleanupOptions) *mediaCleanupState {
 		retainedStorage:    make(map[string]struct{}),
 		retainedPublicURLs: make(map[string]struct{}),
 		knownStorage:       make(map[string]struct{}),
-		existingFiles:      stringSet(opts.ExistingFiles),
+		existingFiles:      normalizedStoragePathSet(opts.ExistingFiles),
 		filesToDelete:      make(map[string]struct{}),
 	}
 }
@@ -644,27 +643,6 @@ func mediaCleanupPublicURL(prefix, storagePath string) string {
 	return normalizeMediaCleanupURLPrefix(prefix) + "/" + storagePath
 }
 
-func normalizedStoragePathList(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		value = normalizeStoragePath(value)
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func normalizeStoragePath(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.ReplaceAll(value, "\\", "/")
@@ -672,9 +650,10 @@ func normalizeStoragePath(value string) string {
 	return value
 }
 
-func stringSet(values []string) map[string]struct{} {
+func normalizedStoragePathSet(values []string) map[string]struct{} {
 	out := make(map[string]struct{}, len(values))
 	for _, value := range values {
+		value = normalizeStoragePath(value)
 		if value != "" {
 			out[value] = struct{}{}
 		}
