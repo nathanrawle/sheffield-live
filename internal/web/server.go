@@ -1094,6 +1094,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		HasEventReviewStorage: s.eventReviewStore != nil,
 		HasVenueAdmin:         s.hasVenueAdmin(),
 		HasRoomAdmin:          s.hasRoomAdmin(),
+		HasGenreConfiguration: s.hasGenreConfiguration(),
 	}
 	s.populateAdminAuthData(r, &data)
 	s.renderPage(w, "templates/admin.html", data)

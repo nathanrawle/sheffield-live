@@ -35,5 +35,11 @@
       <span class="admin-card-meta">Review provisional room rows under existing venues.</span>
     </a>
     {{end}}
+    {{if .HasGenreConfiguration}}
+    <a class="admin-card" href="/admin/configuration">
+      <span class="admin-card-title">Genre configuration</span>
+      <span class="admin-card-meta">Manage rules for inferring genres from event descriptions.</span>
+    </a>
+    {{end}}
   </div>
 </section>
