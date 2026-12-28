@@ -878,6 +878,104 @@ func TestResolveTitleRepairSlugConflictMergesDuplicateIntoSlugOwner(t *testing.T
 	}
 }
 
+func TestResolveTitleRepairSlugConflictPreservesHistoricalRepair(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	// Historical repair looks up each source link while iterating the event's links.
+	db.SetMaxOpenConns(2)
+	fixture := seedTitleRepairResolutionFixture(t, db)
+	start := time.Date(2026, time.May, 18, 19, 0, 0, 0, time.UTC)
+	const childSlug = "earlier-listing"
+	childID := historicalDuplicateRepairInsertEvent(t, db, historicalDuplicateRepairInsertEventInput{
+		slug: childSlug, name: fixture.oldTitle, venueID: fixture.venueID, sourceID: fixture.sourceID,
+		start: start, end: start.Add(2 * time.Hour), lastChecked: start.Add(-time.Hour),
+		origin: domain.OriginLive, publication: domain.PublicationStateProvisional,
+	})
+	historicalDuplicateRepairInsertSourceLink(t, db, fixture.sourceID, childID, "uid:earlier", false)
+	report, err := st.RepairHistoricalDuplicateEvents(ctx, HistoricalDuplicateRepairOptions{Apply: true})
+	if err != nil || report.AutoWithheld != 1 {
+		t.Fatalf("historical repair = %+v, err = %v", report, err)
+	}
+	assertLink := func(want int64) {
+		t.Helper()
+		link, found, ambiguous, err := loadSourceLinkRowByKeyTx(ctx, db, fixture.sourceID, "uid:earlier")
+		if err != nil || !found || ambiguous || link.eventID != childID || link.resolvedEventID != want {
+			t.Errorf("child link = %+v, found = %t, ambiguous = %t, err = %v, want target %d", link, found, ambiguous, err, want)
+		}
+	}
+	assertLink(fixture.eventID)
+
+	survivorID := mustInsertExactIdentityEvent(t, db, fixture.newSlug, fixture.newTitle,
+		fixture.venueID, fixture.sourceID, start, start.Add(2*time.Hour), start, domain.OriginLive)
+	posterID := insertStoreNamedSource(t, db, "Poster", "https://example.test/poster")
+	sharedID := insertStoreNamedSource(t, db, "Shared", "https://example.test/shared")
+	insertEventSourceImageRow(t, db, fixture.eventID, posterID, "uid:poster", "/poster.jpg", "", "Poster", 800, 600, 20, 70)
+	insertEventSourceImageRow(t, db, fixture.eventID, sharedID, "uid:old", "/old.jpg", "", "Old", 400, 300, 50, 50)
+	insertEventSourceImageRow(t, db, survivorID, sharedID, "uid:kept", "/kept.jpg", "", "Kept", 600, 400, 10, 90)
+
+	if err := st.ResolveTitleRepairSlugConflict(ctx, fixture.mergeInput(survivorID)); err != nil {
+		t.Fatalf("merge title conflict: %v", err)
+	}
+
+	assertLink(survivorID)
+	state, canonical, _, run := mustLoadHistoricalDuplicateEventWithholdState(t, db, childSlug)
+	if state != string(domain.PublicationStateWithheld) || canonical.Int64 != survivorID || run.Int64 != report.RepairRunID {
+		t.Errorf("child state = %s, canonical = %v, repair run = %v", state, canonical, run)
+	}
+	for _, slug := range []string{childSlug, fixture.oldSlug} {
+		if got, ok, err := st.ResolveEventSlugAlias(ctx, slug); err != nil || !ok || got != fixture.newSlug {
+			t.Errorf("resolve %q = (%q, %t, %v), want %q", slug, got, ok, err, fixture.newSlug)
+		}
+	}
+	images, err := st.EventSourceImagesByEventSlug(ctx, fixture.newSlug)
+	if err != nil || len(images) != 2 ||
+		images[0].ImageURL != "/poster.jpg" || images[0].SourceIdentityKey != "uid:poster" || images[0].FocusX != 20 ||
+		images[1].ImageURL != "/kept.jpg" || images[1].SourceIdentityKey != "uid:kept" {
+		t.Errorf("merged images = %+v, err = %v", images, err)
+	}
+	if target, reason, runID := mustLoadSlugAlias(t, db, childSlug); target != survivorID || reason != "historical duplicate listing" || runID != report.RepairRunID {
+		t.Errorf("historical alias target = %d, reason = %q, run = %d", target, reason, runID)
+	}
+}
+
+func TestResolveTitleRepairSlugConflictRollsBackOnUnrelatedAlias(t *testing.T) {
+	ctx := context.Background()
+	st, db := openEventReviewSchemaStore(t)
+	defer st.Close()
+	fixture := seedTitleRepairResolutionFixture(t, db)
+	start := time.Date(2026, time.May, 18, 19, 0, 0, 0, time.UTC)
+	survivorID := mustInsertExactIdentityEvent(t, db, fixture.newSlug, fixture.newTitle,
+		fixture.venueID, fixture.sourceID, start, start.Add(2*time.Hour), start, domain.OriginLive)
+	otherID := historicalDuplicateRepairInsertReviewedEvent(t, db, fixture.sourceID, "other", "Other", start.AddDate(0, 0, 1))
+	if err := historicalDuplicateRepairEnsureSlugAliasTx(ctx, db, fixture.oldSlug, otherID, 0, start); err != nil {
+		t.Fatalf("seed conflicting alias: %v", err)
+	}
+
+	err := st.ResolveTitleRepairSlugConflict(ctx, fixture.mergeInput(survivorID))
+	if err == nil || !strings.Contains(err.Error(), "slug alias already points to a different event") {
+		t.Fatalf("expected alias conflict, got %v", err)
+	}
+	assertEventReviewClusterState(t, db, fixture.clusterID, string(seedstore.EventReviewClusterStatusOpen), 1, nil)
+	if got := lookupEventIDBySlug(t, db, fixture.oldSlug); got != fixture.eventID {
+		t.Errorf("original event = %d, want %d", got, fixture.eventID)
+	}
+	if target, _, _ := mustLoadSlugAlias(t, db, fixture.oldSlug); target != otherID {
+		t.Errorf("unrelated alias points to %d, want %d", target, otherID)
+	}
+}
+
+func (fixture titleRepairResolutionFixture) mergeInput(survivorID int64) seedstore.EventReviewTitleRepairSlugConflictInput {
+	return seedstore.EventReviewTitleRepairSlugConflictInput{
+		EventReviewResolutionInput: seedstore.EventReviewResolutionInput{ClusterID: fixture.clusterID, ExpectedVersion: 1},
+		Mode:                       seedstore.EventReviewTitleRepairSlugConflictModeMergeDuplicate,
+		OriginalCanonicalEventID:   fixture.eventID,
+		SlugConflictEventID:        survivorID,
+		DraftTitle:                 fixture.newTitle,
+		DraftSlug:                  fixture.newSlug,
+	}
+}
+
 func TestResolveTitleRepairSlugConflictMergesWhenOldCanonicalOwnsDraftExactIdentity(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()

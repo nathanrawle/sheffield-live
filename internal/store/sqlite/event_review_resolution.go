@@ -810,6 +810,18 @@ func (s *Store) ResolveTitleRepairSlugConflict(ctx context.Context, input seedst
 		if err := mergeDuplicateEventRecordTx(ctx, tx, input.OriginalCanonicalEventID, input.SlugConflictEventID, now); err != nil {
 			return err
 		}
+		if reason, conflict, err := historicalDuplicateRepairAliasConflictTx(ctx, tx, readiness.CurrentSlug, conflictRecord.ID); err != nil {
+			return err
+		} else if conflict {
+			return fmt.Errorf("cannot preserve slug %q: %s", readiness.CurrentSlug, reason)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO slug_aliases (alias_slug, target_kind, target_event_id, reason, created_at, updated_at)
+			VALUES (?, 'event', ?, 'title repair slug conflict merge', ?, ?)
+			ON CONFLICT(target_kind, alias_slug) DO NOTHING
+		`, readiness.CurrentSlug, conflictRecord.ID, formatRFC3339UTC(now), formatRFC3339UTC(now)); err != nil {
+			return err
+		}
 		if err := updateEventTitleTx(ctx, tx, input.SlugConflictEventID, readiness.DraftSlug, readiness.DraftTitle, now); err != nil {
 			return err
 		}

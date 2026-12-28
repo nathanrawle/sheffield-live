@@ -2484,6 +2484,32 @@ func mergeDuplicateEventRecordTx(ctx context.Context, tx interface {
 	if err := rehomeEventSourceAttributeObservationsForDuplicateEventTx(ctx, tx, duplicateEventID, targetEventID, now); err != nil {
 		return err
 	}
+	// Each source has one current image. Keep the survivor's row when both have one.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE event_source_images AS image
+		SET event_id = ?, updated_at = ?
+		WHERE event_id = ?
+			AND NOT EXISTS (
+				SELECT 1 FROM event_source_images AS target
+				WHERE target.event_id = ? AND target.source_id = image.source_id
+			)
+	`, targetEventID, nowText, duplicateEventID, targetEventID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE slug_aliases
+		SET target_event_id = ?, updated_at = ?
+		WHERE target_event_id = ?
+	`, targetEventID, nowText, duplicateEventID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE events
+		SET canonical_event_id = ?
+		WHERE canonical_event_id = ? AND id <> ?
+	`, targetEventID, duplicateEventID, targetEventID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE review_candidates
 		SET canonical_event_id = ?
