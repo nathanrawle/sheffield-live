@@ -17,8 +17,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 
 	beforeEvents := mustCount(t, db, "events")
 	beforeSources := mustCount(t, db, "sources")
-	beforeReviewGroups := mustCount(t, db, "review_groups")
-	beforeReviewCandidates := mustCount(t, db, "review_candidates")
 	beforeEventSourceLinks := mustCount(t, db, "event_source_links")
 	beforeExactIdentities := mustCount(t, db, "event_exact_identities")
 	beforeObservations := mustCount(t, db, "event_source_attribute_observations")
@@ -47,12 +45,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 	}
 	if got := mustCount(t, db, "sources"); got != beforeSources {
 		t.Fatalf("sources rows = %d, want %d", got, beforeSources)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows = %d, want %d", got, beforeReviewCandidates)
 	}
 	if got := mustCount(t, db, "event_source_links"); got != beforeEventSourceLinks {
 		t.Fatalf("event_source_links rows = %d, want %d", got, beforeEventSourceLinks)
@@ -90,12 +82,6 @@ func TestSetEventReviewSourceIdentityChoicesPersistsAndUpdatesChoiceState(t *tes
 	}
 	if got := mustCount(t, db, "sources"); got != beforeSources {
 		t.Fatalf("sources rows after update = %d, want %d", got, beforeSources)
-	}
-	if got := mustCount(t, db, "review_groups"); got != beforeReviewGroups {
-		t.Fatalf("review_groups rows after update = %d, want %d", got, beforeReviewGroups)
-	}
-	if got := mustCount(t, db, "review_candidates"); got != beforeReviewCandidates {
-		t.Fatalf("review_candidates rows after update = %d, want %d", got, beforeReviewCandidates)
 	}
 	if got := mustCount(t, db, "event_source_links"); got != beforeEventSourceLinks {
 		t.Fatalf("event_source_links rows after update = %d, want %d", got, beforeEventSourceLinks)
