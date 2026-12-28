@@ -51,7 +51,6 @@ const (
 	eventTitleRepairConflictType                            = "title_repair"
 	eventTitleRepairConflictReasonSupportingCleanTitle      = "supporting_clean_title"
 	eventTitleRepairConflictReasonAuthoritativeSlugConflict = "authoritative_slug_conflict"
-	eventTitleRepairRunStatusRunning                        = historicalDuplicateRepairRunStatusRunning
 	eventTitleRepairRunStatusSucceeded                      = historicalDuplicateRepairRunStatusSucceeded
 	eventTitleRepairRunStatusCompletedWithErrors            = historicalDuplicateRepairRunStatusCompletedWithErrors
 	eventTitleRepairCleanedProvenance                       = "Cleaned title from title repair"
@@ -130,7 +129,7 @@ func (s *Store) RepairEventTitlesFromReport(ctx context.Context, catalog *ingest
 			if authoritative, ok := reviewStageClusterAuthoritativeSource(single); ok {
 				change, err = s.repairAuthoritativeEventTitle(ctx, single, event, authoritative, apply, now, ensureRepairRun)
 			} else {
-				change, err = s.stageSupportingEventTitleRepair(ctx, single, event, apply, now, ensureRepairRun)
+				change, err = s.stageSupportingEventTitleRepair(ctx, single, event, apply, ensureRepairRun)
 			}
 			if err != nil {
 				return repair, err
@@ -239,7 +238,7 @@ func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster inges
 		if _, err := ensureRepairRun(); err != nil {
 			return EventTitleRepairChange{}, err
 		}
-		stageInput, err := buildEventTitleRepairClusterInput(ctx, s.db, cluster, record, incoming, sourceID, authoritative, eventTitleRepairConflictReasonAuthoritativeSlugConflict, &conflict, now)
+		stageInput, err := buildEventTitleRepairClusterInput(ctx, s.db, cluster, record, incoming, sourceID, authoritative, eventTitleRepairConflictReasonAuthoritativeSlugConflict, &conflict)
 		if err != nil {
 			return EventTitleRepairChange{}, err
 		}
@@ -270,7 +269,7 @@ func (s *Store) repairAuthoritativeEventTitle(ctx context.Context, cluster inges
 	return change, nil
 }
 
-func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ingest.ReviewStageClusterInput, incoming domain.Event, apply bool, now time.Time, ensureRepairRun titleRepairRunEnsurer) (EventTitleRepairChange, error) {
+func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ingest.ReviewStageClusterInput, incoming domain.Event, apply bool, ensureRepairRun titleRepairRunEnsurer) (EventTitleRepairChange, error) {
 	change := titleRepairChangeForIncoming(incoming)
 	change.MatchKind = "supporting_clean_title"
 
@@ -349,7 +348,7 @@ func (s *Store) stageSupportingEventTitleRepair(ctx context.Context, cluster ing
 		return EventTitleRepairChange{}, errors.New("event title repair source not found")
 	}
 
-	stageInput, err := buildEventTitleRepairClusterInput(ctx, s.db, cluster, record, incoming, sourceID, reviewGroupAuthoritativeLink{}, eventTitleRepairConflictReasonSupportingCleanTitle, conflict, now)
+	stageInput, err := buildEventTitleRepairClusterInput(ctx, s.db, cluster, record, incoming, sourceID, reviewGroupAuthoritativeLink{}, eventTitleRepairConflictReasonSupportingCleanTitle, conflict)
 	if err != nil {
 		return EventTitleRepairChange{}, err
 	}
@@ -591,7 +590,7 @@ func (s *Store) stageEventTitleRepairCluster(ctx context.Context, ensureRepairRu
 	return change, nil
 }
 
-func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster ingest.ReviewStageClusterInput, record eventRecord, incoming domain.Event, sourceID int64, authoritative reviewGroupAuthoritativeLink, conflictReason string, conflict *eventRecord, now time.Time) (seedstore.StageRepairEventReviewClusterInput, error) {
+func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster ingest.ReviewStageClusterInput, record eventRecord, incoming domain.Event, sourceID int64, authoritative reviewGroupAuthoritativeLink, conflictReason string, conflict *eventRecord) (seedstore.StageRepairEventReviewClusterInput, error) {
 	candidate := cluster.Candidates[0]
 	sourceName := strings.TrimSpace(cluster.SourceName)
 	sourceURL := strings.TrimSpace(cluster.SourceURL)
@@ -638,7 +637,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 		NewSlug:            strings.TrimSpace(incoming.Slug),
 		ProposedEvent:      &incomingProposedEvent,
 	}
-	incomingEvidence, err := buildEventTitleRepairEvidenceInput(sourceID, sourceAuthority, incomingPayload, incoming, proposedExactKey)
+	incomingEvidence, err := buildEventTitleRepairEvidenceInput(sourceID, sourceAuthority, incomingPayload, proposedExactKey)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterInput{}, err
 	}
@@ -659,7 +658,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 	canonicalPayload.CurrentEvent = &canonicalCurrentEvent
 	canonicalPayload.ProposedEvent = &canonicalProposedEvent
 	canonicalPayload.SourceIdentityKeys = repairEventSourceIdentityKeys(record.Event)
-	canonicalEvidence, err := buildEventTitleRepairEvidenceInput(canonicalSourceID, seedstore.SourceAuthorityAuthoritative, canonicalPayload, record.Event, canonicalExactKey)
+	canonicalEvidence, err := buildEventTitleRepairEvidenceInput(canonicalSourceID, seedstore.SourceAuthorityAuthoritative, canonicalPayload, canonicalExactKey)
 	if err != nil {
 		return seedstore.StageRepairEventReviewClusterInput{}, err
 	}
@@ -690,7 +689,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 		conflictProposedEvent := eventTitleRepairPayloadEventFromDomainEvent(record.ID, incoming)
 		conflictPayload.CurrentEvent = &conflictCurrentEvent
 		conflictPayload.ProposedEvent = &conflictProposedEvent
-		conflictEvidence, err := buildEventTitleRepairEvidenceInput(conflictSourceID, seedstore.SourceAuthoritySupporting, conflictPayload, conflict.Event, conflictExactKey)
+		conflictEvidence, err := buildEventTitleRepairEvidenceInput(conflictSourceID, seedstore.SourceAuthoritySupporting, conflictPayload, conflictExactKey)
 		if err != nil {
 			return seedstore.StageRepairEventReviewClusterInput{}, err
 		}
@@ -718,7 +717,7 @@ func buildEventTitleRepairClusterInput(ctx context.Context, q queryer, cluster i
 	}, nil
 }
 
-func buildEventTitleRepairEvidenceInput(sourceID int64, sourceAuthority seedstore.SourceAuthority, payload eventTitleRepairEvidencePayload, event domain.Event, exactIdentityKey string) (seedstore.StageRepairEventReviewEvidenceInput, error) {
+func buildEventTitleRepairEvidenceInput(sourceID int64, sourceAuthority seedstore.SourceAuthority, payload eventTitleRepairEvidencePayload, exactIdentityKey string) (seedstore.StageRepairEventReviewEvidenceInput, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return seedstore.StageRepairEventReviewEvidenceInput{}, err
@@ -789,7 +788,6 @@ type eventTitleRepairEvidencePayload struct {
 	NewSlug            string                        `json:"new_slug,omitempty"`
 	CurrentEvent       *eventTitleRepairPayloadEvent `json:"current_event,omitempty"`
 	ProposedEvent      *eventTitleRepairPayloadEvent `json:"proposed_event,omitempty"`
-	ConflictEvent      *eventTitleRepairPayloadEvent `json:"conflict_event,omitempty"`
 }
 
 type eventTitleRepairPayloadSource struct {
