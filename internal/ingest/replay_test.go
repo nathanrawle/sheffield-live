@@ -1761,8 +1761,8 @@ func TestReplayImportRunRejectsHashMismatch(t *testing.T) {
 		},
 	}
 
-	if _, err := ReplayImportRun(context.Background(), store, 79, ReplayOptions{Limit: 1}); err == nil {
-		t.Fatal("expected hash mismatch error")
+	if _, err := ReplayImportRun(context.Background(), store, 79, ReplayOptions{Limit: 1}); err == nil || !strings.Contains(err.Error(), "snapshot 301 hash mismatch") {
+		t.Fatalf("error = %v, want snapshot 301 hash mismatch", err)
 	}
 }
 
@@ -1795,8 +1795,8 @@ func TestReplayImportRunRejectsMissingICSSnapshot(t *testing.T) {
 		},
 	}
 
-	if _, err := ReplayImportRun(context.Background(), store, 80, ReplayOptions{Limit: 1}); err == nil {
-		t.Fatal("expected missing ICS snapshot error")
+	if _, err := ReplayImportRun(context.Background(), store, 80, ReplayOptions{Limit: 1}); err == nil || !strings.Contains(err.Error(), "missing ICS snapshot") {
+		t.Fatalf("error = %v, want missing ICS snapshot", err)
 	}
 }
 
