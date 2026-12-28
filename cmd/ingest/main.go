@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -303,20 +304,11 @@ func runFixCommand(ctx context.Context, st *sqlite.Store, catalog *ingest.Catalo
 	case fixCommandHistoricalDuplicates:
 		return runHistoricalDuplicateRepair(ctx, st, stdout, !cfg.dryRun)
 	case fixCommandImageFocus:
-		mediaRoot := strings.TrimSpace(cfg.mediaRoot)
-		if mediaRoot == "" {
-			mediaRoot = env("MEDIA_ROOT", "./data/media")
-		}
+		mediaRoot := cmp.Or(strings.TrimSpace(cfg.mediaRoot), env("MEDIA_ROOT", "./data/media"))
 		return runImageFocusBackfill(ctx, st, stdout, mediaRoot, !cfg.dryRun)
 	case fixCommandMedia:
-		mediaRoot := strings.TrimSpace(cfg.mediaRoot)
-		if mediaRoot == "" {
-			mediaRoot = env("MEDIA_ROOT", "./data/media")
-		}
-		mediaURLPrefix := strings.TrimSpace(cfg.mediaURLPrefix)
-		if mediaURLPrefix == "" {
-			mediaURLPrefix = env("MEDIA_URL_PREFIX", "/media")
-		}
+		mediaRoot := cmp.Or(strings.TrimSpace(cfg.mediaRoot), env("MEDIA_ROOT", "./data/media"))
+		mediaURLPrefix := cmp.Or(strings.TrimSpace(cfg.mediaURLPrefix), env("MEDIA_URL_PREFIX", "/media"))
 		return runMediaCleanup(ctx, st, stdout, mediaRoot, mediaURLPrefix, !cfg.dryRun)
 	case fixCommandSnapshots:
 		return runSnapshotCleanup(ctx, st, stdout)
