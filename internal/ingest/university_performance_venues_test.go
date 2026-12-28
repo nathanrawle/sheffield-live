@@ -264,6 +264,41 @@ func TestParseUniversityPerformanceVenuesDetailPageSkipsUnknownNonMusicAndInvali
 	}
 }
 
+func TestParseUniversityPerformanceVenuesDetailPageMusicSignal(t *testing.T) {
+	for _, tc := range []struct {
+		title, description string
+		wantMusic          bool
+	}{
+		{"The North Winds", "The folk band will play songs from their new album.", true},
+		{"The North Winds", "Award-winning folk band in concert.", true},
+		{"Award-winning Folk Band", "An evening at Firth Hall.", true},
+		{"Spring Concert", "Join us for a short talk before the performance.", true},
+		{"Spring Concert", "The folk band will perform songs from their new album.", true},
+		{"Open Evening", "Award-winning guests will play games.", false},
+		{"Award Ceremony", "Featuring live music from the band.", false},
+		{"Hamlet", "A play with live music.", false},
+		{"Film Screening", "Watch the band's final concert.", false},
+		{"Concert Talk", "Hear about the orchestra.", false},
+		{"Artist Talk", "Hear about the orchestra's new album.", false},
+		{"An Evening With Alice", "A talk about folk music.", false},
+	} {
+		t.Run(tc.title+"/"+tc.description, func(t *testing.T) {
+			raw := universityPerformanceVenuesDetailHTML(tc.title, "7th August, 2026", "Firth Hall", "6pm", "Free", tc.description, "")
+			result := ParseUniversityPerformanceVenuesDetailPage("https://performancevenues.group.shef.ac.uk/our-events/spring/", raw)
+			if len(result.Errors) != 0 {
+				t.Fatalf("errors = %#v", result.Errors)
+			}
+			if tc.wantMusic {
+				if len(result.Candidates) != 1 || len(result.Skips) != 0 {
+					t.Fatalf("want one candidate, got %#v", result)
+				}
+			} else if len(result.Candidates) != 0 || len(result.Skips) != 1 || result.Skips[0].Reason != "non-music event" {
+				t.Fatalf("want non-music skip, got %#v", result)
+			}
+		})
+	}
+}
+
 func TestParseUniversityPerformanceVenuesDetailPageIgnoresChromeMusicText(t *testing.T) {
 	raw := []byte(`
 		<html>
