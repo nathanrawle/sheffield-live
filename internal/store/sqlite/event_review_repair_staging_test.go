@@ -184,17 +184,8 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if got := mustCount(t, db, "review_groups"); got != 0 {
 		t.Fatalf("review_groups rows = %d, want 0", got)
 	}
-	var repairLinkCount int
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-			AND cluster_id = ?
-	`, runID, first.ClusterID).Scan(&repairLinkCount); err != nil {
-		t.Fatalf("count repair run links: %v", err)
-	}
-	if repairLinkCount != 1 {
-		t.Fatalf("repair run cluster links = %d, want 1", repairLinkCount)
+	if got := repairRunLinkCount(t, db, runID, first.ClusterID); got != 1 {
+		t.Fatalf("repair run cluster links = %d, want 1", got)
 	}
 
 	input.LiveActions[0], input.LiveActions[1] = input.LiveActions[1], input.LiveActions[0]
@@ -238,16 +229,8 @@ func TestStageRepairEventReviewClusterCreatesReusesAndKeepsReviewGroupsEmpty(t *
 	if got := mustCount(t, db, "review_groups"); got != 0 {
 		t.Fatalf("review_groups rows = %d, want 0 after reuse", got)
 	}
-	if err := db.QueryRow(`
-		SELECT COUNT(*)
-		FROM repair_run_event_review_clusters
-		WHERE repair_run_id = ?
-			AND cluster_id = ?
-	`, runID, first.ClusterID).Scan(&repairLinkCount); err != nil {
-		t.Fatalf("count repair run links after reuse: %v", err)
-	}
-	if repairLinkCount != 1 {
-		t.Fatalf("repair run cluster links after reuse = %d, want 1", repairLinkCount)
+	if got := repairRunLinkCount(t, db, runID, first.ClusterID); got != 1 {
+		t.Fatalf("repair run cluster links after reuse = %d, want 1", got)
 	}
 
 	input.DraftChoices[0].Value = "Updated draft"
@@ -625,28 +608,11 @@ func TestStageRepairEventReviewClusterTerminalExactReuseLinksTerminalCluster(t *
 			if got := mustCount(t, db, "event_review_evidence"); got != beforeEvidence {
 				t.Fatalf("event_review_evidence rows = %d, want %d", got, beforeEvidence)
 			}
-			var repairLinkCount int
-			if err := db.QueryRow(`
-				SELECT COUNT(*)
-				FROM repair_run_event_review_clusters
-				WHERE repair_run_id = ?
-					AND cluster_id = ?
-			`, runID, result.ClusterID).Scan(&repairLinkCount); err != nil {
-				t.Fatalf("count repair run links: %v", err)
+			if got := repairRunLinkCount(t, db, runID, result.ClusterID); got != 1 {
+				t.Fatalf("repair run cluster links = %d, want 1", got)
 			}
-			if repairLinkCount != 1 {
-				t.Fatalf("repair run cluster links = %d, want 1", repairLinkCount)
-			}
-			if err := db.QueryRow(`
-				SELECT COUNT(*)
-				FROM repair_run_event_review_clusters
-				WHERE repair_run_id = ?
-					AND cluster_id = ?
-			`, runID, repairClusterID).Scan(&repairLinkCount); err != nil {
-				t.Fatalf("count repair staging cluster links: %v", err)
-			}
-			if repairLinkCount != 0 {
-				t.Fatalf("repair staging cluster links = %d, want 0", repairLinkCount)
+			if got := repairRunLinkCount(t, db, runID, repairClusterID); got != 0 {
+				t.Fatalf("repair staging cluster links = %d, want 0", got)
 			}
 		})
 	}
@@ -844,39 +810,14 @@ func TestStageRepairEventReviewClusterTerminalSuccessorLinksSuccessorCluster(t *
 			if conflictReason != "seed conflict reason" {
 				t.Fatalf("conflict reason = %q, want unchanged seed value", conflictReason)
 			}
-			var repairLinkCount int
-			if err := db.QueryRow(`
-				SELECT COUNT(*)
-				FROM repair_run_event_review_clusters
-				WHERE repair_run_id = ?
-					AND cluster_id = ?
-			`, runID, result.ClusterID).Scan(&repairLinkCount); err != nil {
-				t.Fatalf("count repair run successor links: %v", err)
+			if got := repairRunLinkCount(t, db, runID, result.ClusterID); got != 1 {
+				t.Fatalf("repair run successor links = %d, want 1", got)
 			}
-			if repairLinkCount != 1 {
-				t.Fatalf("repair run successor links = %d, want 1", repairLinkCount)
+			if got := repairRunLinkCount(t, db, runID, repairClusterID); got != 0 {
+				t.Fatalf("repair staging cluster links = %d, want 0", got)
 			}
-			if err := db.QueryRow(`
-				SELECT COUNT(*)
-				FROM repair_run_event_review_clusters
-				WHERE repair_run_id = ?
-					AND cluster_id = ?
-			`, runID, repairClusterID).Scan(&repairLinkCount); err != nil {
-				t.Fatalf("count repair staging cluster links: %v", err)
-			}
-			if repairLinkCount != 0 {
-				t.Fatalf("repair staging cluster links = %d, want 0", repairLinkCount)
-			}
-			if err := db.QueryRow(`
-				SELECT COUNT(*)
-				FROM repair_run_event_review_clusters
-				WHERE repair_run_id = ?
-					AND cluster_id = ?
-			`, runID, clusterID).Scan(&repairLinkCount); err != nil {
-				t.Fatalf("count repair run terminal links: %v", err)
-			}
-			if repairLinkCount != 0 {
-				t.Fatalf("repair run terminal links = %d, want 0", repairLinkCount)
+			if got := repairRunLinkCount(t, db, runID, clusterID); got != 0 {
+				t.Fatalf("repair run terminal links = %d, want 0", got)
 			}
 		})
 	}
@@ -928,6 +869,20 @@ func TestStageEventReviewEvidenceRejectsMissingStagingKey(t *testing.T) {
 	if _, err := st.StageEventReviewEvidence(ctx, base); err == nil || !strings.Contains(err.Error(), "staging key version is required") {
 		t.Fatalf("stage evidence error = %v, want missing staging key version", err)
 	}
+}
+
+func repairRunLinkCount(t *testing.T, db *sql.DB, runID, clusterID int64) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRow(`
+		SELECT COUNT(*)
+		FROM repair_run_event_review_clusters
+		WHERE repair_run_id = ?
+			AND cluster_id = ?
+	`, runID, clusterID).Scan(&count); err != nil {
+		t.Fatalf("count links for repair run %d and cluster %d: %v", runID, clusterID, err)
+	}
+	return count
 }
 
 func insertEventReviewClusterWithStagingKey(db *sql.DB, status string, stagingKey *string, stagingKeyVersion int, supersededBy, previous, canonical *int64, conflictType, conflictReason string) (int64, error) {
