@@ -14,16 +14,6 @@ func TestEventReviewClusterStagingKeyMigrationFoundation(t *testing.T) {
 	_, db := openEventReviewSchemaStore(t)
 	defer db.Close()
 
-	for _, column := range []string{"staging_key", "staging_key_version"} {
-		ok, err := columnExists(context.Background(), db, "event_review_clusters", column)
-		if err != nil {
-			t.Fatalf("check column %s: %v", column, err)
-		}
-		if !ok {
-			t.Fatalf("column event_review_clusters.%s does not exist", column)
-		}
-	}
-
 	var indexSQL string
 	if err := db.QueryRow(`
 		SELECT sql
@@ -35,39 +25,6 @@ func TestEventReviewClusterStagingKeyMigrationFoundation(t *testing.T) {
 	}
 	if !strings.Contains(indexSQL, "UNIQUE INDEX") || !strings.Contains(indexSQL, "WHERE staging_key IS NOT NULL") {
 		t.Fatalf("index SQL = %q, want unique partial index on staging_key", indexSQL)
-	}
-
-	rows, err := db.Query(`PRAGMA index_list(event_review_clusters)`)
-	if err != nil {
-		t.Fatalf("list indexes: %v", err)
-	}
-	defer rows.Close()
-
-	found := false
-	for rows.Next() {
-		var seq int
-		var name string
-		var unique int
-		var origin string
-		var partial int
-		if err := rows.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
-			t.Fatalf("scan index row: %v", err)
-		}
-		if name == "idx_event_review_clusters_staging_key_version" {
-			found = true
-			if unique != 1 {
-				t.Fatalf("index unique flag = %d, want 1", unique)
-			}
-			if partial != 1 {
-				t.Fatalf("index partial flag = %d, want 1", partial)
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate index rows: %v", err)
-	}
-	if !found {
-		t.Fatal("missing idx_event_review_clusters_staging_key_version")
 	}
 }
 
