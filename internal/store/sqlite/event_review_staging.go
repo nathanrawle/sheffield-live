@@ -21,10 +21,6 @@ const eventReviewIdentityKeyVersion = 1
 
 type eventReviewClusterEndpointSet map[string]struct{}
 
-type eventReviewClusterEndpoints struct {
-	keys eventReviewClusterEndpointSet
-}
-
 type eventReviewEvidenceLinkRow struct {
 	id         int64
 	evidenceID int64
@@ -1422,11 +1418,9 @@ func (r eventReviewIdentityStageRows) identityKeyIDs() []int64 {
 }
 
 type eventReviewIdentityKeyRow struct {
-	id      int64
-	hash    string
-	kind    seedstore.EventReviewIdentityKeyKind
-	key     string
-	created bool
+	id   int64
+	hash string
+	kind seedstore.EventReviewIdentityKeyKind
 }
 
 func upsertEventReviewIdentityKeysTx(ctx context.Context, tx interface {
@@ -1514,7 +1508,6 @@ func upsertEventReviewIdentityKeyTx(ctx context.Context, tx interface {
 		id:   id,
 		hash: hash,
 		kind: kind,
-		key:  normalizedKey,
 	}, nil
 }
 
@@ -2316,21 +2309,6 @@ func eventReviewChoiceIsStillValid(choice seedstore.EventReviewClusterChoiceSumm
 	default:
 		return false
 	}
-}
-
-func deactivateFreshOpenEventReviewClusterLinksTx(ctx context.Context, tx interface {
-	execer
-	queryer
-}, clusterID, keepEvidenceID int64, identityRows eventReviewIdentityStageRows, now time.Time) error {
-	keepEvidenceIDs := []int64{keepEvidenceID}
-	keepIdentityKeyIDs := make(map[int64]struct{}, len(identityRows.rows))
-	for _, row := range identityRows.rows {
-		keepIdentityKeyIDs[row.id] = struct{}{}
-	}
-	if err := deactivateMissingEventReviewClusterEvidenceTx(ctx, tx, clusterID, keepEvidenceIDs, now); err != nil {
-		return err
-	}
-	return deactivateMissingEventReviewClusterIdentityKeysTx(ctx, tx, clusterID, keepIdentityKeyIDs, now)
 }
 
 func moveActiveEventReviewEvidenceLinksTx(ctx context.Context, tx interface {
