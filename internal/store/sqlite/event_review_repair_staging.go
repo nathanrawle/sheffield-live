@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -596,12 +595,11 @@ func deleteMissingEventReviewChoicesTx(ctx context.Context, tx execer, clusterID
 		`, clusterID)
 		return err
 	}
-	keep := sortedStringKeys(keepFieldNames)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM `+table+`
 		WHERE cluster_id = ?
-			AND field_name NOT IN (`+placeholders(len(keep))+`)
-	`, append([]any{clusterID}, stringSliceToAny(keep)...)...)
+			AND field_name NOT IN (`+placeholders(len(keepFieldNames))+`)
+	`, clusterKeepArgs(clusterID, keepFieldNames)...)
 	return err
 }
 
@@ -613,12 +611,11 @@ func deleteMissingEventReviewLiveActionsTx(ctx context.Context, tx execer, clust
 		`, clusterID)
 		return err
 	}
-	keep := sortedInt64Keys(keepEventIDs)
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM event_review_live_actions
 		WHERE cluster_id = ?
-			AND event_id NOT IN (`+placeholders(len(keep))+`)
-	`, append([]any{clusterID}, int64SliceToAny(keep)...)...)
+			AND event_id NOT IN (`+placeholders(len(keepEventIDs))+`)
+	`, clusterKeepArgs(clusterID, keepEventIDs)...)
 	return err
 }
 
@@ -646,19 +643,11 @@ func int64SliceToAny(ids []int64) []any {
 	return out
 }
 
-func stringSliceToAny(values []string) []any {
-	out := make([]any, 0, len(values))
-	for _, value := range values {
-		out = append(out, value)
+func clusterKeepArgs[T comparable](clusterID int64, keep map[T]struct{}) []any {
+	args := make([]any, 1, len(keep)+1)
+	args[0] = clusterID
+	for key := range keep {
+		args = append(args, key)
 	}
-	return out
-}
-
-func sortedStringKeys(keys map[string]struct{}) []string {
-	out := make([]string, 0, len(keys))
-	for key := range keys {
-		out = append(out, key)
-	}
-	sort.Strings(out)
-	return out
+	return args
 }
