@@ -543,22 +543,16 @@ func TestUpsertImportRunSnapshotRetention(t *testing.T) {
 	if candidateCount != 4 || parseableCount != 0 {
 		t.Fatalf("updated counts = %d/%d, want 4/0", candidateCount, parseableCount)
 	}
-}
 
-func TestImportRunSnapshotRetentionRejectsInvalidCounts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheffield-live.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer st.Close()
-
-	if err := st.UpsertImportRunSnapshotRetention(context.Background(), ImportRunSnapshotRetentionInput{
-		ImportRunID:         1,
+	const wantErr = "candidate count must be greater than or equal to parseable start count"
+	if err := st.UpsertImportRunSnapshotRetention(ctx, ImportRunSnapshotRetentionInput{
+		ImportRunID:         10,
+		LatestStartAt:       &latest,
 		CandidateCount:      1,
 		ParseableStartCount: 2,
-	}); err == nil {
-		t.Fatal("upsert invalid counts error = nil, want error")
+		RecordedAt:          recordedAt,
+	}); err == nil || err.Error() != wantErr {
+		t.Fatalf("upsert invalid counts error = %v, want %q", err, wantErr)
 	}
 }
 
