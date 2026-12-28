@@ -154,7 +154,7 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 	beforeEvents := mustCount(t, db, "events")
 	beforeRepairRuns := mustCount(t, db, "repair_runs")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -167,7 +167,7 @@ func TestRepairEventDescriptionsFromReportUpdatesOnlyEligibleDescriptions(t *tes
 				cafeNo9RepairCandidate("new-skipped", "New Skipped", "2026-05-13T18:30:00Z", "No existing event should be created by repair."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 	slug := mustLiveEventSlug(t, name, "cafe-no-9", startAt)
 	mustInsertRepairLegacyEvent(t, db, otherSourceID, slug, "cafe-no-9", name, startAt, "")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -282,7 +282,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameSlugUnderDifferentSource(t *t
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the cross-source slug case."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 	otherSourceID := mustEnsureSourceID(t, st, "Different manual ingest", "https://different.example.test/events")
 	mustInsertRepairLegacyEvent(t, db, otherSourceID, "legacy-cross-source-fingerprint", "cafe-no-9", name, startAt, "")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -329,7 +329,7 @@ func TestRepairEventDescriptionsFromReportSkipsSameFingerprintUnderDifferentSour
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the cross-source fingerprint case."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 	mustInsertRepairLegacyEvent(t, db, sourceID, slug, "cafe-no-9", name, startAt, "")
 	beforeLinks := mustCount(t, db, "event_source_links")
 
-	repair, err := st.RepairEventDescriptionsFromReport(ctx, mustReviewCatalog(t), ingest.Report{
+	repair, err := st.RepairEventDescriptionsFromReportWithApply(ctx, mustReviewCatalog(t), ingest.Report{
 		Source:    ingest.CafeNo9Source,
 		SourceURL: "https://www.wegottickets.com/Cafe9",
 		Status:    "succeeded",
@@ -377,7 +377,7 @@ func TestRepairEventDescriptionsFromReportRepairsSameSourceLegacyEventWithoutLin
 				cafeNo9RepairCandidate(uid, name, startAt, "Replacement description for the same-source legacy event."),
 			},
 		}},
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("repair descriptions: %v", err)
 	}

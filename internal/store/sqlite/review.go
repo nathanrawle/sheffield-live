@@ -575,10 +575,6 @@ type DescriptionRepairReport struct {
 	SkippedTitles  []string `json:"skipped_titles"`
 }
 
-func (s *Store) RepairEventDescriptionsFromReport(ctx context.Context, catalog *ingest.Catalog, report ingest.Report) (DescriptionRepairReport, error) {
-	return s.RepairEventDescriptionsFromReportWithApply(ctx, catalog, report, true)
-}
-
 func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, catalog *ingest.Catalog, report ingest.Report, apply bool) (repair DescriptionRepairReport, err error) {
 	repair = DescriptionRepairReport{
 		DryRun:         !apply,
@@ -599,14 +595,11 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 
 	var repairRunID int64
 	ensureRepairRun := func() (int64, error) {
-		if !apply {
-			return 0, nil
-		}
 		if repairRunID > 0 {
 			return repairRunID, nil
 		}
 		startedAt := time.Now().UTC()
-		runID, createErr := s.createHistoricalDuplicateRepairRun(ctx, startedAt, descriptionRepairRunStartNotes())
+		runID, createErr := s.createHistoricalDuplicateRepairRun(ctx, startedAt, "description repair")
 		if createErr != nil {
 			return 0, createErr
 		}
@@ -622,7 +615,8 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 		if err != nil {
 			status = eventTitleRepairRunStatusCompletedWithErrors
 		}
-		if finishErr := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, descriptionRepairRunFinishNotes(status)); finishErr != nil && err == nil {
+		notes := "description repair " + strings.TrimSpace(status)
+		if finishErr := s.finishHistoricalDuplicateRepairRun(ctx, repairRunID, status, notes); finishErr != nil && err == nil {
 			err = finishErr
 		}
 	}()
@@ -661,14 +655,6 @@ func (s *Store) RepairEventDescriptionsFromReportWithApply(ctx context.Context, 
 		}
 	}
 	return repair, nil
-}
-
-func descriptionRepairRunStartNotes() string {
-	return "description repair"
-}
-
-func descriptionRepairRunFinishNotes(status string) string {
-	return "description repair " + strings.TrimSpace(status)
 }
 
 type descriptionRepairStatus string
