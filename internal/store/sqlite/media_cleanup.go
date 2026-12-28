@@ -18,7 +18,6 @@ const mediaCleanupLocationName = "Europe/London"
 type MediaCleanupOptions struct {
 	Apply          bool
 	Now            time.Time
-	Location       *time.Location
 	MediaURLPrefix string
 	ExistingFiles  []string
 }
@@ -88,6 +87,7 @@ type mediaCleanupOpenEvidenceRow struct {
 }
 
 type mediaCleanupState struct {
+	location             *time.Location
 	opts                 MediaCleanupOptions
 	report               MediaCleanupReport
 	assets               []mediaCleanupAsset
@@ -108,17 +108,24 @@ func (s *Store) CleanupMedia(ctx context.Context, opts MediaCleanupOptions) (Med
 	if s == nil || s.db == nil {
 		return MediaCleanupReport{}, errors.New("sqlite store is not open")
 	}
-	opts, err := normalizeMediaCleanupOptions(opts)
-	if err != nil {
-		return MediaCleanupReport{}, err
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
 	}
+	opts.Now = opts.Now.UTC()
+	loc, err := time.LoadLocation(mediaCleanupLocationName)
+	if err != nil {
+		return MediaCleanupReport{}, fmt.Errorf("load %s location: %w", mediaCleanupLocationName, err)
+	}
+	opts.MediaURLPrefix = normalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
+	opts.ExistingFiles = normalizedStoragePathList(opts.ExistingFiles)
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return MediaCleanupReport{}, err
 	}
 	defer tx.Rollback()
 
-	state := newMediaCleanupState(opts)
+	state := newMediaCleanupState(opts, loc)
 	if err := state.loadAssets(ctx, tx); err != nil {
 		return MediaCleanupReport{}, err
 	}
@@ -144,23 +151,6 @@ func (s *Store) CleanupMedia(ctx context.Context, opts MediaCleanupOptions) (Med
 	return state.report, nil
 }
 
-func normalizeMediaCleanupOptions(opts MediaCleanupOptions) (MediaCleanupOptions, error) {
-	if opts.Now.IsZero() {
-		opts.Now = time.Now().UTC()
-	}
-	opts.Now = opts.Now.UTC()
-	if opts.Location == nil {
-		loc, err := time.LoadLocation(mediaCleanupLocationName)
-		if err != nil {
-			return MediaCleanupOptions{}, fmt.Errorf("load %s location: %w", mediaCleanupLocationName, err)
-		}
-		opts.Location = loc
-	}
-	opts.MediaURLPrefix = normalizeMediaCleanupURLPrefix(opts.MediaURLPrefix)
-	opts.ExistingFiles = normalizedStoragePathList(opts.ExistingFiles)
-	return opts, nil
-}
-
 func normalizeMediaCleanupURLPrefix(prefix string) string {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {
@@ -176,9 +166,10 @@ func normalizeMediaCleanupURLPrefix(prefix string) string {
 	return prefix
 }
 
-func newMediaCleanupState(opts MediaCleanupOptions) *mediaCleanupState {
+func newMediaCleanupState(opts MediaCleanupOptions, loc *time.Location) *mediaCleanupState {
 	return &mediaCleanupState{
-		opts: opts,
+		location: loc,
+		opts:     opts,
 		report: MediaCleanupReport{
 			DryRun:  !opts.Apply,
 			Applied: opts.Apply,
@@ -256,7 +247,7 @@ func (s *mediaCleanupState) classifyEventRows(ctx context.Context, q queryer) er
 		if err != nil {
 			return err
 		}
-		displayEnd, ok := mediaCleanupDisplayEnd(event.Start, event.End, s.opts.Location)
+		displayEnd, ok := mediaCleanupDisplayEnd(event.Start, event.End, s.location)
 		if !ok {
 			return fmt.Errorf("event %q has invalid display end", event.Slug)
 		}
@@ -328,7 +319,7 @@ func (s *mediaCleanupState) classifySourceImageRows(ctx context.Context, q query
 		if err != nil {
 			return err
 		}
-		displayEnd, ok := mediaCleanupDisplayEnd(row.Start, row.End, s.opts.Location)
+		displayEnd, ok := mediaCleanupDisplayEnd(row.Start, row.End, s.location)
 		if !ok {
 			return fmt.Errorf("event %q has invalid display end", row.Slug)
 		}
@@ -426,7 +417,7 @@ func (s *mediaCleanupState) classifyOpenEvidenceRow(row mediaCleanupOpenEvidence
 			return
 		}
 	}
-	displayEnd, ok := mediaCleanupDisplayEnd(start, end, s.opts.Location)
+	displayEnd, ok := mediaCleanupDisplayEnd(start, end, s.location)
 	if !ok {
 		s.warnOpenEvidence(row, "derive candidate display end")
 		s.retainImageRefs(payload.ImageSourceURL, payload.ImageURL)
